@@ -1,7 +1,7 @@
 import LinUICore
 import SwiftUI
 
-struct MainWindow: View {
+public struct MainWindow: View {
     private let outline: InboxOutline
     private let details: [String: IssueDetail]
 
@@ -9,7 +9,7 @@ struct MainWindow: View {
     @State private var itemID: InboxItem.ID?
     @State private var showsUnreadOnly = false
 
-    init(
+    public init(
         items: [InboxItem] = SampleWorkspace.items,
         details: [String: IssueDetail] = SampleWorkspace.details
     ) {
@@ -21,7 +21,7 @@ struct MainWindow: View {
         _itemID = State(initialValue: outline.bucket(id: initialBucket)?.items.first?.id)
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationSplitView {
             SidebarView(
                 outline: outline,
