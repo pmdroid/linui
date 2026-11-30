@@ -1,0 +1,16 @@
+[
+  {
+    "filename": "Sources/Sync/ConflictResolver.swift",
+    "status": "modified",
+    "additions": 64,
+    "deletions": 12,
+    "patch": "@@ -41,6 +41,7 @@\n+switch local.clock.compare(remote.clock)"
+  },
+  {
+    "filename": "Sources/Sync/Flags/SyncFlags.swift",
+    "status": "added",
+    "additions": 11,
+    "deletions": 0,
+    "patch": null
+  }
+]

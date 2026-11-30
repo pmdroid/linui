@@ -1,0 +1,41 @@
+{
+  "data": {
+    "issue": {
+      "id": "issue-1",
+      "identifier": "ARC-482",
+      "title": "Sync conflicts drop offline edits",
+      "url": "https://linear.app/northwind/issue/ARC-482",
+      "description": "Offline edits collide.",
+      "priorityLabel": "Urgent",
+      "dueDate": "2026-12-04",
+      "state": { "name": "In Progress", "type": "started", "color": "#f2c94c" },
+      "assignee": { "id": "u-pascal", "displayName": "Pascal M.", "avatarUrl": null },
+      "labels": {
+        "nodes": [
+          { "name": "Bug", "color": "#eb5757" },
+          { "name": "Sync engine", "color": "#5e6ad2" }
+        ]
+      },
+      "project": { "id": "p-atlas", "name": "Atlas Sync" },
+      "team": { "key": "ARC" },
+      "comments": {
+        "nodes": [
+          {
+            "id": "c-parent",
+            "body": "Repro on airplane mode.",
+            "createdAt": "2026-11-28T18:00:00.000Z",
+            "url": "https://linear.app/northwind/issue/ARC-482#c-parent",
+            "user": { "id": "u-priya", "displayName": "Priya Raman", "avatarUrl": null }
+          },
+          {
+            "id": "c-reply",
+            "body": "Vector clocks should not need a migration.",
+            "createdAt": "2026-11-29T18:00:00.000Z",
+            "parent": { "id": "c-parent" },
+            "user": { "id": "u-jonas", "displayName": "Jonas Weber", "avatarUrl": null }
+          }
+        ]
+      }
+    }
+  }
+}

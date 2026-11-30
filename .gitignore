@@ -1,0 +1,29 @@
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+# Xcode
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Local app bundle produced by Scripts/build.sh
+build/
+*.app
+
+# Local OAuth config. Copy Config/oauth.example.json and keep the copy untracked.
+Config/oauth.json
+Config/oauth.local.json
+
+# mise
+.mise/
+mise.local.toml

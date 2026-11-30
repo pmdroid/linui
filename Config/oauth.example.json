@@ -1,0 +1,6 @@
+{
+  "linearClientID": "YOUR_LINEAR_CLIENT_ID",
+  "linearRedirectURI": "http://localhost:8787/oauth/callback",
+  "scopes": ["read", "write"],
+  "githubClientID": "YOUR_GITHUB_CLIENT_ID"
+}
