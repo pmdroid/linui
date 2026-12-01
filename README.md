@@ -30,7 +30,47 @@ On a Mac, select an Xcode that includes Swift 6 before building:
 sudo xcode-select -s /Applications/Xcode.app
 ```
 
-OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want a local file, and keep real IDs out of git. `Config/oauth.json` is ignored. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+The Linear client ID of the LinUI OAuth app lives in `LinearOAuthApp.clientID` (`Sources/LinearAPI/OAuth.swift`). A client ID is public. Sign-in uses PKCE, and Linear exchanges a PKCE code without the client secret, so the secret stays in Linear's settings and never goes into the repo or the app. The GitHub client ID is still a placeholder.
+
+To point a local build at your own OAuth apps, copy `Config/oauth.example.json` to `Config/oauth.json`, which git ignores. The example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+
+## Sign-in callback
+
+Linear accepts only absolute http(s) redirect URIs, so a custom scheme such as `com.pmdroid.linui://` cannot be registered. The LinUI OAuth app in Linear (Settings → API → OAuth applications, grant type `authorization_code`) lists exactly these two redirect URIs:
+
+| Build | Redirect URI | Defined in |
+| --- | --- | --- |
+| Release | `https://linui.example.com/linear/callback` | `LinearRedirect.production` |
+| Development | `http://localhost:8787/oauth/callback` | `LinearRedirect.development` |
+
+Linear compares the `redirect_uri` the app sends with this list character for character. `CallbackSiteTests` check that the configs send these values.
+
+`Site/` is the static site served on the callback host:
+
+- `linear/callback.html` is the release redirect target. On macOS 14.4 and later, `ASWebAuthenticationSession` captures the https redirect before the page loads. If the page does load (for example in an external browser), `callback.js` forwards `code`, `state`, `error`, and `error_description` to `com.pmdroid.linui://oauth/callback`, the URL scheme registered in `App/Info.plist`. It also removes the code from the address bar.
+- `.well-known/apple-app-site-association` lists `<TeamID>.com.pmdroid.linui` under `webcredentials`. This proves to macOS that the app may receive https callbacks for the host. `App/LinUI.entitlements` holds the matching `webcredentials:<host>` associated domain. Associated domains need a build signed with a provisioning profile for that team. `Scripts/build.sh` does not sign the bundle yet, so local builds return through the development URI.
+- `_headers` makes Cloudflare Pages and Netlify serve the association file as `application/json`.
+
+Host `Site/` on Cloudflare Pages or Netlify: connect the repository, leave the build command empty, set the output directory to `Site`, and add the callback host as a custom domain. GitHub Pages does not work here. It serves files without an extension, such as the association file, as `application/octet-stream`, and it cannot set response headers.
+
+After a deploy, check the live site against `Site/`:
+
+```sh
+mise run site-check
+```
+
+The script fails when the association file redirects, is not served as `application/json`, or differs from the repository copy. Apple's CDN can take up to a day to fetch a changed association file. The script reports a stale CDN copy as a note, not a failure.
+
+### Changing the callback domain
+
+1. Add the new host as a custom domain of the site and wait for its certificate.
+2. Set `LinearRedirect.callbackHost` in `Sources/LinearAPI/OAuthRedirect.swift`.
+3. Change `webcredentials:<host>` in `App/LinUI.entitlements`.
+4. Update the release redirect URI in the table above.
+5. In Linear, add `https://<new host>/linear/callback` to the OAuth app's redirect URIs. Keep the old URI until every installed build uses the new host, then remove it.
+6. Run `mise run test`, deploy, and run `mise run site-check`.
+
+To change the Apple team or bundle ID, update `AppIdentity` in the same Swift file, `App/Info.plist`, and the app ID in `Site/.well-known/apple-app-site-association`. The tests fail until all three agree.
 
 ## Tasks
 
@@ -41,6 +81,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want 
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
+| Site check | `mise run site-check` | Compares the deployed callback site with `Site/`. |
 
 Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. The window is a placeholder three-pane inbox filled with the fictional Northwind workspace.
 
@@ -54,8 +95,11 @@ Sources/GitHubAPI             Pull request URL parsing and file JSON
 Sources/LinUIFeatures         SwiftUI sidebar, notification list, and issue detail
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
-Config/oauth.example.json     Placeholder OAuth client IDs
+App/LinUI.entitlements        Associated domain for the https sign-in callback
+Config/oauth.example.json     Placeholder OAuth client IDs for local overrides
+Site                          Static OAuth callback page and apple-app-site-association
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/check-callback-site.sh  Compares the deployed callback site with Site/
 Tests                         Swift Testing suites for models, decoders, and PKCE
 ```
 
