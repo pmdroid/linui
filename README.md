@@ -4,17 +4,17 @@ LinUI is a native macOS client for [Linear](https://linear.app). It sorts your i
 
 Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The SwiftUI feature module stays free of AppKit so an iOS target can be added later.
 
-This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling). Interactive sign-in and review submission arrive as later issues.
+This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Interactive sign-in and review submission arrive as later issues.
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
 ## Requirements
 
 - macOS 14 or later to run the app
-- Xcode 16 or later (Swift 6) on a Mac
+- Xcode 16.3 or later (Swift 6.1) on a Mac. Apollo iOS 2.5 needs Swift tools 6.1.
 - [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, and the Linux Swift toolchain
 
-Linux and CI hosts compile the library modules. The SwiftUI app target is part of the package only when the manifest is evaluated on macOS, because that build needs the macOS SDK. `mise.toml` pins Swift 6.4.3 for Linux. On a Mac, mise leaves Swift to Xcode so the app links the Xcode SDK.
+Linux and CI hosts compile the library modules. The SwiftUI app target and the Apollo GraphQL client (`LinearGraphQL`) are part of the package only when the manifest is evaluated on macOS. The app needs the macOS SDK, and Apollo iOS does not build on Linux (see [GraphQL client](#graphql-client)). `mise.toml` pins Swift 6.4.3 for Linux. On a Mac, mise leaves Swift to Xcode so the app links the Xcode SDK.
 
 A Linux host also needs a C++ compiler (`g++` on Ubuntu) so the PKCE dependency, swift-crypto, can build.
 
@@ -41,6 +41,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want 
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
+| Codegen | `mise run codegen` | Downloads the pinned Linear schema and regenerates `Sources/LinearGraphQL/Generated`. |
 
 Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a placeholder three-pane inbox filled with the fictional Northwind workspace.
 
@@ -73,14 +74,19 @@ Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client, rate-limit headers, GraphQL decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
+Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
+GraphQL/Operations            Inbox, IssueDetail and inbox mutation documents for codegen
+apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/codegen.sh            Pinned schema download and Apollo codegen
+Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
 Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
 docs/                         API spike results
-Tests                         Swift Testing suites for models, decoders, PKCE, tokens, and polling
+Tests                         Swift Testing suites for models, decoders, PKCE, tokens, polling, and the GraphQL client
 ```
 
 `LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). The Keychain item is compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
@@ -129,9 +135,53 @@ A comment or mention notification has a reply box under the notified comment, an
 - If the send fails, the row is removed, the text goes back into the box, and the error shows under it. Text typed while it was sending is kept after the restored reply.
 - `ReplyComposer` keeps drafts per thread for the life of the window, so switching notifications and coming back leaves a half-written reply in place.
 
+## GraphQL client
+
+`LinearGraphQL` is a typed client for Linear's GraphQL API, generated by [Apollo iOS](https://github.com/apollographql/apollo-ios) 2.5.0. `Notification` is an interface with many concrete types, so the `InboxNotification` fragment has a type case for each one the inbox shows (`asIssueNotification`, `asProjectNotification`, `asPullRequestNotification`, `asDocumentNotification`, `asInitiativeNotification`). Other types still decode with the shared fields, and enum values added to the schema later decode as `.unknown`.
+
+```swift
+let client = LinearClient(tokenStore: tokenStore)
+let inbox = try await client.fetch(LinearSchema.InboxQuery(first: 50, after: nil))
+try await client.perform(LinearSchema.UpdateNotificationMutation(id: id, input: .init(readAt: "2026-12-01T09:30:00Z")))
+let budget = await client.latestRateLimit
+```
+
+`LinearClient` sends every request through `AuthorizedTransport`, so it carries `Authorization: Bearer` from the `TokenStore` and gets the same refresh-and-retry on a 401 as the rest of the app. Signed out, it throws `TokenStoreError.signedOut` before anything is sent. Other failures are `LinearClientError` (in `LinearAPI`, so Linux tests cover the mapping):
+
+| Case | When |
+| --- | --- |
+| `.unauthorized(message:)` | HTTP 401 after the refresh retry, or an `AUTHENTICATION_ERROR` GraphQL error |
+| `.rateLimited(_:message:)` | HTTP 429, or a `RATELIMITED` GraphQL error (Linear also sends those with HTTP 400). Carries `RateLimitedError` with `Retry-After` and the rate-limit headers, the type `PollScheduler` backs off on. |
+| `.http(statusCode:message:)` | Any other non-2xx status |
+| `.graphQL(_:)` | The response had errors and no data. With partial data, `fetch` returns the data. |
+
+`latestRateLimit` holds the `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*` and `X-Complexity` values of the most recent response that had them.
+
+The app's inbox still loads through the hand-written `LinearInboxClient`. Moving features onto `LinearClient` is separate work.
+
+### Regenerating
+
+Generated code is checked in under `Sources/LinearGraphQL/Generated`, so a checkout builds without running codegen or downloading the schema. CI runs `mise run codegen` on macOS and fails if the output differs from what is committed.
+
+`mise run codegen` is deterministic. Its inputs are pinned:
+
+- Linear's `schema.graphql` from a fixed commit of [linear/linear](https://github.com/linear/linear), checked by SHA-256 (`LINEAR_SCHEMA_COMMIT` and `LINEAR_SCHEMA_SHA256` in `Scripts/codegen.sh`)
+- `apollo-ios-cli` 2.5.0, the same version as the runtime pinned with `exact:` in `Package.swift`, checked by SHA-256. The script fails if the two versions differ.
+- the documents in `GraphQL/Operations` and `apollo-codegen-config.json`
+
+Downloads are cached in `.build/codegen`. To add an operation, add a `.graphql` file under `GraphQL/Operations`, run `mise run codegen`, and commit both. To move to a newer schema, update `LINEAR_SCHEMA_COMMIT` and `LINEAR_SCHEMA_SHA256`, regenerate, and commit. To upgrade Apollo, change the version in `Package.swift` and `Package.resolved`, `APOLLO_IOS_VERSION` and `APOLLO_CLI_SHA256` together. The Linux build also needs that tag's commit in `Scripts/codegen-linux/run-cli.sh`.
+
+Do not edit generated files by hand. The custom scalar files (`Generated/Schema/CustomScalars`) are the exception: Apollo creates them once and never overwrites them. They keep Linear's `DateTime` and `TimelessDate` as `String`.
+
+### Linux
+
+Apollo publishes the CLI for macOS only, because its GraphQL frontend uses Apple's Objective-C JavaScriptCore API. On Linux, `mise run codegen` builds the same tagged `apollo-ios-codegen` source in Docker (`Scripts/codegen-linux`). It swaps the Apple-only pieces for stand-ins: a `JSContext`/`JSValue` shim over WebKitGTK's JavaScriptCore C API, a Swift port of InflectorKit, and swift-crypto for CryptoKit. Two runs give byte-identical output, and the macOS CI check compares it with Apollo's own binary. The first Linux run takes a few minutes to build the CLI.
+
+The Apollo runtime does not build on Linux, so `LinearGraphQL` and its tests compile only on macOS. `LinearAPI` (errors, rate-limit parsing, token store) still builds and tests on Linux. SwiftPM on Linux would drop the macOS-only `apollo-ios` pin from `Package.resolved` when it resolves, so `mise run build` and `mise run test` pass `--force-resolved-versions` there. Do the same when you call `swift` directly on Linux.
+
 ## Continuous integration
 
-GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, `build`, and `test`.
+GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, the codegen drift check, `build`, and `test`.
 
 ## License
 

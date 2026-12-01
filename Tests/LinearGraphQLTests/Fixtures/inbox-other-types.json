@@ -1,0 +1,124 @@
+{
+  "data": {
+    "inboxNotifications": {
+      "__typename": "NotificationConnection",
+      "pageInfo": {
+        "__typename": "PageInfo",
+        "hasNextPage": true,
+        "endCursor": "cursor-2"
+      },
+      "nodes": [
+        {
+          "__typename": "PullRequestNotification",
+          "id": "n-pr",
+          "type": "pullRequestReviewRequested",
+          "category": "reviews",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-11-30T16:00:00.000Z",
+          "updatedAt": "2026-11-30T16:00:00.000Z",
+          "actor": null,
+          "botActor": {
+            "__typename": "ActorBot",
+            "id": "bot-github",
+            "name": "GitHub",
+            "avatarUrl": null
+          },
+          "externalUserActor": null,
+          "pullRequestId": "pr-1287",
+          "pullRequestCommentId": null
+        },
+        {
+          "__typename": "DocumentNotification",
+          "id": "n-doc",
+          "type": "documentMention",
+          "category": "mentions",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-11-30T15:00:00.000Z",
+          "updatedAt": "2026-11-30T15:00:00.000Z",
+          "actor": null,
+          "botActor": null,
+          "externalUserActor": {
+            "__typename": "ExternalUser",
+            "id": "ext-1",
+            "name": "Slack guest",
+            "avatarUrl": null
+          },
+          "documentId": "doc-1",
+          "commentId": "c-9"
+        },
+        {
+          "__typename": "InitiativeNotification",
+          "id": "n-initiative",
+          "type": "initiativeUpdateCreated",
+          "category": "postsAndUpdates",
+          "readAt": "2026-11-30T14:30:00.000Z",
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-11-30T14:00:00.000Z",
+          "updatedAt": "2026-11-30T14:00:00.000Z",
+          "actor": null,
+          "botActor": null,
+          "externalUserActor": null,
+          "comment": null,
+          "initiative": {
+            "__typename": "Initiative",
+            "id": "init-1",
+            "name": "Offline first"
+          },
+          "initiativeUpdate": {
+            "__typename": "InitiativeUpdate",
+            "id": "iu-1",
+            "body": "On track."
+          }
+        },
+        {
+          "__typename": "CustomerNotification",
+          "id": "n-customer",
+          "type": "customerNeedCreated",
+          "category": "customers",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-11-30T13:00:00.000Z",
+          "updatedAt": "2026-11-30T13:00:00.000Z",
+          "actor": null,
+          "botActor": null,
+          "externalUserActor": null
+        },
+        {
+          "__typename": "IssueNotification",
+          "id": "n-future-category",
+          "type": "issueNewComment",
+          "category": "someCategoryAddedLater",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "actor": null,
+          "botActor": null,
+          "externalUserActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "issue": {
+            "__typename": "Issue",
+            "id": "issue-9",
+            "identifier": "ENG-9",
+            "title": "New enum values decode as unknown",
+            "url": "https://linear.app/issue/ENG-9",
+            "project": null,
+            "team": {
+              "__typename": "Team",
+              "id": "team-1",
+              "key": "ENG"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

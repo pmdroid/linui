@@ -16,7 +16,8 @@ run = "bash Scripts/build.sh"
 
 [tasks.test]
 description = "Run the Swift Testing suite"
-run = "swift test"
+# On Linux, keep Package.resolved as committed: re-resolving there drops the macOS-only apollo-ios pin.
+run = 'if [ "$(uname -s)" = Linux ]; then swift test --force-resolved-versions; else swift test; fi'
 
 [tasks.lint]
 description = "Run SwiftLint in strict mode"
@@ -29,3 +30,7 @@ run = "swiftformat ."
 [tasks."format-check"]
 description = "Fail if Swift sources are not formatted"
 run = "swiftformat --lint ."
+
+[tasks.codegen]
+description = "Download the pinned Linear schema and regenerate the Apollo GraphQL client"
+run = "bash Scripts/codegen.sh"

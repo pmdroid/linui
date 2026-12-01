@@ -11,12 +11,15 @@ if ! command -v swift >/dev/null 2>&1; then
 fi
 
 swift --version | head -n 1
-swift build
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "Built library modules. The LinUI app bundle is produced on macOS."
+  # Re-resolving on Linux would drop the macOS-only apollo-ios pin from Package.resolved.
+  swift build --force-resolved-versions
+  echo "Built library modules. The LinUI app bundle and LinearGraphQL are built on macOS."
   exit 0
 fi
+
+swift build
 
 bin_dir="$(swift build --show-bin-path)"
 app="build/LinUI.app"

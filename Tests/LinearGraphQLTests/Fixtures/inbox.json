@@ -1,0 +1,159 @@
+{
+  "data": {
+    "inboxNotifications": {
+      "__typename": "NotificationConnection",
+      "pageInfo": {
+        "__typename": "PageInfo",
+        "hasNextPage": false,
+        "endCursor": "WyJpbmJveDoxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDE6MTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyOmZhbHNlIixbeyJmaWVsZCI6ImNyZWF0ZWRBdCIsImRlc2NlbmRpbmciOnRydWUsIm51bGxzRmlyc3QiOmZhbHNlfV0sIjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDE1MiJd"
+      },
+      "nodes": [
+        {
+          "__typename": "IssueNotification",
+          "id": "10000000-0000-4000-8000-000000000155",
+          "type": "issueStatusChanged",
+          "category": "statusChanges",
+          "readAt": "2026-10-12T00:00:05.000Z",
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-10-12T00:00:05.000Z",
+          "updatedAt": "2026-10-12T00:00:05.000Z",
+          "actor": {
+            "__typename": "User",
+            "id": "10000000-0000-4000-8000-000000000010",
+            "displayName": "Teammate",
+            "avatarUrl": null
+          },
+          "botActor": null,
+          "externalUserActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "issue": {
+            "__typename": "Issue",
+            "id": "10000000-0000-4000-8000-000000000123",
+            "identifier": "ENG-3",
+            "title": "Ship the mobile release notes",
+            "url": "https://linear.app/issue/ENG-3",
+            "project": {
+              "__typename": "Project",
+              "id": "10000000-0000-4000-8000-000000000102",
+              "name": "Mobile"
+            },
+            "team": {
+              "__typename": "Team",
+              "id": "10000000-0000-4000-8000-000000000003",
+              "key": "ENG"
+            }
+          }
+        },
+        {
+          "__typename": "ProjectNotification",
+          "id": "10000000-0000-4000-8000-000000000154",
+          "type": "projectAddedAsMember",
+          "category": "subscriptions",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-10-12T00:00:04.000Z",
+          "updatedAt": "2026-10-12T00:00:04.000Z",
+          "actor": {
+            "__typename": "User",
+            "id": "10000000-0000-4000-8000-000000000010",
+            "displayName": "Teammate",
+            "avatarUrl": null
+          },
+          "botActor": null,
+          "externalUserActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "project": {
+            "__typename": "Project",
+            "id": "10000000-0000-4000-8000-000000000102",
+            "name": "Mobile"
+          },
+          "projectUpdate": null
+        },
+        {
+          "__typename": "IssueNotification",
+          "id": "10000000-0000-4000-8000-000000000153",
+          "type": "issueAssignedToYou",
+          "category": "assignments",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-10-12T00:00:03.000Z",
+          "updatedAt": "2026-10-12T00:00:03.000Z",
+          "actor": {
+            "__typename": "User",
+            "id": "10000000-0000-4000-8000-000000000010",
+            "displayName": "Teammate",
+            "avatarUrl": null
+          },
+          "botActor": null,
+          "externalUserActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "issue": {
+            "__typename": "Issue",
+            "id": "10000000-0000-4000-8000-000000000122",
+            "identifier": "ENG-2",
+            "title": "Pager alert with no project",
+            "url": "https://linear.app/issue/ENG-2",
+            "project": null,
+            "team": {
+              "__typename": "Team",
+              "id": "10000000-0000-4000-8000-000000000003",
+              "key": "ENG"
+            }
+          }
+        },
+        {
+          "__typename": "IssueNotification",
+          "id": "10000000-0000-4000-8000-000000000152",
+          "type": "issueCommentMention",
+          "category": "mentions",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "archivedAt": null,
+          "createdAt": "2026-10-12T00:00:02.000Z",
+          "updatedAt": "2026-10-12T00:00:02.000Z",
+          "actor": {
+            "__typename": "User",
+            "id": "10000000-0000-4000-8000-000000000010",
+            "displayName": "Teammate",
+            "avatarUrl": null
+          },
+          "botActor": null,
+          "externalUserActor": null,
+          "reactionEmoji": null,
+          "comment": {
+            "__typename": "Comment",
+            "id": "10000000-0000-4000-8000-000000000132",
+            "body": "I'll review https://github.com/acme/linui/pull/128 today.",
+            "parent": {
+              "__typename": "Comment",
+              "id": "10000000-0000-4000-8000-000000000131"
+            }
+          },
+          "issue": {
+            "__typename": "Issue",
+            "id": "10000000-0000-4000-8000-000000000121",
+            "identifier": "ENG-1",
+            "title": "Review the login pull request",
+            "url": "https://linear.app/issue/ENG-1",
+            "project": {
+              "__typename": "Project",
+              "id": "10000000-0000-4000-8000-000000000101",
+              "name": "Inbox"
+            },
+            "team": {
+              "__typename": "Team",
+              "id": "10000000-0000-4000-8000-000000000003",
+              "key": "ENG"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
