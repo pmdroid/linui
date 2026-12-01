@@ -287,18 +287,33 @@ public struct InboxBucket: Equatable, Sendable, Identifiable {
     /// Project buckets only: the sidebar marker built from the project's
     /// color and icon. Nil for All, No project, Reviews, Other, and Muted.
     public var glyph: ProjectGlyph?
+    /// Rows in `items` a `.silence` rule mutes, as in a muted project: listed,
+    /// but not counted as unread.
+    public var silencedIDs: Set<String>
 
-    public init(id: InboxBucketID, name: String, items: [InboxItem], glyph: ProjectGlyph? = nil) {
+    public init(
+        id: InboxBucketID,
+        name: String,
+        items: [InboxItem],
+        glyph: ProjectGlyph? = nil,
+        silencedIDs: Set<String> = []
+    ) {
         self.id = id
         self.name = name
         self.items = items
         self.glyph = glyph
+        self.silencedIDs = silencedIDs
     }
 
-    /// Unread rows in `items`. The sidebar badge and the list header both
-    /// read this, so the count always matches what the list shows.
+    /// Unread rows in `items`, leaving out silenced ones. The sidebar badge
+    /// and the list header both read this.
     public var unreadCount: Int {
-        items.count(where: \.isUnread)
+        silencedIDs.isEmpty ? items.count(where: \.isUnread)
+            : items.count { $0.isUnread && !silencedIDs.contains($0.id) }
+    }
+
+    public func isSilenced(_ id: InboxItem.ID) -> Bool {
+        silencedIDs.contains(id)
     }
 
     /// Newest `createdAt` in the bucket. Projects are sorted by it.

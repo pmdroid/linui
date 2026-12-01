@@ -30,7 +30,7 @@ public struct TriagePlanner: Equatable, Sendable {
 
     /// Rows to triage now, newest first.
     /// - Parameters:
-    ///   - hidden: rows a mute or archive rule hides; never sent.
+    ///   - hidden: rows a rule hides, archives or silences; never sent.
     ///   - seen: notification id → the revision the agent already answered
     ///     for, or the user dismissed.
     ///   - inFlight: rows a running prompt already carries.

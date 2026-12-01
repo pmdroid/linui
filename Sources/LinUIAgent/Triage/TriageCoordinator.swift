@@ -139,18 +139,19 @@ public final class TriageCoordinator {
     }
 
     public func suggestion(for id: String) -> TriageSuggestion? {
-        guard isEnabled else {
+        // Rows a rule mutes or hides (a muted or hidden project) get no suggestion.
+        guard isEnabled, !inbox.ruleOutcome.isQuiet(id) else {
             return nil
         }
         return records[id]?.suggestion
     }
 
-    /// Suggestions on rows the inbox shows.
+    /// Suggestions on rows that ask for attention: not in a muted project.
     public var suggestionCount: Int {
         guard isEnabled else {
             return 0
         }
-        return inbox.visibleItems.count { records[$0.id]?.suggestion != nil }
+        return inbox.attentionItems.count { records[$0.id]?.suggestion != nil }
     }
 
     // MARK: Running
@@ -229,7 +230,7 @@ public final class TriageCoordinator {
         }
         let rows = planner.candidates(
             in: inbox.items,
-            hidden: inbox.ruleOutcome.hiddenIDs,
+            hidden: inbox.ruleOutcome.quietIDs,
             seen: records.mapValues(\.revision)
         )
         guard !rows.isEmpty else {
@@ -289,7 +290,7 @@ public final class TriageCoordinator {
     /// The row as it is now, if it still needs triage: a row read, archived
     /// or muted while earlier batches ran is left out.
     private func request(for id: String) -> TriageRequest? {
-        guard let item = inbox.item(id: id), item.isUnread, !inbox.ruleOutcome.hiddenIDs.contains(id) else {
+        guard let item = inbox.item(id: id), item.isUnread, !inbox.ruleOutcome.isQuiet(id) else {
             return nil
         }
         return TriageRequest(item: item, issue: item.issueID.flatMap(cachedIssue), viewerID: viewerID)

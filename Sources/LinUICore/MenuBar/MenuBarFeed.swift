@@ -53,8 +53,9 @@ public enum MenuBarFilter: String, CaseIterable, Sendable, Identifiable {
 /// total for the badge, and the rows "Mark all read" sends to Linear.
 ///
 /// Every function here works on one set: the unread rows of the rows it is
-/// given. The popover passes `InboxController.visibleItems`, which already
-/// leaves out muted rows and rows archived or snoozed (including changes
+/// given. The popover passes `InboxController.attentionItems`, which already
+/// leaves out muted rows, rows of muted or hidden projects, and rows
+/// archived or snoozed (including changes
 /// still on their way to Linear, or settling against stale polls), so the
 /// list, the header count and the badge always count the same rows.
 public enum MenuBarFeed {

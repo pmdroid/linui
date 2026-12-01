@@ -92,9 +92,10 @@
         /// The shared controller's rows, so read changes show here, in the badge
         /// and in the window at the same moment, including ones still on their
         /// way to Linear or settling against stale polls. Rows the inbox rules
-        /// mute, and archived or snoozed rows, are left out, like in the sidebar.
+        /// mute, rows of muted or hidden projects, and archived or snoozed rows
+        /// are left out, like in the sidebar's unread counts.
         private var items: [InboxItem] {
-            inbox.controller?.visibleItems ?? []
+            inbox.controller?.attentionItems ?? []
         }
 
         private var unreadInFilter: Int {
@@ -170,7 +171,7 @@
             guard let controller = inbox.controller else {
                 return
             }
-            _ = controller.markRead(ids: MenuBarFeed.unreadIDs(controller.visibleItems, filter: filter))
+            _ = controller.markRead(ids: MenuBarFeed.unreadIDs(controller.attentionItems, filter: filter))
         }
 
         private func refresh() {

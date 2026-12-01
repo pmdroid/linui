@@ -134,10 +134,10 @@ public final class AppInbox {
 
     /// Unread rows in the whole inbox: the menu bar badge. It counts the
     /// rows the popover's All list draws from (unread, not muted, archived or
-    /// snoozed), which is also the sidebar's All count, including changes
-    /// still on their way to Linear.
+    /// snoozed, not in a muted or hidden project), which is also the
+    /// sidebar's All count, including changes still on their way to Linear.
     public var unreadCount: Int {
-        MenuBarFeed.unreadCount(controller?.visibleItems ?? [])
+        MenuBarFeed.unreadCount(controller?.attentionItems ?? [])
     }
 
     /// Polls on the fast interval while LinUI is the active app, and on the
@@ -343,19 +343,23 @@ public final class AppInbox {
             ?? Self.sampleTriage(for: controller)
         let guides = sample ? nil : liveGuides(for: controller, triage: triage)
         let notifier = notifier
-        sync.onSynced = { [weak controller, weak triage, weak guides] items, diff in
+        let rules = rules
+        sync.onSynced = { [weak controller, weak triage, weak guides, weak rules] items, diff in
             guard let controller else {
                 return
             }
+            // A Mac that slept through a project mute's end unmutes it here.
+            rules?.pruneExpired()
             controller.applyPoll(items)
             triage?.inboxDidChange()
             guides?.inboxDidChange()
-            let hidden = InboxRuleEngine.evaluate(
+            // Muted projects stay listed but don't alert either.
+            let quiet = InboxRuleEngine.evaluate(
                 items,
                 rules: controller.rules,
                 exceptions: controller.exceptions
-            ).hiddenIDs
-            notifier?.didPoll(items: items, diff: diff, hiddenIDs: hidden)
+            ).quietIDs
+            notifier?.didPoll(items: items, diff: diff, hiddenIDs: quiet)
         }
         notifier?.connect(controller: controller, actions: sync.actions)
         learn(from: controller, triage: triage)

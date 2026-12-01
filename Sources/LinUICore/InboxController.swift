@@ -8,7 +8,8 @@ import Observation
 /// links still find them, but not in `visibleItems` or in the outline's All,
 /// project, Reviews and Other buckets, which feed every list, unread badge and the
 /// menu bar. They are in the outline's Muted bucket instead. Rows an archive rule
-/// matches are archived in Linear once, with the usual undo.
+/// matches are archived in Linear once, with the usual undo. Rows a `.silence` rule
+/// mutes (a muted project) are in `visibleItems` but not in `attentionItems`.
 @MainActor
 @Observable
 public final class InboxController {
@@ -71,7 +72,7 @@ public final class InboxController {
         self.state = state
         self.rules = rules
         self.exceptions = exceptions
-        let outcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions)
+        let outcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions, now: now())
         ruleOutcome = outcome
         outline = Self.outline(state.items, outcome: outcome)
         self.actions = actions
@@ -89,6 +90,13 @@ public final class InboxController {
     /// unread counts show.
     public var visibleItems: [InboxItem] {
         Self.visible(state.items, outcome: ruleOutcome)
+    }
+
+    /// The visible rows that ask for attention: `visibleItems` without the
+    /// silenced ones (muted projects). The menu bar and its badge list these.
+    public var attentionItems: [InboxItem] {
+        let silenced = ruleOutcome.silenced
+        return silenced.isEmpty ? visibleItems : visibleItems.filter { silenced[$0.id] == nil }
     }
 
     public func item(id: InboxItem.ID) -> InboxItem? {
@@ -115,15 +123,13 @@ public final class InboxController {
     }
 
     private func refreshVisibleRows() {
-        ruleOutcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions)
+        ruleOutcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions, now: now())
         outline = Self.outline(state.items, outcome: ruleOutcome)
     }
 
     private static func outline(_ items: [InboxItem], outcome: InboxRuleOutcome) -> InboxOutline {
-        guard !outcome.muted.isEmpty else {
-            return InboxOrganizer.outline(for: items)
-        }
-        return InboxOrganizer.outline(for: items, muted: items.filter { outcome.muted[$0.id] != nil })
+        let muted = outcome.muted.isEmpty ? [] : items.filter { outcome.muted[$0.id] != nil }
+        return InboxOrganizer.outline(for: items, muted: muted, silenced: Set(outcome.silenced.keys))
     }
 
     /// Muted rows are filtered here. Rows an archive rule matches leave

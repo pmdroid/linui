@@ -256,3 +256,23 @@ enum IssueDetailFixture {
         try IssueDetailDecoder.decode(agentFixture("issue-finear.json"))
     }
 }
+
+/// PAS-3086: rows of a muted project stay listed but get no suggestion.
+@MainActor
+struct TriageMutedProjectTests {
+    @Test func silencedRowsAreNeverSentOrCounted() async {
+        let rule = InboxRule(name: "Mute OPS", action: .silence, conditions: InboxRuleConditions(
+            teams: [InboxRuleReference(id: "team-OPS", name: "Ops")]
+        ))
+        let harness = TriageHarness(
+            items: [triageItem("mine"), triageItem("ops", teamKey: "OPS")],
+            rules: [rule]
+        )
+        await harness.start()
+        let titles = await harness.backend.prompts.flatMap { $0.context.map(\.title) }
+        #expect(titles == ["Notification mine"])
+        #expect(harness.triage.suggestion(for: "ops") == nil)
+        #expect(harness.triage.suggestionCount == 1)
+        #expect(harness.inbox.visibleItems.contains { $0.id == "ops" })
+    }
+}
