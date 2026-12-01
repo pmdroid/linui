@@ -118,6 +118,23 @@ public enum SamplePullRequest {
     +}
     """
 
+    private static let clockTestsPatch = """
+    @@ -0,0 +1,13 @@
+    +import Testing
+    +
+    +struct VectorClockTests {
+    +    @Test func concurrentEditsCompareAsConcurrent() {
+    +        let local = VectorClock(counters: ["mac": 2, "phone": 1])
+    +        let remote = VectorClock(counters: ["mac": 1, "phone": 2])
+    +        #expect(local.compare(remote) == .concurrent)
+    +    }
+    +
+    +    @Test func aClockIsEqualToItself() {
+    +        #expect(VectorClock().compare(VectorClock()) == .equal)
+    +    }
+    +}
+    """
+
     private static let handwrittenFiles: [PullRequestFile] = [
         PullRequestFile(
             filename: "Sources/Sync/ConflictResolver.swift",
@@ -174,6 +191,14 @@ public enum SamplePullRequest {
             deletions: 3,
             patch: "@@ -1,3 +0,0 @@\n-struct SyncTimestamp {\n-    var updatedAt: Date\n-}\n",
             sha: "a6"
+        ),
+        PullRequestFile(
+            filename: "Tests/SyncTests/VectorClockTests.swift",
+            status: "added",
+            additions: 13,
+            deletions: 0,
+            patch: clockTestsPatch,
+            sha: "a8"
         ),
         PullRequestFile(
             filename: "Tests/Fixtures/conflicts.json",

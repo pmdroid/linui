@@ -207,6 +207,18 @@
       ]
     },
     {
+      "id": "clock-tests",
+      "kind": "tests",
+      "title": "Concurrent and equal clocks are covered",
+      "explanation": "New tests compare two clocks edited on different devices, which must come out concurrent, and a clock with itself, which must come out equal.",
+      "collapsedByDefault": true,
+      "files": [
+        {
+          "path": "Tests/SyncTests/VectorClockTests.swift"
+        }
+      ]
+    },
+    {
       "id": "fixtures",
       "kind": "generated",
       "title": "Recorded conflict fixtures",
@@ -243,6 +255,7 @@
     "vector-clocks",
     "legacy-clocks",
     "call-sites",
+    "clock-tests",
     "fixtures"
   ]
 }

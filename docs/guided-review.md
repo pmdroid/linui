@@ -133,7 +133,7 @@ The privacy note went to version 2 for guided review, because it now says that d
 
 In `Tests/LinUIAgentTests/Fixtures`:
 
-- `guide-sample-pr.json`: a Guide for `SamplePullRequest` (59 files) with ARC-482.
+- `guide-sample-pr.json`: a Guide for `SamplePullRequest` (60 files) with ARC-482.
 - `guide-invalid.json`: a rejected payload with a dangling hunk, an unknown file, an unknown kind, a file in two sections, a fixture in core, and an unknown reading-order id.
 - `github-pr7-pull.json`, `github-pr7-files.json`: pmdroid/linui#7 recorded from GitHub. Patches are trimmed to the first lines of each hunk. It has a TypeScript server, a Swift client, tests in both languages, CI and package config, and `relay/bun.lock`. Its commits are `Tests/GitHubAPITests/Fixtures/pull-commits.json`.
 - `guide-pr7.json`: a Guide for it.

@@ -34,7 +34,7 @@ struct GuidePromptTests {
         let pull = try JSONValue(data: Data(prompt.context[0].body.utf8))
         #expect(pull["title"] == "fix: resolve conflicts with vector clocks")
         #expect(pull["repository"] == "northwind/atlas-sync")
-        #expect(pull["changedFiles"] == 59)
+        #expect(pull["changedFiles"] == 60)
         let issue = try JSONValue(data: Data(prompt.context[1].body.utf8))
         #expect(issue["identifier"] == "ARC-482")
         #expect(issue["title"] == "Sync conflicts drop offline edits")
