@@ -39,9 +39,6 @@ struct InboxListView: View {
     @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
     /// Export Debug Data… and Copy Debug Data. Set by the macOS app only.
     @Environment(\.debugExport) private var debugExport
-    /// Settings › Developer: Missing data badges on rows.
-    @AppStorage(DebugPreferences.developerModeKey)
-    private var developerMode = DebugPreferences.developerModeDefault
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,7 +106,7 @@ struct InboxListView: View {
     /// suggestion under it when there are any.
     private func row(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            InboxRow(item: item, suggestion: guides?.badge(for: item.id), showsMissingData: developerMode)
+            InboxRow(item: item, suggestion: guides?.badge(for: item.id))
             if let line = guides?.summary(for: item.id) {
                 GuideSummaryLine(text: line)
                     .padding(.leading, 55)
@@ -234,8 +231,6 @@ struct InboxListView: View {
 struct InboxRow: View {
     var item: InboxItem
     var suggestion: ReviewSuggestionBadge?
-    /// Settings › Developer: badge the row when its data is missing.
-    var showsMissingData = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -290,4 +285,8 @@ struct InboxRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(item.isUnread ? "Unread" : "Read")
     }
+
+    /// Settings › Developer: badge the row when its data is missing.
+    @AppStorage(DebugPreferences.developerModeKey)
+    private var showsMissingData = DebugPreferences.developerModeDefault
 }
