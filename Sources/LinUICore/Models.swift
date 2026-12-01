@@ -174,6 +174,8 @@ public struct IssueDetail: Equatable, Sendable, Identifiable {
     public var projectName: String?
     public var teamKey: String
     public var comments: [IssueComment]
+    /// Links on the issue, including GitHub pull requests.
+    public var attachments: [IssueAttachment]
 
     public init(
         id: String,
@@ -190,7 +192,8 @@ public struct IssueDetail: Equatable, Sendable, Identifiable {
         labels: [IssueLabel],
         projectName: String?,
         teamKey: String,
-        comments: [IssueComment]
+        comments: [IssueComment],
+        attachments: [IssueAttachment] = []
     ) {
         self.id = id
         self.identifier = identifier
@@ -207,6 +210,7 @@ public struct IssueDetail: Equatable, Sendable, Identifiable {
         self.projectName = projectName
         self.teamKey = teamKey
         self.comments = comments
+        self.attachments = attachments
     }
 }
 

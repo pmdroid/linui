@@ -282,6 +282,22 @@ public enum SampleWorkspace {
                 parentID: nil,
                 author: Person(id: "maya", displayName: "Maya Chen", avatarURL: nil)
             ),
+        ],
+        attachments: [
+            IssueAttachment(
+                id: "att-arc-482-pr",
+                title: "fix: resolve conflicts with vector clocks",
+                subtitle: "northwind/atlas-sync#1287",
+                url: sampleURL("https://github.com/northwind/atlas-sync/pull/1287"),
+                sourceType: "github",
+                metadata: IssueAttachment.Metadata(
+                    number: 1287,
+                    status: "open",
+                    repository: "northwind/atlas-sync",
+                    branch: "maya/vector-clocks",
+                    targetBranch: "main"
+                )
+            ),
         ]
     )
 
