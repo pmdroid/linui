@@ -5,8 +5,15 @@
     import LinUIFeatures
     import SwiftUI
 
-    /// Keeps LinUI running as a menu bar app when its last window closes.
+    /// Keeps LinUI running as a menu bar app when its last window closes, and
+    /// applies the Appearance setting before the first window draws.
     final class AppDelegate: NSObject, NSApplicationDelegate {
+        func applicationWillFinishLaunching(_: Notification) {
+            MainActor.assumeIsolated {
+                AppAppearance.shared.start()
+            }
+        }
+
         func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
             false
         }
