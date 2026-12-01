@@ -126,9 +126,9 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
-Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing, review search client, rate-limit headers, pull request diff loading, patch parser, review threads, sample PR
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window, SwiftData offline cache
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
 App/LinUI.entitlements        Associated domain for the https sign-in callback
