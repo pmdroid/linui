@@ -383,6 +383,22 @@ Select your team under Signing & Capabilities to run it on a device. The menu ba
 - **Links.** `iOS/Info.plist` registers `linui://`, so a notification banner opens its row through the scene's `onOpenURL`, as on the Mac.
 - **Sign-in.** Interactive sign-in with `ASWebAuthenticationSession` and the https callback is not wired on either platform yet.
 
+## Pull request diff
+
+An issue with a linked GitHub pull request lists it under **Pull requests** in the detail pane. **Review changes** opens the pull request in its own window. The pane is read-only. Submitting reviews is PAS-3032.
+
+- **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestURLParser.pullRequests(in:)` turns the issue's attachment URLs into `PullRequestRef`s.
+- **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests use an ephemeral `URLSession` with no cache.
+- **Parsing.** `PatchParser` turns each file's `patch` into hunks with base and head line numbers. It handles `\ No newline at end of file`, CRLF line endings and missing hunk counts. A file without a patch is shown as renamed without changes, binary or empty, or too large for the API, based on its status and line counts.
+- **Threads.** Replies are grouped under their first comment. A thread is placed under the line its `side` (`LEFT` = base, `RIGHT` = head) and `line` point to, in both layouts. Whole-file comments and comments on lines the patch doesn't show sit at the top of the file. Outdated comments (`line: null`) sit behind a disclosure at the end of the file.
+- **Layout.** Choose **Unified** or **Split** in the toolbar. The choice is remembered. In split view, each run of deletions is paired line by line with the additions that follow it.
+- **Big pull requests.** Patches are parsed and laid out off the main thread. The diff is one lazy stack where every line and thread is its own row, and the file list is a `List`, so only the rows on screen are built. A test builds 3,000 files of 120 lines each.
+- **Viewed.** The checkbox next to each file is stored on this Mac (`UserDefaults`, keys `account.github.viewedFiles.*`, cleared on sign-out). It is keyed by the file's blob SHA, so a file that changes after you viewed it is unchecked again, as on GitHub. Viewed files collapse to their header.
+- **Errors.** 404, and 403 without a rate limit, mean the token can't read the repository, and the pane explains what access the GitHub App needs. A 401 asks you to connect GitHub again. A 403 with `X-GitHub-SSO` offers the SAML authorization link. A rate limit shows when to retry.
+- **Open in Linear.** Opens the issue in Linear for features that only Linear has, such as Guided Reviews. **Open on GitHub** opens the pull request.
+
+GitHub sign-in (PAS-3028) isn't in the app yet. Until it is, public repositories load anonymously (60 requests an hour; one pull request takes 4 or more), and `LINUI_GITHUB_TOKEN` in the run scheme's environment supplies a token for private ones. In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides.
+
 ## Continuous integration
 
 GitHub Actions runs on `macos-26` with Xcode 26.6. The **Lint, build, and test** job installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, the codegen drift check, `build`, and `test`. The **Build iOS app** job installs XcodeGen through mise and runs `build-ios`, which builds the iOS app for the simulator without code signing.
