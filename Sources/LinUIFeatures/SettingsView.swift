@@ -43,8 +43,11 @@ public struct SettingsView: View {
                     .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                     .tag(Tab.accounts)
             }
+            // No vertical fixedSize: the app gives every tab one height
+            // within the screen and long tabs scroll (PAS-3081). Growing to
+            // the selected tab's full height pushed Settings › Agent past the
+            // bottom of a laptop display.
             .frame(width: 480)
-            .fixedSize(horizontal: false, vertical: true)
         #else
             SettingsSheet(session: session)
         #endif
