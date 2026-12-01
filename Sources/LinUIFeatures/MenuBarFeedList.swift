@@ -1,0 +1,95 @@
+// The menu bar extra is macOS-only; iOS has no menu bar.
+#if os(macOS)
+    import LinUICore
+    import SwiftUI
+
+    /// The popover's body for a signed-in inbox: the newest unread rows, or
+    /// "All caught up" with Open LinUI when none match the filter.
+    ///
+    /// A row marked read (here, in the main window or by Mark all read) or
+    /// archived leaves with a short fade. While the pointer is over the list
+    /// the rows stay where they are (`MenuBarFeed.rows`), so nothing moves
+    /// under the cursor; they go once it leaves.
+    struct MenuBarFeedList: View {
+        /// `MenuBarFeed.latest` for the filter: unread rows only.
+        var latest: [InboxItem]
+        /// The controller's visible rows, so a row held under the pointer
+        /// shows its current read state.
+        var current: [InboxItem]
+        var filter: MenuBarFilter
+        var onOpen: @MainActor (InboxItem.ID) -> Void
+        var onOpenApp: @MainActor () -> Void
+        /// The rows shown when the pointer came over the list; nil while it
+        /// is elsewhere.
+        @State private var pinned: [InboxItem]?
+
+        /// How long a row takes to fade out, or in.
+        static var fade: Animation {
+            .easeOut(duration: 0.2)
+        }
+
+        init(
+            latest: [InboxItem],
+            current: [InboxItem],
+            filter: MenuBarFilter,
+            onOpen: @escaping @MainActor (InboxItem.ID) -> Void,
+            onOpenApp: @escaping @MainActor () -> Void
+        ) {
+            self.latest = latest
+            self.current = current
+            self.filter = filter
+            self.onOpen = onOpen
+            self.onOpenApp = onOpenApp
+        }
+
+        var body: some View {
+            let rows = MenuBarFeed.rows(latest: latest, pinned: pinned, current: current)
+            Group {
+                if rows.isEmpty {
+                    MenuBarCaughtUp(filter: filter, onOpenApp: onOpenApp)
+                        .transition(.opacity)
+                } else {
+                    MenuBarRowList(items: rows, onOpen: onOpen)
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            pinned = inside ? rows : nil
+                        }
+                        .transition(.opacity)
+                }
+            }
+            .animation(Self.fade, value: rows.map(\.id))
+            .onChange(of: filter) { _, _ in
+                pinned = nil
+            }
+            .onDisappear {
+                pinned = nil
+            }
+        }
+    }
+
+    /// The empty state when no unread row matches the filter.
+    struct MenuBarCaughtUp: View {
+        var filter: MenuBarFilter
+        var onOpenApp: @MainActor () -> Void
+
+        var body: some View {
+            VStack(spacing: 6) {
+                Image(systemName: "checkmark.circle")
+                    .font(.title2)
+                    .foregroundStyle(LinUITheme.secondaryText)
+                Text(MenuBarFeed.caughtUpTitle)
+                    .font(.subheadline.weight(.medium))
+                Text(filter.caughtUpDetail)
+                    .font(.caption)
+                    .foregroundStyle(LinUITheme.secondaryText)
+                Button("Open LinUI") {
+                    onOpenApp()
+                }
+                .controlSize(.small)
+                .padding(.top, 4)
+                .help("Open the LinUI window")
+            }
+            .frame(maxWidth: .infinity, minHeight: 160)
+        }
+    }
+#endif

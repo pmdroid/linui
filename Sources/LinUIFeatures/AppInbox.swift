@@ -132,10 +132,12 @@ public final class AppInbox {
         }
     }
 
-    /// Unread rows in the whole inbox: the menu bar badge. It is the
-    /// sidebar's All count, including changes still on their way to Linear.
+    /// Unread rows in the whole inbox: the menu bar badge. It counts the
+    /// rows the popover's All list draws from (unread, not muted, archived or
+    /// snoozed), which is also the sidebar's All count, including changes
+    /// still on their way to Linear.
     public var unreadCount: Int {
-        controller?.outline.all.unreadCount ?? 0
+        MenuBarFeed.unreadCount(controller?.visibleItems ?? [])
     }
 
     /// Polls on the fast interval while LinUI is the active app, and on the
