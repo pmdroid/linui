@@ -26,11 +26,14 @@ public struct LinearHTTPError: Error, Equatable, Sendable, LocalizedError {
 /// newest page's rate-limit headers come back with the result.
 /// HTTP 429, or a GraphQL error with code `RATELIMITED` (Linear sends those
 /// with HTTP 400), throws `RateLimitedError` with the `Retry-After` value.
-public struct LinearInboxClient: InboxFetching {
+/// With a `capture`, every response is also handed to it as received; it
+/// keeps them only while Settings › Developer is on.
+public struct LinearInboxClient: InboxFetching, InboxRawFetching {
     private let transport: any HTTPTransport
     private let endpoint: URL
     private let pageSize: Int
     private let paginator: InboxPaginator
+    private let capture: InboxResponseCapture?
     private let now: @Sendable () -> Date
 
     public init(
@@ -38,14 +41,19 @@ public struct LinearInboxClient: InboxFetching {
         endpoint: URL = LinearEndpoint.graphql,
         pageSize: Int = InboxPaginator.pageSize,
         paginator: InboxPaginator = InboxPaginator(),
+        capture: InboxResponseCapture? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.transport = transport
         self.endpoint = endpoint
         self.pageSize = pageSize
         self.paginator = paginator
+        self.capture = capture
         self.now = now
     }
+
+    /// The operation name in `inboxQuery`.
+    public static let inboxOperationName = "LinUIInbox"
 
     /// Fields match `InboxNotificationsDecoder`. `__typename` picks the
     /// sidebar bucket. `category` is Linear's notification reason (mentions,
@@ -123,14 +131,56 @@ public struct LinearInboxClient: InboxFetching {
         }
     }
 
+    /// Every page of the inbox again, as received, for a debug export.
+    /// Sends the same `inboxQuery` a poll sends; nothing goes to `capture`.
+    /// A page that doesn't decode ends the walk but is still returned, since
+    /// that body is what the export is for. Rate limits still throw.
+    public func fetchRawInbox() async throws -> [CapturedInboxResponse] {
+        let collected = RawPages()
+        _ = try await paginator.loadAll { cursor in
+            let raw = try await send(after: cursor, source: .refetch)
+            await collected.append(raw)
+            do {
+                return try page(from: raw)
+            } catch is LinearDecodingError {
+                return InboxPage(items: [], hasNextPage: false, endCursor: nil)
+            } catch is LinearHTTPError {
+                return InboxPage(items: [], hasNextPage: false, endCursor: nil)
+            }
+        }
+        return await collected.pages
+    }
+
     /// One page of `inboxNotifications(first:after:)`. `after` is nil for the first page.
     public func fetchPage(after cursor: String?) async throws -> InboxPage {
+        let raw = try await send(after: cursor, source: .capture)
+        await capture?.record(raw)
+        return try page(from: raw)
+    }
+
+    private func send(after cursor: String?, source: CapturedInboxResponse.Source) async throws
+        -> CapturedInboxResponse
+    {
         let request = try makeRequest(after: cursor)
         let (data, response) = try await transport.send(request)
-        let headers = Self.headers(of: response)
+        return CapturedInboxResponse(
+            source: source,
+            capturedAt: now(),
+            operation: Self.inboxOperationName,
+            cursor: cursor,
+            statusCode: response.statusCode,
+            requestHeaders: request.allHTTPHeaderFields ?? [:],
+            responseHeaders: Self.headers(of: response),
+            body: data
+        )
+    }
+
+    private func page(from raw: CapturedInboxResponse) throws -> InboxPage {
+        let data = raw.body
+        let headers = raw.responseHeaders
         let snapshot = RateLimitHeaders.snapshot(from: headers)
 
-        if response.statusCode == 429 || Self.isRateLimited(data) {
+        if raw.statusCode == 429 || Self.isRateLimited(data) {
             throw RateLimitedError(
                 retryAfter: RateLimitHeaders.retryAfter(from: headers, now: now()),
                 snapshot: snapshot
@@ -140,8 +190,8 @@ public struct LinearInboxClient: InboxFetching {
             var page = try InboxNotificationsDecoder.decode(data)
             page.rateLimit = snapshot
             return page
-        } catch let error as LinearDecodingError where !(200 ..< 300).contains(response.statusCode) {
-            throw LinearHTTPError(statusCode: response.statusCode, message: error.message)
+        } catch let error as LinearDecodingError where !(200 ..< 300).contains(raw.statusCode) {
+            throw LinearHTTPError(statusCode: raw.statusCode, message: error.message)
         }
     }
 
@@ -172,6 +222,14 @@ public struct LinearInboxClient: InboxFetching {
             }
         }
         return headers
+    }
+}
+
+private actor RawPages {
+    var pages: [CapturedInboxResponse] = []
+
+    func append(_ page: CapturedInboxResponse) {
+        pages.append(page)
     }
 }
 

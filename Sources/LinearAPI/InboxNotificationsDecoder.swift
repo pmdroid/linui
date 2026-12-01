@@ -23,6 +23,12 @@ public enum InboxNotificationsDecoder {
             endCursor: connection.pageInfo.endCursor
         )
     }
+
+    /// The node keys the decoder reads. Debug exports list any other key
+    /// Linear sent as dropped.
+    public static var nodeKeys: Set<String> {
+        Set(InboxNode.CodingKeys.allCases.map(\.rawValue))
+    }
 }
 
 private struct InboxEnvelope: Decodable {
@@ -71,7 +77,7 @@ private struct InboxNode: Decodable {
     var documentId: String?
     var initiative: WireInitiative?
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case typename = "__typename"
         case id
         case type
@@ -220,7 +226,7 @@ extension InboxItem {
         if let bot = node.botActor, let name = bot.name, !name.isEmpty {
             return Person(id: bot.id ?? name, displayName: name, avatarURL: optionalURL(from: bot.avatarUrl))
         }
-        return Person(id: "linear", displayName: "Linear", avatarURL: nil)
+        return InboxPlaceholder.actor
     }
 
     private static func message(for node: InboxNode) -> NotificationMessage {
@@ -276,7 +282,7 @@ extension InboxItem {
             return firstLine(body)
         }
         if node.pullRequestId != nil {
-            return "Pull request"
+            return InboxPlaceholder.pullRequestTitle
         }
         if let name = node.project?.name, !name.isEmpty {
             return name
@@ -285,7 +291,7 @@ extension InboxItem {
             return name
         }
         if node.documentId != nil {
-            return "Document"
+            return InboxPlaceholder.documentTitle
         }
         return node.type
     }
