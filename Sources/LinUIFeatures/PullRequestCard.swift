@@ -12,7 +12,7 @@ struct PullRequestCard: View {
             openURL(pullRequest.url)
         } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: symbol)
+                Image(systemName: pullRequest.status.symbolName)
                     .font(.title3)
                     .foregroundStyle(tint)
                     .frame(width: 22)
@@ -62,15 +62,22 @@ struct PullRequestCard: View {
         )
     }
 
+    private var tint: Color {
+        pullRequest.status.tint
+    }
+
     private func branchLine(_ branch: String) -> String {
         guard let target = pullRequest.targetBranch else {
             return branch
         }
         return "\(branch) → \(target)"
     }
+}
 
-    private var symbol: String {
-        switch pullRequest.status {
+extension LinkedPullRequest.Status {
+    /// The card's and the Review tab switcher's icon.
+    var symbolName: String {
+        switch self {
         case .merged:
             "arrow.triangle.merge"
         case .closed:
@@ -82,8 +89,8 @@ struct PullRequestCard: View {
         }
     }
 
-    private var tint: Color {
-        switch pullRequest.status {
+    var tint: Color {
+        switch self {
         case .open:
             Color(red: 0.30, green: 0.72, blue: 0.45)
         case .merged:
