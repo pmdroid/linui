@@ -42,6 +42,7 @@ struct LinUIApp: App {
                 .disabled(!session.canSignOut)
             }
             InboxCommands()
+            InboxActionCommands()
         }
 
         Settings {

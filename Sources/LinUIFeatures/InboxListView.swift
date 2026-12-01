@@ -13,6 +13,7 @@ struct InboxListView: View {
     var items: [InboxItem]
     @Binding var itemID: InboxItem.ID?
     @Binding var filter: InboxFilter
+    var handlers: InboxActionHandlers
 
     @FocusState private var listFocused: Bool
     @State private var lastOpen: (id: InboxItem.ID, at: Date)?
@@ -47,6 +48,10 @@ struct InboxListView: View {
                         open(ids)
                     }
                     .disabled(url(for: ids) == nil)
+                    if let item = item(for: ids) {
+                        Divider()
+                        InboxRowMenu(item: item, handlers: handlers)
+                    }
                 } primaryAction: { ids in
                     open(ids)
                 }
@@ -84,6 +89,14 @@ struct InboxListView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    /// The row a context menu acts on: read, snooze, and archive take one row at a time.
+    private func item(for ids: Set<InboxItem.ID>) -> InboxItem? {
+        guard let id = ids.first, ids.count == 1 else {
+            return nil
+        }
+        return items.first { $0.id == id }
     }
 
     private func url(for ids: Set<InboxItem.ID>) -> URL? {

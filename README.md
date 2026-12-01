@@ -64,18 +64,18 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 
 **LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
 
-- **General**: poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). The inbox applies it when opening a row once the read/unread actions are in.
+- **General**: poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
 - **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. A GitHub section is a placeholder until GitHub sign-in lands.
 
 ## Project structure
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler
-Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client, rate-limit headers, GraphQL decoders
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions
+Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, Settings
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, inbox action commands, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -178,6 +178,25 @@ Do not edit generated files by hand. The custom scalar files (`Generated/Schema/
 Apollo publishes the CLI for macOS only, because its GraphQL frontend uses Apple's Objective-C JavaScriptCore API. On Linux, `mise run codegen` builds the same tagged `apollo-ios-codegen` source in Docker (`Scripts/codegen-linux`). It swaps the Apple-only pieces for stand-ins: a `JSContext`/`JSValue` shim over WebKitGTK's JavaScriptCore C API, a Swift port of InflectorKit, and swift-crypto for CryptoKit. Two runs give byte-identical output, and the macOS CI check compares it with Apollo's own binary. The first Linux run takes a few minutes to build the CLI.
 
 The Apollo runtime does not build on Linux, so `LinearGraphQL` and its tests compile only on macOS. `LinearAPI` (errors, rate-limit parsing, token store) still builds and tests on Linux. SwiftPM on Linux would drop the macOS-only `apollo-ios` pin from `Package.resolved` when it resolves, so `mise run build` and `mise run test` pass `--force-resolved-versions` there. Do the same when you call `swift` directly on Linux.
+
+## Inbox actions
+
+Read, unread, snooze, and archive are in the toolbar, in the list's context menu, and in the **Notification** menu:
+
+| Action | Shortcut | Linear mutation |
+| --- | --- | --- |
+| Mark as read / unread | ⇧⌘U | `inboxNotificationUpdate(id, input: { read })`, applied to the whole notification group |
+| Snooze 1 hour / tomorrow / next week | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | `inboxNotificationUpdate(id, input: { snoozedUntilAt })` |
+| Snooze until a custom time | ⌃⌘S | same |
+| Archive | ⌘⌫ | `notificationArchive(id)` |
+| Archive all for this issue | ⇧⌘⌫ | `notificationArchiveAll(input: { issueId })` |
+| Undo archive | ⌃⌘Z or the Undo banner, for 5 seconds | `notificationUnarchive(id)` for each archived notification |
+
+Tomorrow and next week end at 9:00 local time. Next week means the coming Monday, or the Monday after that when today is Monday.
+
+Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the window asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
+
+**Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
 
 ## Continuous integration
 
