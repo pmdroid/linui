@@ -58,6 +58,7 @@ private struct InboxNode: Decodable {
     var readAt: Date?
     var snoozedUntilAt: Date?
     var createdAt: Date
+    var updatedAt: Date?
     var actor: WireActor?
     var botActor: WireBotActor?
     var reactionEmoji: String?
@@ -78,6 +79,7 @@ private struct InboxNode: Decodable {
         case readAt
         case snoozedUntilAt
         case createdAt
+        case updatedAt
         case actor
         case botActor
         case reactionEmoji
@@ -187,6 +189,7 @@ extension InboxItem {
             readAt: node.readAt,
             snoozedUntilAt: node.snoozedUntilAt,
             createdAt: node.createdAt,
+            updatedAt: node.updatedAt,
             actor: Self.actor(for: node),
             title: Self.title(for: node),
             message: Self.message(for: node),

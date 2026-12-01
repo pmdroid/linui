@@ -9,7 +9,7 @@ actor FakeBackend: AgentBackend {
     private let answer: @Sendable (AgentPrompt) throws -> String
     private(set) var prompts: [AgentPrompt] = []
     private(set) var isShutDown = false
-    private var sessionCount = 0
+    private(set) var sessionCount = 0
 
     init(answer: @escaping @Sendable (AgentPrompt) throws -> String) {
         self.answer = answer

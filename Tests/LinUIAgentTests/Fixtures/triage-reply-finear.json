@@ -1,0 +1,38 @@
+{
+  "items": [
+    {
+      "id": "10000000-0000-4000-8000-000000000152",
+      "priority": "urgent",
+      "summary": "Teammate asks you to review the login pull request on ENG-1.",
+      "reason": "A direct mention on a High priority issue with an open pull request waiting for your review.",
+      "actions": [
+        { "type": "reply", "draft": "On it, I'll review #128 this afternoon." },
+        { "type": "open_pr" },
+        { "type": "escalate", "to": "manager" },
+        { "type": "snooze" }
+      ]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000153",
+      "priority": "later",
+      "summary": "ENG-2 is now assigned to you, with no question attached.",
+      "actions": [
+        { "type": "archive" },
+        { "type": "snooze", "snooze": "tomorrow" },
+        { "type": "open_pr" }
+      ]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000154",
+      "priority": "whenever",
+      "summary": "Not a priority LinUI knows.",
+      "actions": [{ "type": "archive" }]
+    },
+    {
+      "id": "not-in-this-batch",
+      "priority": "urgent",
+      "summary": "Answers for notifications LinUI didn't send are dropped.",
+      "actions": [{ "type": "archive" }]
+    }
+  ]
+}

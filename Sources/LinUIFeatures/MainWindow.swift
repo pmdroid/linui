@@ -1,4 +1,5 @@
 import GitHubAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
@@ -19,12 +20,15 @@ public struct MainWindow: View {
     @State var reviewSync: ReviewQueueSync?
     /// The account's rules, changed from the Muted bucket. Nil in previews.
     let rules: InboxRules?
+    /// Agent suggestions for the rows, from `AppInbox`. Nil in previews.
+    let triage: TriageCoordinator?
 
     /// GitHub sign-in. Absent in previews.
     @Environment(GitHubConnection.self) var github: GitHubConnection?
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
+    @Environment(\.openURL) var openURL
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
@@ -64,13 +68,16 @@ public struct MainWindow: View {
     ///     sample pull requests in the Reviews bucket.
     ///   - rules: the rules Show anyway and Edit rule… change. Nil (previews)
     ///     leaves those actions off.
+    ///   - triage: the agent's suggestions for `controller`'s rows. Nil
+    ///     hides every triage control.
     public init(
         sync: InboxSync,
         controller: InboxController? = nil,
         replies: ReplyComposer? = nil,
         issues: IssueDetailStore? = nil,
         reviews: ReviewQueueSync? = nil,
-        rules: InboxRules? = nil
+        rules: InboxRules? = nil,
+        triage: TriageCoordinator? = nil
     ) {
         let controller = controller ?? InboxController(
             items: sync.items,
@@ -83,6 +90,7 @@ public struct MainWindow: View {
         _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
         _reviewSync = State(initialValue: reviews)
         self.rules = rules
+        self.triage = triage
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
         _bucketID = State(initialValue: initialBucket)
@@ -92,7 +100,7 @@ public struct MainWindow: View {
     /// The body is split into small, separately typed pieces: as one modifier chain
     /// it was too large for the type checker to finish in time.
     public var body: some View {
-        ruleEditing(reviewTracking(deepLinks(selectionTracking(actionChrome(splitView)))))
+        triageChrome(ruleEditing(reviewTracking(deepLinks(selectionTracking(actionChrome(splitView))))))
             .modifier(CompactSplitTracking(
                 itemID: $itemID,
                 compactColumn: $compactColumn,
@@ -142,7 +150,8 @@ public struct MainWindow: View {
                 items: visibleItems(in: bucketID),
                 itemID: $itemID.showingSelection(.detail, in: $compactColumn),
                 filter: filterBinding,
-                handlers: handlers
+                handlers: handlers,
+                triage: triageControls
             )
         }
     }
@@ -154,7 +163,12 @@ public struct MainWindow: View {
         } else if bucketID == .muted {
             detailToolbar(mutedDetail)
         } else {
-            detailToolbar(IssueDetailView(item: selectedItem, store: issues, replies: replies))
+            detailToolbar(IssueDetailView(
+                item: selectedItem,
+                store: issues,
+                replies: replies,
+                triage: triageControls
+            ))
         }
     }
 

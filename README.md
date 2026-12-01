@@ -408,6 +408,17 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 
 **Settings › Agent** turns the agent on and picks the backend, the binary path (empty means `codex-acp` from the folders above), extra arguments (split like a shell) and shows whether the binary was found. The privacy note says what triage sends: notification text, issue titles, descriptions and comments, and pull request metadata when you review. Codex runs on the Mac but usually sends that text on to OpenAI through your Codex, ChatGPT or API login. Turning the agent on shows the note and asks you to acknowledge it. `AgentPreferences` saves the settings with the Linear user id under `account.agent` in `UserDefaults`, so they are per account and sign-out deletes them.
 
+### Inbox triage
+
+`TriageCoordinator` (in `LinUIAgent/Triage`) runs after every poll and every rule change:
+
+- **What goes out.** It picks unread rows that no mute or archive rule hides and that the agent hasn't seen at their current revision (Linear's `updatedAt`, or `createdAt` for rows cached before LinUI asked for it). It takes the newest 40 and sends them in batches of 8 over one agent session, with 2 seconds between prompts, so a 50-row inbox is a few prompts to one process. Each notification goes as a small JSON object (`TriagePrompt.context`), with issue detail only when LinUI already has it cached. Settings › Agent lists every field from `TriagePrompt.sentFields`, so the list can't drift from the code.
+- **What comes back.** The reply schema belongs to LinUI (`TriageSchema`): `priority` (urgent, soon, later, ignore), a one-line `summary`, an optional `reason`, and up to 4 `actions` from a fixed set: `archive`, `snooze` with a `SnoozePreset`, `mark_read`, `reply` with a draft, `open_pr`, `open_issue`, `assign` (to you). Unknown actions, actions the row can't take (no linked PR, no comment to reply to) and entries without a known priority are dropped.
+- **Nothing is written by the agent.** Rows show the priority, the summary and action chips, and the detail pane shows a suggestion card. Archive, snooze, mark read and assign open a confirmation dialog and then use the same `InboxController` calls as the toolbar (assign uses `issueUpdate`). Reply only puts the draft in the composer; it is sent when you send it. Dismiss hides the suggestion, and that revision isn't triaged again.
+- **Failures are quiet.** A failed prompt marks its rows "Triage unavailable", the list banner says why and offers Retry, and triage waits 5 minutes before trying on its own. The inbox works the same with triage on, off or failing.
+- Results are kept per Linear user under `account.triage` in `UserDefaults`, so a relaunch doesn't send the same rows again and sign-out deletes them.
+- The sample workspace uses `SampleTriageBackend`, a built-in rule-of-thumb agent, so triage can be shown offline without Codex.
+
 ## Diff syntax highlighting
 
 `LinUICore/Highlighting` colors diff lines without any GUI code, so Linux tests cover it.

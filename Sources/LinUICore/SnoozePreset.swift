@@ -2,7 +2,7 @@ import Foundation
 
 /// The snooze choices in the toolbar, context menu, and Notification menu.
 /// A custom time comes from a date picker and goes through `SnoozePreset.validCustomDate`.
-public enum SnoozePreset: String, CaseIterable, Identifiable, Sendable {
+public enum SnoozePreset: String, CaseIterable, Identifiable, Sendable, Codable {
     case oneHour
     case tomorrow
     case nextWeek

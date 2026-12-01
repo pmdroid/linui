@@ -129,6 +129,9 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
     public var readAt: Date?
     public var snoozedUntilAt: Date?
     public var createdAt: Date
+    /// Linear's `updatedAt`: changes whenever the notification does. Nil for
+    /// rows cached by an older build and for sample rows.
+    public var updatedAt: Date?
     public var actor: Person
     public var title: String
     public var message: NotificationMessage
@@ -165,6 +168,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         readAt: Date? = nil,
         snoozedUntilAt: Date? = nil,
         createdAt: Date,
+        updatedAt: Date? = nil,
         actor: Person,
         title: String,
         message: NotificationMessage = NotificationMessage(),
@@ -191,6 +195,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         self.readAt = readAt
         self.snoozedUntilAt = snoozedUntilAt
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
         self.actor = actor
         self.title = title
         self.message = message
@@ -222,6 +227,12 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
 
     public var isUnread: Bool {
         readAt == nil
+    }
+
+    /// The version of the row triage looks at: `updatedAt`, or `createdAt`
+    /// when Linear's `updatedAt` isn't known.
+    public var revision: Date {
+        updatedAt ?? createdAt
     }
 
     /// Icon kind and the verb phrase that follows the actor's name.
