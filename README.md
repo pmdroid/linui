@@ -64,7 +64,7 @@ For now every build uses the development URI (`OAuthClientConfig.bundled` is `.d
 `Site/` is the static site served on the callback host:
 
 - `linear/callback.html` is the release redirect target. On macOS 14.4 and later, `ASWebAuthenticationSession` captures the https redirect before the page loads. If the page does load (for example in an external browser), `callback.js` forwards `code`, `state`, `error`, and `error_description` to `com.pmdroid.linui://oauth/callback`, the URL scheme registered in `App/Info.plist` and `iOS/Info.plist`. It also removes the code from the address bar.
-- `.well-known/apple-app-site-association` lists `W363QN58YY.com.pmdroid.linui` (Team ID plus bundle ID) under `webcredentials`. This proves to macOS that the app may receive https callbacks for the host. `App/LinUI.entitlements` holds the matching `webcredentials:<host>` associated domain. Associated domains need a build signed with a provisioning profile for that team. `Scripts/build.sh` signs the bundle ad hoc only, so local builds return through the development URI.
+- `.well-known/apple-app-site-association` lists `W363QN58YY.com.pmdroid.linui` (Team ID plus bundle ID) under `webcredentials`. This proves to macOS that the app may receive https callbacks for the host. `App/LinUI.entitlements` holds the matching `webcredentials:<host>` associated domain. Associated domains need a build signed with a provisioning profile for that team that allows them. `Scripts/codesign-app.sh` leaves the associated domain out when the profile doesn't (see Keychain), so local builds return through the development URI.
 - `_headers` makes Cloudflare Pages and Netlify serve the association file as `application/json`.
 
 Host `Site/` on Cloudflare Pages or Netlify: connect the repository, leave the build command empty, set the output directory to `Site`, and add the callback host as a custom domain. GitHub Pages does not work here. It serves files without an extension, such as the association file, as `application/octet-stream`, and it cannot set response headers.
@@ -93,7 +93,7 @@ To change the Apple team or bundle ID, update `AppIdentity` in the same Swift fi
 
 | Task | Command | What it does |
 | --- | --- | --- |
-| Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app`. |
+| Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app`, signed with your Apple Development identity and profile when it finds them, otherwise ad hoc with a warning (see Keychain). |
 | Build iOS | `mise run build-ios` | macOS only. Generates `iOS/LinUI.xcodeproj` and builds the iPhone/iPad app for the simulator. |
 | Test | `mise run test` | Runs the Swift Testing suite. |
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
@@ -110,7 +110,7 @@ LinUI can be signed in to several Linear workspaces at once and shows one at a t
 
 - **Switching.** The sidebar header names the shown workspace and opens a menu of every signed-in workspace, the sample workspace, **Add Linear Workspace…** and **Manage Accounts…**. Choosing a workspace stops the poller and starts one with that workspace's token store, offline cache and inbox controller, so the inbox, projects, issue detail, replies and triage only ever see that workspace's rows. The last shown workspace is shown again at the next launch.
 - **Adding.** **Add Linear Workspace…** (header menu, or Settings › Accounts) runs the same OAuth sign-in. Linear's authorize page chooses the workspace. Signing in to a workspace that is already signed in replaces only its tokens.
-- **Signing out.** Settings › Accounts signs out of one workspace (**Sign Out…** on its row) or all of them. Signing out of one revokes its grant, deletes its Keychain item and its cached inbox, and leaves the others signed in. Signing out of the last one, or **Sign Out of All…**, is the full sign-out below and returns to the welcome screen.
+- **Signing out.** Settings › Accounts signs out of one workspace (**Sign Out…** on its row) or all of them. Signing out of one revokes its grant, deletes its Keychain entry and its cached inbox, and leaves the others signed in. Signing out of the last one, or **Sign Out of All…**, is the full sign-out below and returns to the welcome screen.
 - **Per-workspace settings.** Inbox rules, agent settings and learned mute suggestions belong to the Linear user of each workspace. Switching stashes the shown user's copy (`account.<key>.<user id>` in `UserDefaults`) and brings back the other's (`AccountStash`).
 - **Sample workspace.** **Browse the sample workspace** is a separate mode without tokens. It is in the header menu too, and browsing it leaves the signed-in workspaces signed in.
 - **Model.** `LinearWorkspaces` (in `LinearAPI`, tested on Linux) holds the list, the selection and each workspace's store and cache; `AuthSession` (in `LinUIFeatures`) maps it to the screens. `Tests/LinearAPITests/LinearWorkspacesTests.swift` covers two grants, switching, the legacy migration and sign-out of one vs all. `FinearWorkspacesTests` signs in to both of finear's fixture organizations through its consent page when `LINUI_FINEAR_URL` is set.
@@ -119,27 +119,44 @@ LinUI can be signed in to several Linear workspaces at once and shows one at a t
 
 `TokenStore` (in `LinearAPI`) owns one workspace's Linear OAuth tokens. `LinearWorkspaceGrants` keeps one per signed-in workspace:
 
-- The access token, refresh token, and expiry are one generic-password item (service `com.pmdroid.linui.linear-oauth`, account = the workspace id, named "LinUI Linear sign-in"), rewritten after each refresh. A relaunch reads every item and skips sign-in. Where the items live is described under Keychain below.
+- The access token, refresh token, and expiry are one entry (service `com.pmdroid.linui.linear-oauth`, account = the workspace id) in the combined sign-in item, rewritten after each refresh. A relaunch reads the item once and skips sign-in. Where it lives is described under Keychain below.
 - Builds before multi-workspace sign-in kept their one grant under account `linear`. On the first launch after the upgrade the app asks Linear which workspace it belongs to, writes it under that workspace's id and deletes the `linear` item. Offline, the grant keeps working from the old item until the move succeeds.
 - Refresh, revoke and expiry of one workspace's tokens never touch another workspace's item.
 - A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
 - A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
 - When the Keychain refuses to save a refreshed pair, Linear has already rotated the refresh token, so the store keeps the new pair in memory and the session keeps working. It doesn't pretend the pair is saved: `TokenStore.saveStatus` turns `.unsaved`, the main window and Settings › Accounts show a warning with **Try Again**, and the store tries the write again on the next request after a minute. A failed save during sign-in fails the sign-in and shows the Keychain error.
 - When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), that workspace's item and cache are deleted. The other workspaces stay signed in and Settings › Accounts says which one ended; without another one the app returns to the welcome screen.
-- **Sign Out** (app menu, or Settings → Accounts) posts each refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+- **Sign Out** (app menu, or Settings → Accounts) posts each refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes its Keychain entry. Offline, the entry is still deleted and the welcome screen says the revoke did not reach Linear.
 - Signing out of every workspace (and a refused refresh token of the last one) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
 
 Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
 
 ### Keychain
 
-`KeychainItem` (in `LinearAPI`) stores both sign-ins. `KeychainService` groups the items under one service name, one account each, so several Linear workspaces can each have an item under `com.pmdroid.linui.linear-oauth`.
+Every sign-in (the Linear tokens of each workspace and the GitHub credential) is in **one** generic-password item, "LinUI sign-ins" (service `com.pmdroid.linui.sign-ins`). `KeychainCredentials` (in `LinearAPI`) reads it once per launch, on the first restore, and keeps it in memory: restoring every workspace and GitHub is one Keychain read, so at most one prompt. Token requests and inbox polls never touch the Keychain. Sign-in, a rotated token and sign-out rewrite the item. `KeychainTokenPersistence` (one entry per workspace id) and `KeychainGitHubCredentialPersistence` are views into it, and the app shares one instance (`KeychainCredentials.system`).
 
-- **macOS: the login keychain.** The items show under **login** in Keychain Access as "LinUI Linear sign-in" and "LinUI GitHub sign-in". The data protection keychain isn't used on macOS: it needs a team-signed app, so `mise run build` and SwiftPM builds (signed ad hoc with `codesign --sign -`) can't use it.
-- **Access list that survives rebuilds.** An ad-hoc signature's only identity is the code hash, which every build changes, so an item trusted only by the app that wrote it would be locked after `mise run build`. Items written by an ad-hoc build let any app of this user read them without a prompt (like `security add-generic-password -A`). Team-signed builds trust their own designated requirement (bundle ID and team), which stays the same across builds, so other apps still need permission.
-- **Migration.** On launch, an item left in the data protection keychain by an earlier build is copied to the login keychain and then deleted there, so the two can't diverge. When both exist, the one modified last wins. A login item written before this layout (without the access list) is rewritten once; macOS may ask once before LinUI can read it. Every Linear account under the service is migrated, not only `linear`.
-- **iOS** uses the data protection keychain only, readable after first unlock on this device.
-- Keychain errors carry the `OSStatus` and its system message.
+Which keychain it lives in depends on how the build is signed:
+
+- **Data protection keychain** (macOS builds with LinUI's keychain access group, and iOS). It has no per-app access list, so it never asks for the keychain password, after a relaunch or a rebuild. It needs the `keychain-access-groups` entitlement `W363QN58YY.com.pmdroid.linui` (in `App/LinUI.entitlements`), which macOS only honours in a build signed by team `W363QN58YY` with a provisioning profile that allows it. Items are readable after first unlock, on this device only, and show under **Local Items** in Keychain Access.
+- **Login keychain** (macOS builds without the access group). The data protection keychain answers `errSecMissingEntitlement` (-34018), and `KeychainItem` falls back to the login keychain (`KeychainLayout.withoutDataProtection`). Its items have an access list tied to the app's code signature:
+  - Signed with an Apple Development identity of the team (no profile): every build has the same designated requirement (bundle ID `com.pmdroid.linui` + team `W363QN58YY`). macOS asks once; after **Always Allow** a relaunch or rebuild doesn't ask again.
+  - Signed ad hoc (`codesign --sign -`): the only identity is the code hash, which every rebuild changes. The item's partition list ties it to the build that wrote it, so macOS asks again after every `mise run build`. **Always Allow** lasts until the next rebuild.
+
+**Development signing.** `mise run build` calls `Scripts/codesign-app.sh`, which signs `build/LinUI.app` with the best identity it finds:
+
+1. An `Apple Development` identity whose certificate belongs to team `W363QN58YY` (from `security find-identity -v -p codesigning`, checked against the certificate's team, not the ID in its name), plus a macOS App Development provisioning profile for `W363QN58YY.com.pmdroid.linui` that includes that certificate and this Mac. The profile is embedded, and the app is signed with the entitlements from `App/LinUI.entitlements` the profile allows (the associated domain is left out until the App ID has it). Sign-ins use the data protection keychain.
+2. The identity without a matching profile: signed without entitlements, since macOS refuses to launch an app whose restricted entitlements no profile allows. Sign-ins use the login keychain, and Always Allow survives rebuilds. The script prints a warning.
+3. No identity: signed ad hoc, with a warning that keychain prompts will return after the next rebuild. Sign-in still works.
+
+To set it up:
+
+- **Certificate.** Xcode → Settings → Accounts → select the team → **Manage Certificates…** → **+** → **Apple Development**. Check it with `security find-identity -v -p codesigning`; the build picks it up from then on.
+- **Profile.** In the Apple Developer portal, register this Mac (its Provisioning UDID is in System Information → Hardware), make sure the App ID `com.pmdroid.linui` exists, and create a **macOS App Development** profile for it with your certificate and this Mac. Save it as `Config/LinUI.provisionprofile` (git ignores it), or point `LINUI_PROVISIONING_PROFILE` at it. Profiles Xcode downloaded to `~/Library/Developer/Xcode/UserData/Provisioning Profiles` are found too.
+- `LINUI_CODESIGN_IDENTITY` (a SHA-1 or name) picks an identity by hand.
+
+**Migration.** Builds before the combined item kept one item per sign-in: per workspace under `com.pmdroid.linui.linear-oauth` (and account `linear` before multi-workspace sign-in), and GitHub under `com.pmdroid.linui.github-oauth` / `github`, in the login keychain (and the data protection keychain before that). The first launch without a combined item reads each of them once, which can ask once per item, and writes the combined item. When the combined item is in the data protection keychain the old items are then deleted; a build without the access group leaves them in the login keychain. An item the user denies is remembered in the combined item and asked for again on the next launch; until then the others still work. After that, a launch reads only the combined item. A login copy of the combined item (from a build without the access group) moves to the data protection keychain on the next entitled launch. A build without the access group can't read sign-ins that are only in the data protection keychain, so it starts signed out.
+
+Keychain errors carry the `OSStatus` and its system message. `SystemKeychainTests` exercises the real keychain when run with `LINUI_KEYCHAIN_TESTS=1`.
 
 ## Settings
 
@@ -158,8 +175,8 @@ On macOS, **Appearance** sets `NSApp.appearance` (`AppAppearance`, started by th
 The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
 
 - GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt, and their diffs show the same prompt.
-- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item in the same keychain (see Keychain). It refreshes the 8-hour access token before it expires, with no client secret. A refreshed token the Keychain refuses is kept in memory, reported and saved again, as for Linear.
-- **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
+- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one entry (service `com.pmdroid.linui.github-oauth`) in the same combined Keychain item as the Linear tokens (see Keychain). It refreshes the 8-hour access token before it expires, with no client secret. A refreshed token the Keychain refuses is kept in memory, reported and saved again, as for Linear.
+- **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub entry.
 
 ## Project structure
 
@@ -173,7 +190,7 @@ Sources/LinUIAgent            AgentBackend protocol for triage and guided-review
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, inline pull request review and the optional pull request window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
-App/LinUI.entitlements        Associated domain for the https sign-in callback
+App/LinUI.entitlements        Keychain access group and associated domain for the https sign-in callback
 iOS/project.yml               XcodeGen spec for the iPhone and iPad app (the .xcodeproj is generated)
 iOS/Info.plist                Bundle metadata for the iOS app, including the background refresh task
 Config/oauth.example.json     Template for a local Config/oauth.json override
@@ -181,6 +198,7 @@ Site                          Static OAuth callback page and apple-app-site-asso
 GraphQL/Operations            Inbox, IssueDetail and inbox mutation documents for codegen
 apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/codesign-app.sh       Signs LinUI.app with the Apple Development identity and profile, or ad hoc
 Scripts/build-ios.sh          Generates the iOS project and builds it for the simulator
 Scripts/codegen.sh            Pinned schema download and Apollo codegen
 Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
