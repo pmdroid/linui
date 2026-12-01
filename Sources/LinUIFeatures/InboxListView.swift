@@ -1,11 +1,22 @@
 import LinUICore
 import SwiftUI
 
+/// The notification list for one bucket.
+///
+/// Keyboard: ↑/↓ move the selection (the List handles them while it has focus,
+/// and it takes focus when the window opens). Return or a double-click opens the
+/// notification in Linear. Return is handled explicitly, because Apple documents
+/// `primaryAction` only for double-click; `open` drops a repeat within half a
+/// second in case both fire for one key press.
 struct InboxListView: View {
     var bucket: InboxBucket?
     var items: [InboxItem]
     @Binding var itemID: InboxItem.ID?
-    @Binding var showsUnreadOnly: Bool
+    @Binding var filter: InboxFilter
+
+    @FocusState private var listFocused: Bool
+    @State private var lastOpen: (id: InboxItem.ID, at: Date)?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,18 +24,39 @@ struct InboxListView: View {
             Divider().overlay(LinUITheme.hairline)
             if items.isEmpty {
                 ContentUnavailableView(
-                    showsUnreadOnly ? "All caught up" : "Nothing in this inbox",
+                    filter == .unread ? "All caught up" : "Nothing in this inbox",
                     systemImage: "checkmark.circle",
-                    description: Text("No notifications match this view.")
+                    description: Text(
+                        filter == .unread
+                            ? "No unread notifications here. Switch to All to see read ones."
+                            : "This inbox has no notifications."
+                    )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(items, selection: $itemID) { item in
-                    row(item)
+                    InboxRow(item: item)
                         .tag(item.id)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .focused($listFocused)
+                .defaultFocus($listFocused, true)
+                .contextMenu(forSelectionType: InboxItem.ID.self) { ids in
+                    Button("Open in Linear") {
+                        open(ids)
+                    }
+                    .disabled(url(for: ids) == nil)
+                } primaryAction: { ids in
+                    open(ids)
+                }
+                .onKeyPress(.return) {
+                    guard let itemID, url(for: [itemID]) != nil else {
+                        return .ignored
+                    }
+                    open([itemID])
+                    return .handled
+                }
             }
         }
         .background(LinUITheme.list)
@@ -41,9 +73,10 @@ struct InboxListView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Filter", selection: $showsUnreadOnly) {
-                Text("All").tag(false)
-                Text("Unread").tag(true)
+            Picker("Filter", selection: $filter) {
+                ForEach(InboxFilter.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -53,48 +86,74 @@ struct InboxListView: View {
         .padding(.vertical, 10)
     }
 
-    private func row(_ item: InboxItem) -> some View {
+    private func url(for ids: Set<InboxItem.ID>) -> URL? {
+        guard let id = ids.first, ids.count == 1 else {
+            return nil
+        }
+        return items.first { $0.id == id }?.url
+    }
+
+    private func open(_ ids: Set<InboxItem.ID>) {
+        guard let id = ids.first, let url = url(for: ids) else {
+            return
+        }
+        let now = Date()
+        if let lastOpen, lastOpen.id == id, now.timeIntervalSince(lastOpen.at) < 0.5 {
+            return
+        }
+        lastOpen = (id, now)
+        openURL(url)
+    }
+}
+
+/// One notification: unread dot, actor avatar with the type icon, issue
+/// identifier and title, the one-line summary and snippet, and relative time.
+struct InboxRow: View {
+    var item: InboxItem
+
+    var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
                 .fill(item.isUnread ? LinUITheme.unread : Color.clear)
                 .frame(width: 7, height: 7)
                 .padding(.top, 6)
-                .accessibilityLabel(item.isUnread ? "Unread" : "Read")
             AvatarView(person: item.actor, size: 28)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.actor.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(RelativeTime.string(from: item.createdAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                .overlay(alignment: .bottomTrailing) {
+                    NotificationKindIcon(kind: item.kind, size: 15)
+                        .offset(x: 4, y: 4)
                 }
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let identifier = item.issueIdentifier {
                         Text(identifier)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(LinUITheme.accent)
+                            .fixedSize()
                     }
                     Text(item.title)
-                        .font(.subheadline)
+                        .font(.subheadline.weight(item.isUnread ? .semibold : .regular))
                         .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(RelativeTime.string(from: item.createdAt))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
-                Text(subtitle(for: item))
+                Text(item.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                if !item.snippet.isEmpty {
+                    Text(item.snippet)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-    }
-
-    private func subtitle(for item: InboxItem) -> String {
-        if item.snippet.isEmpty {
-            return item.eventLabel
-        }
-        return "\(item.eventLabel) · \(item.snippet)"
+        .accessibilityValue(item.isUnread ? "Unread" : "Read")
     }
 }

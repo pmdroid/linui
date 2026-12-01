@@ -17,7 +17,7 @@ public struct MainWindow: View {
 
     @State private var bucketID: InboxBucketID
     @State private var itemID: InboxItem.ID?
-    @State private var showsUnreadOnly = false
+    @State private var filters = InboxFilters()
 
     /// - Parameters:
     ///   - sync: kept for the life of the window; later values passed on
@@ -56,7 +56,7 @@ public struct MainWindow: View {
                 bucket: outline.bucket(id: bucketID),
                 items: visibleItems(in: bucketID, outline: outline),
                 itemID: $itemID,
-                showsUnreadOnly: $showsUnreadOnly
+                filter: filterBinding
             )
         } detail: {
             let item = selectedItem(in: outline)
@@ -94,13 +94,22 @@ public struct MainWindow: View {
         .onChange(of: bucketID) { _, newBucket in
             itemID = visibleItems(in: newBucket, outline: outline).first?.id
         }
-        .onChange(of: showsUnreadOnly) { _, _ in
-            let visible = visibleItems(in: bucketID, outline: outline)
-            guard let itemID, visible.contains(where: { $0.id == itemID }) else {
-                itemID = visible.first?.id
-                return
-            }
+        .onChange(of: filters) { _, _ in
+            // A filter change can hide the open row. Stay near it instead of jumping to the top.
+            itemID = InboxSelection.reconcile(
+                itemID,
+                visible: visibleItems(in: bucketID, outline: outline),
+                previous: outline.bucket(id: bucketID)?.items ?? []
+            )
         }
+    }
+
+    /// The All/Unread choice of the bucket on screen. Each bucket keeps its own.
+    private var filterBinding: Binding<InboxFilter> {
+        Binding(
+            get: { filters[bucketID] },
+            set: { filters[bucketID] = $0 }
+        )
     }
 
     private var configuration: PollConfiguration {
@@ -119,11 +128,7 @@ public struct MainWindow: View {
     }
 
     private func visibleItems(in bucket: InboxBucketID, outline: InboxOutline) -> [InboxItem] {
-        let items = outline.bucket(id: bucket)?.items ?? []
-        guard showsUnreadOnly else {
-            return items
-        }
-        return items.filter(\.isUnread)
+        filters[bucket].apply(to: outline.bucket(id: bucket)?.items ?? [])
     }
 }
 

@@ -68,7 +68,10 @@ private struct InboxNode: Decodable {
     var snoozedUntilAt: Date?
     var createdAt: Date
     var actor: WireActor?
+    var url: String?
+    var reactionEmoji: String?
     var comment: WireComment?
+    var parentComment: WireParentComment?
     var issue: WireIssue?
     var project: WireProject?
     var projectUpdate: WireProjectUpdate?
@@ -84,27 +87,42 @@ private struct WireActor: Decodable {
 private struct WireComment: Decodable {
     var id: String?
     var body: String
-    var parent: WireCommentParent?
+    var createdAt: Date?
+    var url: String?
+    var user: WireActor?
+    var parent: WireParentComment?
 }
 
-private struct WireCommentParent: Decodable {
-    var id: String
+/// A comment's parent. Linear sends it as `parentComment` on the notification
+/// or as `comment.parent`; it carries no parent of its own. The inbox query may
+/// ask only for its `id` (to route replies), so every field is optional.
+private struct WireParentComment: Decodable {
+    var id: String?
+    var body: String?
+    var createdAt: Date?
+    var url: String?
+    var user: WireActor?
 }
 
 private struct WireIssue: Decodable {
     var id: String
     var identifier: String
     var title: String
+    var url: String?
     var project: WireProject?
 }
 
 private struct WireProject: Decodable {
     var id: String
     var name: String
+    var url: String?
 }
 
 private struct WireProjectUpdate: Decodable {
     var body: String
+    var createdAt: Date?
+    var url: String?
+    var user: WireActor?
 }
 
 extension InboxItem {
@@ -120,6 +138,7 @@ extension InboxItem {
             id: node.id,
             type: node.type,
             category: category,
+            notificationCategory: node.category,
             readAt: node.readAt,
             snoozedUntilAt: node.snoozedUntilAt,
             createdAt: node.createdAt,
@@ -129,15 +148,62 @@ extension InboxItem {
                 avatarURL: nil
             ),
             title: Self.title(for: node),
-            snippet: node.comment?.body ?? node.projectUpdate?.body ?? "",
+            message: Self.message(for: node),
             issueID: node.issue?.id,
             issueIdentifier: node.issue?.identifier,
             projectID: project?.id,
             projectName: project?.name,
             pullRequestID: node.pullRequestId,
             commentID: node.comment?.id,
-            commentParentID: node.comment?.parent?.id
+            commentParentID: node.comment?.parent?.id ?? node.parentComment?.id,
+            url: Self.url(for: node)
         )
+    }
+
+    private static func message(for node: InboxNode) -> NotificationMessage {
+        // Shown only when Linear sent its text; an id-only parent still marks a reply.
+        let parent = [node.parentComment, node.comment?.parent].lazy.compactMap(\.self)
+            .first { $0.body != nil }
+        let emoji = node.reactionEmoji?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return NotificationMessage(
+            comment: node.comment.map { comment in
+                MessageBody(
+                    author: comment.user.map(Person.init(actor:)),
+                    body: comment.body,
+                    createdAt: comment.createdAt,
+                    url: optionalURL(from: comment.url)
+                )
+            },
+            parentComment: parent.map { comment in
+                MessageBody(
+                    author: comment.user.map(Person.init(actor:)),
+                    body: comment.body ?? "",
+                    createdAt: comment.createdAt,
+                    url: optionalURL(from: comment.url)
+                )
+            },
+            projectUpdate: node.projectUpdate.map { update in
+                MessageBody(
+                    author: update.user.map(Person.init(actor:)),
+                    body: update.body,
+                    createdAt: update.createdAt,
+                    url: optionalURL(from: update.url)
+                )
+            },
+            reactionEmoji: emoji?.isEmpty == false ? emoji : nil
+        )
+    }
+
+    /// The most specific Linear page for the notification.
+    private static func url(for node: InboxNode) -> URL? {
+        let candidates = [
+            node.comment?.url,
+            node.projectUpdate?.url,
+            node.issue?.url,
+            node.url,
+            node.project?.url,
+        ]
+        return candidates.lazy.compactMap(optionalURL(from:)).first
     }
 
     private static func title(for node: InboxNode) -> String {
