@@ -42,8 +42,10 @@ struct PullRequestNotificationTests {
     }
 
     @Test func theBannerWordingMatchesTheEvent() {
-        #expect(item("pullRequestReviewRequested", category: .pullRequest).eventLabel == "requested your review")
-        #expect(item("pullRequestComment", category: .pullRequest).eventLabel == "commented on the pull request")
+        #expect(item("pullRequestReviewRequested", category: .pullRequest)
+            .eventLabel == "requested your review")
+        #expect(item("pullRequestComment", category: .pullRequest)
+            .eventLabel == "commented on the pull request")
         #expect(item("pullRequestCommentMention", category: .pullRequest).eventLabel == "mentioned you")
     }
 
@@ -51,7 +53,11 @@ struct PullRequestNotificationTests {
         #expect(item("pullRequestReviewRequested", category: .pullRequest).bannerQuote == nil)
         let short = item("pullRequestComment", category: .pullRequest, body: "Could you look at\nthe merge?")
         #expect(short.bannerQuote == "Could you look at the merge?")
-        let long = item("pullRequestComment", category: .pullRequest, body: String(repeating: "word ", count: 80))
+        let long = item(
+            "pullRequestComment",
+            category: .pullRequest,
+            body: String(repeating: "word ", count: 80)
+        )
         let quote = try #require(long.bannerQuote)
         #expect(quote.count <= InboxItem.bannerQuoteLength)
         #expect(quote.hasSuffix("…"))

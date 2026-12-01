@@ -50,6 +50,7 @@ A maintainer does this once. The client ID is not a secret, but keep real IDs ou
    - **Pull requests: Read and write.** Reading needs only Read. Write is for submitting reviews (PAS-3032). Asking for it now avoids every installation having to approve a permission change later.
    - **Contents: Read**, for file contents around a diff hunk.
    - **Metadata: Read** (mandatory).
+   - **Checks: Read**, for the CI badge in the pull request header (PAS-3080). Optional: without it the check-runs request gets a 403 and the badge is left out.
 6. Where can this app be installed: **Any account**, so other orgs can install it.
 7. Copy the **Client ID** (`Iv23…`) into `Config/oauth.json` as `githubClientID`. `Scripts/build.sh` copies that file into `LinUI.app`. Without it, Connect GitHub stays disabled and says why.
 8. Install the app on each org or user account that owns repos you review. In an org you don't own, the install page sends a request to the org owners.

@@ -23,7 +23,9 @@ extension IssueDetailStore {
     }
 }
 
-/// The detail column: the selected notification, then its issue.
+/// The detail column: the selected notification, then its issue. A
+/// notification about a pull request opens the pull request instead
+/// (`PullRequestNotificationView`).
 struct IssueDetailView: View {
     var item: InboxItem?
     var store: IssueDetailStore
@@ -36,7 +38,10 @@ struct IssueDetailView: View {
 
     var body: some View {
         Group {
-            if let item {
+            if let item, item.opensPullRequest {
+                PullRequestNotificationView(item: item, store: store, triage: triage)
+                    .id(item.id)
+            } else if let item {
                 // A fresh identity per notification resets tab, scroll, and load state.
                 IssueDetailContent(
                     item: item,

@@ -383,6 +383,14 @@ Comments come back as a flat list with `parentId`, and `CommentThreading` rebuil
 
 An attachment counts as a linked pull request when its `sourceType` is `github` and it has a PR number, either in `metadata.number` or in a `/owner/repo/pull/N` URL. The Review tab is enabled only when the issue has one.
 
+### Pull request notifications
+
+A notification about a pull request opens the pull request instead of the issue: every `PullRequestNotification` (review requests, comments, mentions, approvals, requested changes, merges) and `issueReviewRequested`. The message shrinks to a one-line banner (who, what, a short quote, when), and the rest of the column is the same inline review as the Review tab and the Reviews pane: the header (title, author, `owner/repo`, branches, CI checks, linked issue), Guide | Diff with Grouped / By file, and the submit bar. Other issue notifications keep the message card and the issue tabs.
+
+`InboxPullRequestTarget` picks the pull request: a GitHub pull request URL on the row, else the first GitHub pull request linked to the row's issue, which loads first. Linear gives a `PullRequestNotification` only an opaque `pullRequestId` (docs/api-findings.md), so such a row without an issue shows why LinUI can't open it, with Open in Linear, and Connect GitHub when GitHub isn't connected. Without GitHub, a resolved pull request shows the connect prompt with links to the guided review and the issue in Linear.
+
+The header's CI badge reads the head commit's check runs (`GET /repos/{owner}/{repo}/commits/{sha}/check-runs`), which needs the GitHub App's **Checks: Read** permission. Without it the badge is left out and everything else loads.
+
 `IssueDetailStore` keeps up to 200 issues in memory. Reopening an issue draws the cached copy on the first frame and swaps in the fresh copy when the refresh returns. If the refresh fails, the cached copy stays on screen with the error. The cache does not persist across launches yet.
 
 ## Reviews

@@ -86,15 +86,15 @@ public struct PullRequestChecks: Equatable, Sendable {
 
 /// Reads `GET /repos/{owner}/{repo}/commits/{sha}/check-runs`.
 enum PullRequestChecksDecoder {
-    private struct Response: Decodable {
-        var checkRuns: [PullRequestChecks.Run]
-
-        enum CodingKeys: String, CodingKey {
-            case checkRuns = "check_runs"
-        }
-    }
-
     static func decode(_ data: Data) throws -> PullRequestChecks? {
-        try PullRequestChecks(runs: JSONDecoder().decode(Response.self, from: data).checkRuns)
+        try PullRequestChecks(runs: JSONDecoder().decode(CheckRunsResponse.self, from: data).checkRuns)
+    }
+}
+
+private struct CheckRunsResponse: Decodable {
+    var checkRuns: [PullRequestChecks.Run]
+
+    enum CodingKeys: String, CodingKey {
+        case checkRuns = "check_runs"
     }
 }

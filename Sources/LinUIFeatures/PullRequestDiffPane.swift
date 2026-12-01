@@ -12,9 +12,10 @@ import SwiftUI
 ///
 /// In a pull request window (`isEmbedded == false`) its controls go in the
 /// window toolbar; on macOS the files are a split view column and on iOS a
-/// Files button. Embedded in an issue's Review tab or the Reviews pane, the
-/// controls sit in a bar above the diff, the files are a fixed column, and
-/// a column too narrow for both shows the file list from a Files button.
+/// Files button. Embedded in an issue's Review tab, the Reviews pane or a
+/// pull request notification, the pull request's header sits on top, the
+/// controls in a bar under it, the files are a fixed column, and a column
+/// too narrow for both shows the file list from a Files button.
 struct PullRequestDiffPane: View {
     /// Below this width the embedded pane drops the file column.
     static let fileColumnBreakpoint: CGFloat = 760
@@ -38,7 +39,7 @@ struct PullRequestDiffPane: View {
     @AppStorage("review.diffGrouping") var grouping: DiffGrouping = .grouped
     @State var selectedFileID: PullRequestFileDiff.ID?
     @State private var showsFiles = false
-    @Environment(\.openURL) private var openURL
+    @Environment(\.openURL) var openURL
     @Environment(AppInbox.self) private var inbox: AppInbox?
 
     /// The account's agent settings, which decide whether the Guide may use
@@ -52,6 +53,11 @@ struct PullRequestDiffPane: View {
             GeometryReader { proxy in
                 let isNarrow = proxy.size.width < Self.fileColumnBreakpoint
                 VStack(spacing: 0) {
+                    // The header stays put while the Guide or diff scrolls.
+                    if let diff = model.diff {
+                        summaryBar(diff)
+                        Divider()
+                    }
                     inlineBar(isNarrow: isNarrow)
                     Divider()
                     phaseContent(isNarrow: isNarrow)
@@ -129,7 +135,7 @@ struct PullRequestDiffPane: View {
 
     /// Linear's Guide has no public API, so LinUI links to it
     /// (docs/guided-review-spike.md).
-    private var guidedReviewURL: URL? {
+    var guidedReviewURL: URL? {
         model.ref.key.linearReviewURL
     }
 
@@ -295,15 +301,23 @@ struct PullRequestDiffPane: View {
         }
     }
 
-    /// The summary bar, `content` (the Guide or the diff), and the submit bar.
+    private func summaryBar(_ diff: PullRequestDiff) -> some View {
+        PullRequestSummaryBar(
+            diff: diff,
+            viewedCount: model.viewedCount,
+            issueIdentifier: issueIdentifier,
+            issueURL: issueURL
+        )
+    }
+
+    /// The summary bar (embedded, it is above the controls instead),
+    /// `content` (the Guide or the diff), and the submit bar.
     private func reviewColumn(_ diff: PullRequestDiff, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 0) {
-            PullRequestSummaryBar(
-                diff: diff,
-                viewedCount: model.viewedCount,
-                issueIdentifier: issueIdentifier
-            )
-            Divider()
+            if !isEmbedded {
+                summaryBar(diff)
+                Divider()
+            }
             content()
             Divider()
             ReviewSubmitBar(
@@ -315,53 +329,5 @@ struct PullRequestDiffPane: View {
             )
         }
         .environment(composer)
-    }
-
-    @ViewBuilder
-    private func failure(_ error: PullRequestLoadError) -> some View {
-        if error.needsGitHubConnection, let github, github.account == nil {
-            // The prompt explains why GitHub is needed and runs the device flow.
-            ScrollView {
-                GitHubConnectView(connection: github)
-                    .frame(maxWidth: 520)
-                    .padding(20)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.card))
-                    .padding(32)
-                    .frame(maxWidth: .infinity)
-            }
-        } else {
-            failureMessage(error)
-        }
-    }
-
-    private func failureMessage(_ error: PullRequestLoadError) -> some View {
-        ContentUnavailableView {
-            Label(error.title, systemImage: error.isAccessProblem ? "lock" : "exclamationmark.triangle")
-        } description: {
-            Text(error.message)
-        } actions: {
-            Button("Try Again") {
-                Task { await model.load() }
-            }
-            if case let .ssoRequired(url) = error, let url {
-                Button("Authorize on GitHub") {
-                    openURL(url)
-                }
-            }
-            Button("Open on GitHub") {
-                openURL(model.ref.url)
-            }
-            if let guidedReviewURL {
-                Button("Open guided review in Linear") {
-                    openURL(guidedReviewURL)
-                }
-            }
-            if let issueURL {
-                Button("Open in Linear") {
-                    openURL(issueURL)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

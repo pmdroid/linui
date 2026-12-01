@@ -126,7 +126,10 @@ struct PullRequestDiffClientTests {
         try await routeHappyPath(fake)
         await fake.route(
             "/repos/northwind/atlas-sync/commits/9f3c2e1/check-runs?per_page=100",
-            FakeGitHub.Reply(status: 403, body: Data(#"{"message":"Resource not accessible by integration"}"#.utf8))
+            FakeGitHub.Reply(
+                status: 403,
+                body: Data(#"{"message":"Resource not accessible by integration"}"#.utf8)
+            )
         )
         let snapshot = try await client(fake).load(ref)
         #expect(snapshot.checks == nil)
