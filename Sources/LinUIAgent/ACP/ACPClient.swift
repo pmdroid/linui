@@ -114,6 +114,9 @@ public actor ACPClient {
     /// agent's message chunks until the turn ends. Cancelling the calling
     /// task sends `session/cancel`.
     public func prompt(sessionID: String, _ prompt: AgentPrompt) async throws -> AgentReply {
+        guard !Task.isCancelled else {
+            throw AgentError.cancelled
+        }
         guard transcripts[sessionID] == nil else {
             throw AgentError.protocolViolation("a prompt is already running in session \(sessionID)")
         }

@@ -134,9 +134,10 @@
             guard let process = running.process, process.isRunning else {
                 return
             }
+            let child = ChildProcess(process: process)
             DispatchQueue.global().asyncAfter(deadline: .now() + Self.exitGrace) {
-                if process.isRunning {
-                    process.terminate()
+                if child.process.isRunning {
+                    child.process.terminate()
                 }
             }
         }
@@ -144,6 +145,16 @@
         // MARK: - Output
 
         private typealias Continuation = AsyncThrowingStream<Data, any Error>.Continuation
+
+        /// Carries the process into the grace-period timer. `Process` is
+        /// thread-safe for `isRunning` and `terminate()`.
+        private final class ChildProcess: @unchecked Sendable {
+            let process: Process
+
+            init(process: Process) {
+                self.process = process
+            }
+        }
 
         private struct Running {
             var process: Process?

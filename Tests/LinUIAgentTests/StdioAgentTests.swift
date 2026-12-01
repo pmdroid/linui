@@ -143,6 +143,16 @@
             #expect(lookup.problem?.contains("isn't an executable file") == true)
         }
 
+        @Test func aFolderIsNotAnAgent() throws {
+            let folder = try Self.scratchFolder()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let named = folder.appendingPathComponent("codex-acp", isDirectory: true)
+            try FileManager.default.createDirectory(at: named, withIntermediateDirectories: true)
+            let locator = AgentBinaryLocator(environment: ["PATH": folder.path], homeDirectory: folder.path)
+            #expect(locator.locate("codex-acp").status == .notFound)
+            #expect(locator.locate(named.path).status == .notFound)
+        }
+
         private static func scratchFolder() throws -> URL {
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("LinUIAgentTests-\(UUID().uuidString)", isDirectory: true)

@@ -65,18 +65,24 @@ public struct AgentBinaryLocator: Sendable {
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: String = NSHomeDirectory(),
-        isExecutable: @escaping @Sendable (String)
-            -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
-        exists: @escaping @Sendable (String) -> Bool = { path in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory
-                .boolValue
-        }
+        isExecutable: @escaping @Sendable (String) -> Bool = AgentBinaryLocator.isExecutableFile,
+        exists: @escaping @Sendable (String) -> Bool = AgentBinaryLocator.isFile
     ) {
         self.homeDirectory = homeDirectory
         self.isExecutable = isExecutable
         self.exists = exists
         searchDirectories = Self.searchDirectories(environment: environment, home: homeDirectory)
+    }
+
+    /// A regular file with the execute bit (directories have it too).
+    public static func isExecutableFile(_ path: String) -> Bool {
+        isFile(path) && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    public static func isFile(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory
+            .boolValue
     }
 
     /// Looks up `command`. A command with a `/` (or starting with `~`) is a
