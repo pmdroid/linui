@@ -167,6 +167,22 @@ struct KeychainCredentialsTests {
         #expect(throws: userCanceled) { try credentials.read(service: github, account: "github") }
     }
 
+    @Test func anItemWithMissingFieldsStillReads() throws {
+        let keychain = FakeKeychain()
+        let data = try Data(
+            #"{"items":{"\#(linear)":{"org-1":"\#(tokens("org-1").keychainData().base64EncodedString())"}}}"#
+                .utf8
+        )
+        keychain.seed(
+            data,
+            account: KeychainCredentials.account,
+            service: KeychainCredentials.defaultService,
+            in: .dataProtection
+        )
+
+        #expect(try restoreAll(launch(keychain)) == ["org-1": tokens("org-1")])
+    }
+
     // MARK: - After launch
 
     @Test func tokenRequestsAndRotationsDontReadTheKeychain() async throws {

@@ -228,6 +228,18 @@ struct StoredSignIns: Codable, Equatable {
     var unread: [LegacyKey] = []
     /// Whether the per-account items of older builds have been deleted.
     var legacyItemsRemoved = false
+
+    init() {}
+
+    /// Missing fields take their defaults, so an item written by another
+    /// version still reads.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        items = try container.decodeIfPresent([String: [String: Data]].self, forKey: .items) ?? [:]
+        unread = try container.decodeIfPresent([LegacyKey].self, forKey: .unread) ?? []
+        legacyItemsRemoved = try container.decodeIfPresent(Bool.self, forKey: .legacyItemsRemoved) ?? false
+    }
 }
 
 struct LegacyKey: Codable, Hashable {
