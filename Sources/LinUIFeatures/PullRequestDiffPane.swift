@@ -1,4 +1,5 @@
 import GitHubAPI
+import LinUICore
 import SwiftUI
 
 /// The review pane: changed files on the left, their diffs on the right,
@@ -102,6 +103,21 @@ struct PullRequestDiffPane: View {
         .help("Open the pull request on GitHub")
     }
 
+    /// Linear's Guide has no public API, so LinUI links to it
+    /// (docs/guided-review-spike.md).
+    private var guidedReviewURL: URL? {
+        model.ref.key.linearReviewURL
+    }
+
+    private func guidedReviewButton(_ url: URL) -> some View {
+        Button {
+            openURL(url)
+        } label: {
+            Label("Open guided review in Linear", systemImage: "signpost.right")
+        }
+        .help("Open this pull request in Linear Diffs, where its guided review lives")
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem {
@@ -113,18 +129,24 @@ struct PullRequestDiffPane: View {
         ToolbarItem {
             gitHubButton
         }
+        if let guidedReviewURL {
+            ToolbarItem {
+                guidedReviewButton(guidedReviewURL)
+            }
+        }
         if let issueURL {
             ToolbarItem {
                 Button("Open in Linear") {
                     openURL(issueURL)
                 }
-                .help("Guided Reviews and other Linear-only review features live in Linear")
+                .help("Open the linked issue in Linear")
             }
         }
     }
 
     /// The embedded pane's toolbar: Files when the column is narrow, the
-    /// diff layout, Reload, Open on GitHub, and Open in Window on macOS.
+    /// diff layout, Reload, Open on GitHub, Open guided review in Linear, and
+    /// Open in Window on macOS.
     private func inlineBar(isNarrow: Bool) -> some View {
         HStack(spacing: 10) {
             if isNarrow, let diff = model.diff {
@@ -147,6 +169,10 @@ struct PullRequestDiffPane: View {
                 .labelStyle(.iconOnly)
             gitHubButton
                 .labelStyle(.iconOnly)
+            if let guidedReviewURL {
+                guidedReviewButton(guidedReviewURL)
+                    .labelStyle(.iconOnly)
+            }
             if let windowRequest {
                 OpenPullRequestWindowButton(request: windowRequest)
                     .labelStyle(.iconOnly)
@@ -268,6 +294,11 @@ struct PullRequestDiffPane: View {
             }
             Button("Open on GitHub") {
                 openURL(model.ref.url)
+            }
+            if let guidedReviewURL {
+                Button("Open guided review in Linear") {
+                    openURL(guidedReviewURL)
+                }
             }
             if let issueURL {
                 Button("Open in Linear") {
