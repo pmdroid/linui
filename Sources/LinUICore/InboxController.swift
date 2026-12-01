@@ -81,6 +81,11 @@ public final class InboxController {
     /// Rows an archive rule already sent to Linear. They are not sent again,
     /// so undoing the archive keeps the row.
     @ObservationIgnored private var archivedByRule: Set<InboxItem.ID> = []
+    /// Told about archives the user starts (`archive`, `archiveAllForIssue`),
+    /// not about rule archives. `MuteRuleSuggester` learns from them.
+    @ObservationIgnored public var onUserArchive: (@MainActor ([InboxItem]) -> Void)?
+    /// Told when archived rows come back: undone, or the archive failed.
+    @ObservationIgnored public var onArchiveReverted: (@MainActor ([InboxItem.ID]) -> Void)?
 
     private struct OpenArchive {
         var undo: ArchiveUndo
@@ -299,6 +304,7 @@ public final class InboxController {
         guard let item = state.item(id: id) else {
             return nil
         }
+        onUserArchive?([item])
         let actions = actions
         return runArchive(
             items: [item],
@@ -317,6 +323,7 @@ public final class InboxController {
         }
         let rows = state.items.filter { $0.issueID == issueID }
         let name = item.issueIdentifier ?? item.title
+        onUserArchive?(rows)
         let actions = actions
         return runArchive(
             items: rows,
@@ -339,6 +346,7 @@ public final class InboxController {
         let token = state.begin(.restore(open.undo.items))
         let actions = actions
         let fallbackIDs = open.undo.items.map(\.id)
+        onArchiveReverted?(fallbackIDs)
         return Task {
             guard let archived = await open.request.value else {
                 // The archive itself failed and its rows are already back.
@@ -373,6 +381,7 @@ public final class InboxController {
                 return archived
             } catch {
                 state.rollBack(token)
+                onArchiveReverted?(rows.map(\.id))
                 if openArchive?.undo.id == undo.id {
                     openArchive = nil
                     undoExpiry?.cancel()
