@@ -42,6 +42,29 @@ struct LinearViewerClientTests {
         #expect(query.contains("organization { id name urlKey }"))
     }
 
+    /// Recorded from pmdroid/finear (primary fixture key) with `viewerQuery`.
+    /// The sidebar names finear's primary workspace, not the sample one.
+    @Test func finearViewerNamesWorkspaceOneInTheSidebar() async throws {
+        let body = try #require(String(bytes: fixture("viewer-finear.json"), encoding: .utf8))
+        let http = FakeHTTP { _ in (200, body) }
+        let account = try await LinearViewerClient(transport: http).fetchAccount()
+
+        #expect(account.workspaceName == "Workspace 1")
+        #expect(account.workspaceURLKey == "eng")
+        #expect(account.avatarURL == nil)
+
+        let identity = SidebarIdentity(isSampleWorkspace: false, account: account)
+        #expect(identity.workspaceName == "Workspace 1")
+        #expect(identity.workspaceName == account.workspaceName)
+        #expect(identity.monogram == "W")
+        #expect(identity.viewer == Person(
+            id: "10000000-0000-4000-8000-000000000002",
+            displayName: "Human 1",
+            avatarURL: nil
+        ))
+        #expect(identity.workspaceName != SampleWorkspace.name)
+    }
+
     @Test func missingAvatarIsNil() throws {
         let body = Self.viewerBody.replacingOccurrences(of: #""https://example.com/ada.png""#, with: "null")
         let account = try LinearViewerClient.decode(Data(body.utf8), statusCode: 200)
