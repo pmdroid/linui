@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 
 /// Panel width, tile split, zoom and pan, hidden and collapsed tiles, and

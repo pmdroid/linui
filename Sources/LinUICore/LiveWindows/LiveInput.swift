@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 
 public enum LiveMouseButton: Hashable, Sendable {
@@ -47,7 +50,7 @@ public struct LiveKey: Hashable, Sendable {
 }
 
 /// One input event for a live window.
-public struct LiveInputEvent: Hashable, Sendable {
+public struct LiveInputEvent: Equatable, Sendable {
     public enum Kind: Hashable, Sendable {
         case mouseDown(LiveMouseButton)
         case mouseUp(LiveMouseButton)
@@ -97,7 +100,7 @@ public enum LiveInputDelivery: String, Hashable, Sendable, Codable, CaseIterable
 }
 
 /// The window an event goes to.
-public struct LiveInputTarget: Hashable, Sendable {
+public struct LiveInputTarget: Equatable, Sendable {
     public var pid: Int32
     public var windowID: UInt32
     /// Global top-left corner (CoreGraphics space) and size as last listed.
