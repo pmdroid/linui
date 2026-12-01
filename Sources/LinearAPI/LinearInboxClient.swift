@@ -61,7 +61,6 @@ public struct LinearInboxClient: InboxFetching {
           id
           type
           category
-          url
           readAt
           snoozedUntilAt
           createdAt

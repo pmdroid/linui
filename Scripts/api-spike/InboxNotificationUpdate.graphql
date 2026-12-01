@@ -1,0 +1,19 @@
+# Exactly as LinearAPI's InboxMutation sends it (Sources/LinearAPI/InboxMutations.swift).
+# Keep the two in step. Used by Scripts/api-spike.sh mutate.
+
+# Read, unread, snooze and unsnooze apply to the whole notification group.
+mutation InboxNotificationUpdate($id: String!, $input: InboxNotificationUpdateInput!) {
+  inboxNotificationUpdate(id: $id, input: $input) {
+    success
+    notification {
+      id
+      readAt
+      snoozedUntilAt
+    }
+    updatedNotifications {
+      id
+      readAt
+      snoozedUntilAt
+    }
+  }
+}

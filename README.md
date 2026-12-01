@@ -147,7 +147,8 @@ Scripts/check-callback-site.sh
 Scripts/github-access-check.sh
                               Checks a GitHub token can read a PR, its files and review comments
 Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
-docs/                         API spike results, GitHub auth decision (github-auth.md)
+Scripts/api-spike.sh          Runs the Linear operations, inbox mutations and a token refresh live (person-run, see docs/api-findings.md)
+docs/                         API findings (api-findings.md), GitHub auth decision (github-auth.md), realtime spike
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 

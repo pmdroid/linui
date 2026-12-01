@@ -1,0 +1,7 @@
+# Spike-only (Scripts/api-spike.sh). Not part of the codegen set in GraphQL/Operations.
+
+query SpikeViewer {
+  viewer {
+    id
+  }
+}
