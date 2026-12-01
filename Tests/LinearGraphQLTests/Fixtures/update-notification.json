@@ -1,0 +1,15 @@
+{
+  "data": {
+    "notificationUpdate": {
+      "__typename": "NotificationPayload",
+      "success": true,
+      "notification": {
+        "__typename": "IssueNotification",
+        "id": "10000000-0000-4000-8000-000000000152",
+        "readAt": "2026-12-01T09:30:00.000Z",
+        "snoozedUntilAt": null,
+        "archivedAt": null
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaNamespace" : "LinearSchema",
+  "input" : {
+    "operationSearchPaths" : [
+      "GraphQL/Operations/**/*.graphql"
+    ],
+    "schemaSearchPaths" : [
+      ".build/codegen/schema/schema.graphqls"
+    ]
+  },
+  "output" : {
+    "testMocks" : {
+      "none" : {
+      }
+    },
+    "schemaTypes" : {
+      "path" : "Sources/LinearGraphQL/Generated",
+      "moduleType" : {
+        "embeddedInTarget" : {
+          "name" : "LinearGraphQL",
+          "accessModifier" : "public"
+        }
+      }
+    },
+    "operations" : {
+      "inSchemaModule" : {
+      }
+    }
+  },
+  "options" : {
+    "schemaDocumentation" : "exclude",
+    "deprecatedEnumCases" : "exclude",
+    "reduceGeneratedSchemaTypes" : true,
+    "pruneGeneratedFiles" : true,
+    "warningsOnDeprecatedUsage" : "include"
+  }
+}

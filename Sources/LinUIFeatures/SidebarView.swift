@@ -1,29 +1,41 @@
 import LinUICore
 import SwiftUI
 
+/// All, then one inbox per project (newest activity first), No project,
+/// Reviews, and Other. Buckets without rows are not in the outline, so they
+/// do not appear, except Reviews, which lists GitHub pull requests and is
+/// always there.
 struct SidebarView: View {
     var outline: InboxOutline
-    var projectColors: [String: String]
+    var status: SyncStatus
+    /// Unread pull requests waiting for my review on GitHub.
+    var reviewsUnreadCount: Int
+    var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
+    @Environment(\.openLinUISettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
             workspaceHeader
             List(selection: bucketSelection) {
                 row(outline.all, symbol: "tray.full")
-                sectionHeader("Projects")
+                if !outline.projects.isEmpty || outline.noProject != nil {
+                    sectionHeader("Projects")
+                }
                 ForEach(outline.projects) { bucket in
-                    row(bucket, dot: color(for: bucket))
+                    row(bucket, glyph: bucket.glyph ?? .swatch(colorHex: nil))
                 }
                 if let noProject = outline.noProject {
                     row(noProject, symbol: "tray")
                 }
-                if outline.reviews != nil || outline.other != nil {
-                    sectionHeader("More")
-                }
-                if let reviews = outline.reviews {
-                    row(reviews, symbol: "eye")
-                }
+                sectionHeader("More")
+                // Reviews come from GitHub, so the row counts GitHub pull
+                // requests rather than Linear notifications.
+                row(
+                    InboxBucket(id: .reviews, name: "Reviews", items: []),
+                    symbol: "eye",
+                    unreadCount: reviewsUnreadCount
+                )
                 if let other = outline.other {
                     row(other, symbol: "ellipsis.circle")
                 }
@@ -34,6 +46,7 @@ struct SidebarView: View {
         }
         .background(LinUITheme.sidebar)
         .navigationSplitViewColumnWidth(min: 210, ideal: 236, max: 300)
+        .compactNavigationTitle("Inboxes")
     }
 
     private var bucketSelection: Binding<InboxBucketID?> {
@@ -69,12 +82,40 @@ struct SidebarView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(Color.green.opacity(0.85))
+                .fill(statusColor)
                 .frame(width: 7, height: 7)
-            Text("Sample inbox")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            // Redraws every second so "Synced 12s ago" keeps counting.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(status.label(now: context.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .help(statusHelp)
             Spacer()
+            Button {
+                onRefresh()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Refresh now")
+            .accessibilityLabel("Refresh inbox")
+            if let openSettings {
+                Button {
+                    openSettings()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Settings")
+            }
             AvatarView(
                 person: Person(id: "viewer", displayName: SampleWorkspace.viewerName, avatarURL: nil),
                 size: 22
@@ -82,6 +123,28 @@ struct SidebarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    private var statusColor: Color {
+        switch status.phase {
+        case .rateLimited, .failed:
+            Color.orange.opacity(0.9)
+        case .syncing where status.lastSyncedAt == nil:
+            Color.secondary
+        case .idle, .syncing:
+            Color.green.opacity(0.85)
+        }
+    }
+
+    private var statusHelp: String {
+        switch status.phase {
+        case let .failed(message, _):
+            message
+        case .rateLimited:
+            "Linear asked LinUI to slow down. Polling resumes after the wait."
+        case .idle, .syncing:
+            "Inbox is checked on the interval set in Settings."
+        }
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -92,14 +155,21 @@ struct SidebarView: View {
             .selectionDisabled()
     }
 
-    private func row(_ bucket: InboxBucket, symbol: String? = nil, dot: Color? = nil) -> some View {
-        HStack(spacing: 8) {
-            marker(symbol: symbol, dot: dot)
+    private func row(
+        _ bucket: InboxBucket,
+        symbol: String? = nil,
+        glyph: ProjectGlyph? = nil,
+        unreadCount: Int? = nil
+    ) -> some View {
+        let unread: Int = unreadCount ?? bucket.unreadCount
+        return HStack(spacing: 8) {
+            marker(symbol: symbol, glyph: glyph)
+                .frame(width: 14)
             Text(bucket.name)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if bucket.unreadCount > 0 {
-                Text("\(bucket.unreadCount)")
+            if unread > 0 {
+                Text("\(unread)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -108,27 +178,27 @@ struct SidebarView: View {
             }
         }
         .tag(bucket.id)
-        .accessibilityLabel("\(bucket.name), \(bucket.unreadCount) unread")
+        .accessibilityLabel("\(bucket.name), \(unread) unread")
     }
 
+    /// A project's emoji icon is drawn as text. Linear's named icons are not
+    /// bundled, so those projects get a dot in the project color.
     @ViewBuilder
-    private func marker(symbol: String?, dot: Color?) -> some View {
-        if let dot {
-            Circle()
-                .fill(dot)
-                .frame(width: 8, height: 8)
-        } else if let symbol {
-            Image(systemName: symbol)
+    private func marker(symbol: String?, glyph: ProjectGlyph?) -> some View {
+        switch glyph {
+        case let .emoji(emoji, _)?:
+            Text(emoji)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 14)
+        case let .swatch(colorHex)?:
+            Circle()
+                .fill(colorHex.flatMap { Color(hex: $0) } ?? .gray)
+                .frame(width: 8, height: 8)
+        case nil:
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-    }
-
-    private func color(for bucket: InboxBucket) -> Color {
-        guard case let .project(id) = bucket.id, let hex = projectColors[id] else {
-            return .gray
-        }
-        return Color(hex: hex) ?? .gray
     }
 }

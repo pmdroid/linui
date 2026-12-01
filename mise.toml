@@ -6,17 +6,29 @@ swiftformat = "0.64.7"
 
 # Swift.org toolchains do not ship the macOS SDK. Macs use Xcode's Swift 6;
 # Linux hosts pin the latest stable release so library tests run headlessly.
+bun = "latest"
 [tools.swift]
 version = "6.4.3"
 os = ["linux"]
+
+# Generates the iOS app's Xcode project from iOS/project.yml. Needs Xcode,
+# so only Macs install it.
+[tools.xcodegen]
+version = "2.49.0"
+os = ["macos"]
 
 [tasks.build]
 description = "Build the libraries and, on macOS, the LinUI app bundle"
 run = "bash Scripts/build.sh"
 
+[tasks."build-ios"]
+description = "Generate the iOS Xcode project and build the app for the simulator (macOS only)"
+run = "bash Scripts/build-ios.sh"
+
 [tasks.test]
 description = "Run the Swift Testing suite"
-run = "swift test"
+# On Linux, keep Package.resolved as committed: re-resolving there drops the macOS-only apollo-ios pin.
+run = 'if [ "$(uname -s)" = Linux ]; then swift test --force-resolved-versions; else swift test; fi'
 
 [tasks.lint]
 description = "Run SwiftLint in strict mode"
@@ -29,3 +41,7 @@ run = "swiftformat ."
 [tasks."format-check"]
 description = "Fail if Swift sources are not formatted"
 run = "swiftformat --lint ."
+
+[tasks.codegen]
+description = "Download the pinned Linear schema and regenerate the Apollo GraphQL client"
+run = "bash Scripts/codegen.sh"

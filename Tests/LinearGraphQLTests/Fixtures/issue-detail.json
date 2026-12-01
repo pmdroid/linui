@@ -1,0 +1,92 @@
+{
+  "data": {
+    "issue": {
+      "__typename": "Issue",
+      "id": "10000000-0000-4000-8000-000000000121",
+      "identifier": "ENG-1",
+      "title": "Review the login pull request",
+      "url": "https://linear.app/issue/ENG-1",
+      "description": "The login session dies after refresh.\n\n## Review\n- [GitHub pull request](https://github.com/acme/linui/pull/128)\n- Use the attachment metadata to find the pull request",
+      "priority": 2,
+      "priorityLabel": "High",
+      "dueDate": null,
+      "state": {
+        "__typename": "WorkflowState",
+        "id": "10000000-0000-4000-8000-000000000006",
+        "name": "In Progress",
+        "type": "started",
+        "color": "#808080"
+      },
+      "assignee": {
+        "__typename": "User",
+        "id": "10000000-0000-4000-8000-000000000002",
+        "displayName": "Human 1",
+        "avatarUrl": null
+      },
+      "labels": {
+        "__typename": "IssueLabelConnection",
+        "nodes": [
+          {
+            "__typename": "IssueLabel",
+            "id": "10000000-0000-4000-8000-000000000111",
+            "name": "Review",
+            "color": "#EB5757"
+          }
+        ]
+      },
+      "project": {
+        "__typename": "Project",
+        "id": "10000000-0000-4000-8000-000000000101",
+        "name": "Inbox"
+      },
+      "team": {
+        "__typename": "Team",
+        "id": "10000000-0000-4000-8000-000000000003",
+        "key": "ENG"
+      },
+      "comments": {
+        "__typename": "CommentConnection",
+        "pageInfo": {
+          "__typename": "PageInfo",
+          "hasNextPage": false,
+          "endCursor": "WyJjb21tZW50czoxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDE6MTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIxOiIsW3siZmllbGQiOiJjcmVhdGVkQXQiLCJkZXNjZW5kaW5nIjpmYWxzZSwibnVsbHNGaXJzdCI6ZmFsc2V9XSwiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTMyIl0"
+        },
+        "nodes": [
+          {
+            "__typename": "Comment",
+            "id": "10000000-0000-4000-8000-000000000131",
+            "body": "Please review the GitHub pull request attached to this issue.",
+            "createdAt": "2026-10-12T00:00:00.000Z",
+            "url": "https://linear.app/issue/ENG-1#comment-10000000-0000-4000-8000-000000000131",
+            "parent": null,
+            "user": {
+              "__typename": "User",
+              "id": "10000000-0000-4000-8000-000000000010",
+              "displayName": "Teammate",
+              "avatarUrl": null
+            },
+            "botActor": null
+          },
+          {
+            "__typename": "Comment",
+            "id": "10000000-0000-4000-8000-000000000132",
+            "body": "I'll review https://github.com/acme/linui/pull/128 today.",
+            "createdAt": "2026-10-12T00:00:00.000Z",
+            "url": "https://linear.app/issue/ENG-1#comment-10000000-0000-4000-8000-000000000132",
+            "parent": {
+              "__typename": "Comment",
+              "id": "10000000-0000-4000-8000-000000000131"
+            },
+            "user": {
+              "__typename": "User",
+              "id": "10000000-0000-4000-8000-000000000002",
+              "displayName": "Human 1",
+              "avatarUrl": null
+            },
+            "botActor": null
+          }
+        ]
+      }
+    }
+  }
+}

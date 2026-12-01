@@ -1,16 +1,89 @@
 import Foundation
 
+/// The sample workspace's server: serves its rows to `PollScheduler` and keeps read,
+/// snooze, and archive changes in memory, so a poll shows them like Linear would.
+/// A snoozed row comes back once its snooze time has passed.
+public actor SampleInbox: InboxFetching, InboxActionPerforming {
+    private var rows: [InboxItem]
+    private var snoozed: [InboxItem.ID: Date] = [:]
+    private var archived: [InboxItem.ID: InboxItem] = [:]
+    private let now: @Sendable () -> Date
+
+    public init(
+        items: [InboxItem] = SampleWorkspace.items,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        rows = items
+        self.now = now
+    }
+
+    public func fetchInbox() async throws -> InboxFetchResult {
+        let current = now()
+        snoozed = snoozed.filter { $0.value > current }
+        return InboxFetchResult(items: rows.filter { snoozed[$0.id] == nil })
+    }
+
+    public func setRead(_ read: Bool, notificationID: String) async throws {
+        let readAt = read ? now() : nil
+        rows = rows.map { row in
+            guard row.id == notificationID else {
+                return row
+            }
+            var changed = row
+            changed.readAt = readAt
+            return changed
+        }
+    }
+
+    public func snooze(notificationID: String, until: Date) async throws {
+        snoozed[notificationID] = until
+    }
+
+    public func archive(notificationID: String) async throws -> [String] {
+        take { $0.id == notificationID }
+    }
+
+    public func archiveAll(issueID: String) async throws -> [String] {
+        take { $0.issueID == issueID }
+    }
+
+    public func unarchive(notificationIDs: [String]) async throws {
+        for id in notificationIDs {
+            if let row = archived.removeValue(forKey: id) {
+                rows.append(row)
+            }
+        }
+    }
+
+    private func take(where matches: (InboxItem) -> Bool) -> [String] {
+        let taken = rows.filter(matches)
+        rows.removeAll(where: matches)
+        for row in taken {
+            archived[row.id] = row
+        }
+        return taken.map(\.id)
+    }
+}
+
 /// Fictional Northwind inbox used by the placeholder window.
 /// Names, projects, and issues are sample data, not a live workspace.
 public enum SampleWorkspace {
     public static let name = "Northwind"
     public static let viewerName = "Pascal M."
+    public static let viewer = Person(id: "pascal", displayName: viewerName, avatarURL: nil)
 
     public static let projectColors: [String: String] = [
         "atlas-sync": "#5E6AD2",
         "billing-v2": "#F2C94C",
         "mobile-onboarding": "#4CB782",
         "search-revamp": "#F2994A",
+    ]
+
+    /// Linear sends an emoji or one of its icon names. Mobile Onboarding uses
+    /// an emoji and Search Revamp a named icon, so both sidebar markers show.
+    public static let projectIcons: [String: String] = [
+        "mobile-onboarding": "📱",
+        "search-revamp": "Search",
     ]
 
     public static let items: [InboxItem] =
@@ -80,200 +153,6 @@ public enum SampleWorkspace {
         "Maya Chen",
     ]
 
-    private static let atlasSync: [InboxItem] = [
-        note(
-            id: "n-arc-482-mention",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "issueMention",
-            minutes: 4,
-            title: "Sync conflicts drop offline edits",
-            snippet: "@Pascal can you sanity-check the merge strategy before I ask for a full review?",
-            issueID: "issue-arc-482",
-            identifier: "ARC-482"
-        ),
-        note(
-            id: "n-arc-477",
-            actorID: "jonas",
-            actor: "Jonas Weber",
-            type: "issueComment",
-            minutes: 18,
-            title: "Retry queue ignores Retry-After header",
-            snippet: "Repro'd on staging, backoff resets to 1s.",
-            issueID: "issue-arc-477",
-            identifier: "ARC-477"
-        ),
-        note(
-            id: "n-arc-482-review",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "issueReviewRequested",
-            minutes: 26,
-            title: "Sync conflicts drop offline edits",
-            snippet: "PR #1287 fix: resolve conflicts with vector clocks",
-            issueID: "issue-arc-482",
-            identifier: "ARC-482"
-        ),
-        note(
-            id: "n-arc-471",
-            actorID: "priya",
-            actor: "Priya Raman",
-            type: "issueStatusChanged",
-            minutes: 60,
-            title: "Batch upload for attachment sync",
-            snippet: "Moved to In Review.",
-            issueID: "issue-arc-471",
-            identifier: "ARC-471"
-        ),
-        note(
-            id: "n-arc-488",
-            actorID: "leo",
-            actor: "Leo Duarte",
-            type: "issueComment",
-            minutes: 180,
-            title: "Add telemetry for sync latency",
-            snippet: "Assigned the issue to you.",
-            issueID: "issue-arc-488",
-            identifier: "ARC-488",
-            unread: false
-        ),
-        note(
-            id: "n-arc-466",
-            actorID: "leo",
-            actor: "Leo Duarte",
-            type: "issueComment",
-            minutes: 1500,
-            title: "Tombstones never garbage-collected",
-            snippet: "Reacted to your comment.",
-            issueID: "issue-arc-466",
-            identifier: "ARC-466",
-            unread: false
-        ),
-        note(
-            id: "n-atlas-week-48",
-            actorID: "sam",
-            actor: "Sam Okafor",
-            type: "projectUpdateCreated",
-            category: .project,
-            minutes: 4000,
-            title: "Atlas Sync · week 48",
-            snippet: "Vector clocks land this week; beta opens Dec 9.",
-            unread: false
-        ),
-        note(
-            id: "n-arc-459",
-            actorID: "sam",
-            actor: "Sam Okafor",
-            type: "issueComment",
-            minutes: 6000,
-            title: "Conflict banner copy is confusing",
-            snippet: "Shortened it to Edited on another device.",
-            issueID: "issue-arc-459",
-            identifier: "ARC-459",
-            unread: false
-        ),
-    ]
-
-    private static let reviews: [InboxItem] = [
-        note(
-            id: "n-review-1287",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "pullRequestReviewRequested",
-            category: .pullRequest,
-            minutes: 26,
-            title: "northwind/atlas-sync #1287",
-            snippet: "fix: resolve conflicts with vector clocks",
-            projectID: nil,
-            projectName: nil,
-            pullRequestID: "pr-1287"
-        ),
-        note(
-            id: "n-review-442",
-            actorID: "priya",
-            actor: "Priya Raman",
-            type: "pullRequestReviewRequested",
-            category: .pullRequest,
-            minutes: 90,
-            title: "northwind/billing #442",
-            snippet: "fix: keep tax lines on invoice PDFs",
-            projectID: nil,
-            projectName: nil,
-            pullRequestID: "pr-442"
-        ),
-    ]
-
-    private static let other: [InboxItem] = [
-        note(
-            id: "n-doc-export",
-            actorID: "linear",
-            actor: "Linear",
-            type: "documentComment",
-            category: .document,
-            minutes: 240,
-            title: "Workspace export finished",
-            snippet: "The Northwind export is ready to download.",
-            projectID: nil,
-            projectName: nil
-        ),
-    ]
-
-    private static let arc482 = IssueDetail(
-        id: "issue-arc-482",
-        identifier: "ARC-482",
-        title: "Sync conflicts drop offline edits",
-        url: sampleURL("https://linear.app/northwind/issue/ARC-482"),
-        descriptionText: """
-        When two devices edit the same record while one is offline, the device that \
-        syncs last wins and the other edit is lost without a warning. Reported by 14 \
-        beta users this week.
-
-        Expected: concurrent edits are merged, or the user sees a conflict banner.
-        Actual: the older edit disappears.
-        """,
-        priorityLabel: "Urgent",
-        dueDate: "2026-12-04",
-        stateName: "In Progress",
-        stateType: "started",
-        stateColor: "#F2C94C",
-        assignee: Person(id: "pascal", displayName: viewerName, avatarURL: nil),
-        labels: [
-            IssueLabel(name: "Bug", color: "#EB5757"),
-            IssueLabel(name: "Sync engine", color: "#5E6AD2"),
-        ],
-        projectName: "Atlas Sync",
-        teamKey: "ARC",
-        comments: [
-            IssueComment(
-                id: "c-priya",
-                body: """
-                Repro steps: airplane mode on iPad, edit title, edit same title \
-                on Mac, reconnect iPad. iPad edit is gone.
-                """,
-                createdAt: ago(minutes: 2800),
-                url: nil,
-                parentID: nil,
-                author: Person(id: "priya", displayName: "Priya Raman", avatarURL: nil)
-            ),
-            IssueComment(
-                id: "c-jonas",
-                body: "We already ship a Lamport counter per record, so vector clocks shouldn't need a migration.",
-                createdAt: ago(minutes: 1400),
-                url: nil,
-                parentID: nil,
-                author: Person(id: "jonas", displayName: "Jonas Weber", avatarURL: nil)
-            ),
-            IssueComment(
-                id: "c-maya",
-                body: "@Pascal can you sanity-check the merge strategy before I ask for a full review?",
-                createdAt: ago(minutes: 4),
-                url: nil,
-                parentID: nil,
-                author: Person(id: "maya", displayName: "Maya Chen", avatarURL: nil)
-            ),
-        ]
-    )
-
     private static func issueItems(
         idPrefix: String,
         identifierPrefix: String,
@@ -282,16 +161,25 @@ public enum SampleWorkspace {
         titles: [String],
         startingMinutesAgo: Int
     ) -> [InboxItem] {
-        titles.enumerated().map { index, title in
+        let types = [
+            "issueNewComment",
+            "issueAssignedToYou",
+            "issueCommentMention",
+            "issuePriorityUrgent",
+            "issueDue",
+        ]
+        return titles.enumerated().map { index, title in
             let actor = actors[index % actors.count]
+            let type = types[index % types.count]
+            let hasBody = type == "issueNewComment" || type == "issueCommentMention"
             return note(
                 id: "\(idPrefix)-\(index)",
                 actorID: actor.lowercased().replacingOccurrences(of: " ", with: "-"),
                 actor: actor,
-                type: "issueComment",
+                type: type,
                 minutes: startingMinutesAgo + (index * 20),
                 title: title,
-                snippet: "Update on \(title).",
+                body: hasBody ? "Update on \(title.lowercased()). @Pascal, can you take a look?" : nil,
                 issueID: "\(idPrefix)-issue-\(index)",
                 identifier: "\(identifierPrefix)-\(100 + index)",
                 projectID: projectID,
@@ -300,7 +188,7 @@ public enum SampleWorkspace {
         }
     }
 
-    private static func note(
+    static func note(
         id: String,
         actorID: String,
         actor: String,
@@ -308,36 +196,56 @@ public enum SampleWorkspace {
         category: InboxCategory = .issue,
         minutes: Int,
         title: String,
-        snippet: String,
+        body: String? = nil,
+        parent: MessageBody? = nil,
+        reaction: String? = nil,
+        reactedTo: MessageBody? = nil,
+        projectUpdate: String? = nil,
         issueID: String? = nil,
         identifier: String? = nil,
         projectID: String? = "atlas-sync",
         projectName: String? = "Atlas Sync",
         pullRequestID: String? = nil,
+        commentID: String? = nil,
         unread: Bool = true
     ) -> InboxItem {
-        InboxItem(
+        let person = Person(id: actorID, displayName: actor, avatarURL: nil)
+        let createdAt = ago(minutes: minutes)
+        let comment = body.map { MessageBody(author: person, body: $0, createdAt: createdAt) } ?? reactedTo
+        let update = projectUpdate.map {
+            MessageBody(author: Person(id: "sam", displayName: "Sam Okafor", avatarURL: nil), body: $0)
+        }
+        return InboxItem(
             id: id,
             type: type,
             category: category,
             readAt: unread ? nil : ago(minutes: 1),
-            createdAt: ago(minutes: minutes),
-            actor: Person(id: actorID, displayName: actor, avatarURL: nil),
+            createdAt: createdAt,
+            actor: person,
             title: title,
-            snippet: snippet,
+            message: NotificationMessage(
+                comment: comment,
+                parentComment: parent,
+                projectUpdate: update,
+                reactionEmoji: reaction
+            ),
             issueID: issueID,
             issueIdentifier: identifier,
             projectID: projectID,
             projectName: projectName,
-            pullRequestID: pullRequestID
+            projectColor: projectID.flatMap { projectColors[$0] },
+            projectIcon: projectID.flatMap { projectIcons[$0] },
+            pullRequestID: pullRequestID,
+            commentID: commentID,
+            url: identifier.flatMap { URL(string: "https://linear.app/northwind/issue/\($0)") }
         )
     }
 
-    private static func ago(minutes: Int) -> Date {
+    static func ago(minutes: Int) -> Date {
         Date().addingTimeInterval(TimeInterval(-minutes * 60))
     }
 
-    private static func sampleURL(_ string: String) -> URL {
+    static func sampleURL(_ string: String) -> URL {
         guard let url = URL(string: string) else {
             preconditionFailure("Invalid sample URL \(string)")
         }

@@ -1,20 +1,20 @@
 # LinUI
 
-LinUI is a native macOS client for [Linear](https://linear.app). It sorts your inbox into one list per project, opens the full issue, and reviews the linked GitHub pull request from the same window.
+LinUI is a native macOS, iPhone and iPad client for [Linear](https://linear.app). It sorts your inbox into one list per project, opens the full issue, and reviews the linked GitHub pull request from the same window.
 
-Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The SwiftUI feature module stays free of AppKit so an iOS target can be added later.
+Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The iOS app shares the SwiftUI feature module and the app entry point (see iPhone and iPad).
 
-This repository is the project skeleton. Inbox sync, Keychain token storage, and review submission arrive as later issues.
+This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Interactive sign-in and review submission arrive as later issues.
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
 ## Requirements
 
-- macOS 14 or later to run the app
-- Xcode 16 or later (Swift 6) on a Mac
+- macOS 14 or later to run the Mac app, iOS 17 or later for iPhone and iPad
+- Xcode 16.3 or later (Swift 6.1) on a Mac. Apollo iOS 2.5 needs Swift tools 6.1.
 - [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, and the Linux Swift toolchain
 
-Linux and CI hosts compile the library modules. The SwiftUI app target is part of the package only when the manifest is evaluated on macOS, because that build needs the macOS SDK. `mise.toml` pins Swift 6.4.3 for Linux. On a Mac, mise leaves Swift to Xcode so the app links the Xcode SDK.
+Linux and CI hosts compile the library modules. The SwiftUI app target and the Apollo GraphQL client (`LinearGraphQL`) are part of the package only when the manifest is evaluated on macOS. The app needs the macOS SDK, and Apollo iOS does not build on Linux (see [GraphQL client](#graphql-client)). `mise.toml` pins Swift 6.4.3 for Linux. On a Mac, mise leaves Swift to Xcode so the app links the Xcode SDK.
 
 A Linux host also needs a C++ compiler (`g++` on Ubuntu) so the PKCE dependency, swift-crypto, can build.
 
@@ -30,50 +30,314 @@ On a Mac, select an Xcode that includes Swift 6 before building:
 sudo xcode-select -s /Applications/Xcode.app
 ```
 
-OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want a local file, and keep real IDs out of git. `Config/oauth.json` is ignored. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+OAuth client IDs are placeholders. Copy `Config/oauth.example.json` to `Config/oauth.json` (ignored by git) and fill in real IDs. On macOS, `mise run build` copies it into `LinUI.app`, and the app falls back to the placeholders without it. Keep real IDs out of git. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
 
 ## Tasks
 
 | Task | Command | What it does |
 | --- | --- | --- |
 | Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app`. |
+| Build iOS | `mise run build-ios` | macOS only. Generates `iOS/LinUI.xcodeproj` and builds the iPhone/iPad app for the simulator. |
 | Test | `mise run test` | Runs the Swift Testing suite. |
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
+| Codegen | `mise run codegen` | Downloads the pinned Linear schema and regenerates `Sources/LinearGraphQL/Generated`. |
 
-Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. The window is a placeholder three-pane inbox filled with the fictional Northwind workspace.
+Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a three-pane inbox filled with the fictional Northwind workspace. Its issues load after a short fake delay, so the loading and cached paths are visible.
+
+## Tokens
+
+`TokenStore` (in `LinearAPI`) owns the Linear OAuth tokens:
+
+- The access token, refresh token, and expiry are one generic-password item in the data protection keychain (service `com.pmdroid.linui.linear-oauth`), rewritten in one call after each refresh. A relaunch reads it and skips sign-in.
+- A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
+- A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
+- When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), the item is deleted and the app returns to the welcome screen.
+- **Sign Out** (app menu, or Settings → Accounts) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+- Sign-out (and a refused refresh token) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
+
+Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
+
+The data protection keychain needs a code-signed app with a team ID. An unsigned or ad-hoc build gets `errSecMissingEntitlement` (-34018) and stays on the welcome screen.
+
+## Settings
+
+**LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
+
+- **General**: **Open LinUI at login** (see Menu bar), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
+- **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
+
+## GitHub sign-in
+
+The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
+
+- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt.
+- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item. It refreshes the 8-hour access token before it expires, with no client secret.
+- **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
 
 ## Project structure
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, sample workspace
-Sources/LinearAPI             OAuth + PKCE, GraphQL inbox and issue decoders
-Sources/GitHubAPI             Pull request URL parsing and file JSON
-Sources/LinUIFeatures         SwiftUI sidebar, notification list, and issue detail
-Sources/LinUI                 macOS app entry point
-App/Info.plist                Bundle metadata for LinUI.app
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
+Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
+Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
+Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
+App/Info.plist                Bundle metadata for the macOS LinUI.app
+iOS/project.yml               XcodeGen spec for the iPhone and iPad app (the .xcodeproj is generated)
+iOS/Info.plist                Bundle metadata for the iOS app, including the background refresh task
 Config/oauth.example.json     Placeholder OAuth client IDs
-GraphQL/Linear                Linear GraphQL operations, validated against Linear's schema
+GraphQL/Operations            Inbox, IssueDetail and inbox mutation documents for codegen
+apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
-Scripts/api-spike.sh          Runs the operations against the live API (see docs/api-findings.md)
-docs/api-findings.md          What has been verified about the Linear API, and what is open
-Tests                         Swift Testing suites for models, decoders, and PKCE
+Scripts/build-ios.sh          Generates the iOS project and builds it for the simulator
+Scripts/codegen.sh            Pinned schema download and Apollo codegen
+Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
+Scripts/github-access-check.sh
+                              Checks a GitHub token can read a PR, its files and review comments
+Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
+Scripts/api-spike.sh          Runs the Linear operations, inbox mutations and a token refresh live (person-run, see docs/api-findings.md)
+docs/                         API findings (api-findings.md), GitHub auth decision (github-auth.md), realtime spike
+Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
 
-Inbox rows are grouped client-side:
+Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 
 - an issue goes to its project, or to **No project**
 - a project update goes to that project
-- a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
+
+**All** lists every row. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden, except **Reviews**, which lists GitHub pull requests (below). Each unread badge counts the unread rows in that bucket's list.
+
+Linear pull-request notifications stay in **All**. Their `pullRequestId` is opaque and no public query resolves it, so they can't be matched to a pull request.
+
+## Notification list and message
+
+Each row shows the unread dot, the actor's avatar with a type icon, the issue identifier and title, a one-line summary such as "Maya Chen mentioned you", a one-line snippet of the message, and the relative time. The All/Unread filter is kept per sidebar bucket.
+
+Icons and summaries come from `NotificationEvent` in `LinUICore`. A known `type` uses its own entry. An unknown `type` still renders. It falls back to Linear's `category` (for example `mentions` or `reactions`), then to words in the type string, then to the entity it points at. With nothing recognizable, the row keeps Linear's own words.
+
+Selecting a row shows the full message in the detail pane: the comment, the comment it replies to, the project update, and the reaction emoji. Bodies are rendered from Markdown by the parser in `LinUICore` (issue descriptions and comments use it too), which handles paragraphs, headings, bullet, ordered and task lists, fenced code, quotes, inline code, links, images, emphasis, `@mentions`, and Linear issue and profile URLs.
+
+Keyboard: ↑/↓ move through the list (it has focus when the window opens). Return or a double-click opens the notification in Linear.
+
+## Inbox polling
+
+Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) polls `inboxNotifications`. Each poll asks for 50 rows at a time and follows `endCursor` until the last page (`InboxPaginator`), so a poll is one request per 50 notification groups, capped at 100 pages. Rows that repeat across pages are kept once. Signed in, `LinearInboxClient` sends it through `AuthorizedTransport`, so it gets the same token refresh as every other API call. The sample workspace polls the bundled Northwind rows.
+
+| When | Next poll |
+| --- | --- |
+| App active | every 60 s (about 60 requests an hour per page of 50; the OAuth limit is 5,000) |
+| App inactive, every window closed, or only the menu bar in use | every 5 min |
+| App becomes active, **Refresh Inbox** (⌘R), or a mutation calls `refreshNow()` | at once, but at least 5 s after the previous request |
+| The menu bar popover opens and the rows are 30 s old or more | at once, with the same 5 s spacing |
+| HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |
+| A successful response says a budget is spent | the `X-RateLimit-*-Reset` time |
+
+Change both intervals under **Settings → General → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. Each successful poll also goes to local notifications (below). The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
+
+`AppInbox` (in `LinUIFeatures`) owns the poller, not the window. It starts at launch, follows the sign-in state, and applies Settings changes as they happen, so polling and token refresh keep running after the main window closes.
+
+The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
+
+Linear's schema also has `notificationCreated` / `notificationUpdated` / `notificationArchived` subscriptions over `wss://api.linear.app/graphql`. They are undocumented and unverified with an OAuth token, so LinUI does not use them. [docs/realtime-subscriptions.md](docs/realtime-subscriptions.md) has the evidence, the probe script to run with a real token, and the question for Linear.
+
+## Offline cache
+
+Signed in, the window draws the last synced inbox and the issues you opened before the first poll returns, so a launch without network still shows them. `SwiftDataWorkspaceCache` (in `LinUIFeatures`) keeps them in a SwiftData store under `~/Library/Application Support/<bundle id>/Account/WorkspaceCache/`:
+
+| Model | Holds |
+| --- | --- |
+| `CachedInboxItem` | one inbox row |
+| `CachedBucket` | one sidebar bucket, its order, rows, and unread count |
+| `CachedIssue` | one opened issue; its comments are deleted with it |
+| `CachedComment` | one comment of an opened issue, with its thread parent and position |
+| `CachedWorkspaceInfo` | the owning Linear user ID, the last sync time, and the format version |
+
+Each row keeps its key columns as attributes and the rest as the JSON of the `LinUICore` model (`InboxItem`, `IssueDetail` without its comments, `IssueComment`, `BucketRecord`), so the Linux tests cover the encoding. A row that no longer decodes makes the launch wipe the cache and start empty; a store with another `WorkspaceCacheFormat.version` is dropped.
+
+After every successful poll, `WorkspaceReconciler` (in `LinUICore`) works out the writes:
+
+- rows in the poll are inserted or updated
+- cached rows missing from the poll (archived) are deleted
+- snoozed rows (`snoozedUntilAt` in the future) are deleted until they wake
+- an opened issue is deleted once no remaining row points at it
+
+`IssueDetailStore` writes each issue it fetches and starts with the cached ones, so an opened issue draws offline and refreshes when the network answers.
+
+The cache belongs to one Linear user. When `AuthSession` loads the account, it tells the cache the user ID; a cache written for another user is deleted. **Sign Out**, a refused refresh token, and a launch that finds no saved sign-in all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
+
+## Menu bar
+
+LinUI keeps an inbox tray in the menu bar with the unread total next to it. The number is the sidebar's **All** unread count and shows 99+ above 99. Click it for a popover with:
+
+- the 8 newest notifications, each with an unread dot, the actor, what happened, the issue, and a project tag
+- an **All / Mentions / Reviews** filter. Mentions are rows whose Linear `type` names a mention (`issueMention`, `issueCommentMention`, …). Reviews are pull request rows plus `issueReviewRequested`.
+- **Mark all read**, which marks every unread row in the current filter, not only the 8 shown
+- **Open LinUI** (⌘O), plus Refresh, Settings… and Quit under the ⋯ menu
+
+Clicking a row opens the main window on that notification through the same `linui://inbox/<id>` link a notification banner uses: the open window selects the row in its bucket, or a new window opens when every window is closed.
+
+Closing the last window leaves LinUI running in the menu bar, and it leaves the Dock and the app switcher until a window opens again. `AppInbox` owns the poller and the optimistic `InboxController`, so polling, token refresh, the offline cache and local notifications keep working with no window, and the badge, the popover and the sidebar always show the same rows. To quit, use **Quit LinUI** in the popover's ⋯ menu, or ⌘Q while the window is open. **Settings → General → Open LinUI at login** registers the app with `SMAppService`. If macOS asks for approval, Settings links to Login Items. The setting is stored by macOS, so a change made in System Settings shows up in LinUI too.
+
+Linear has no mutation that marks the whole inbox read (`notificationMarkReadAll` is scoped to one issue or project). `LinearInboxActions.markRead` sends one request with an aliased `inboxNotificationUpdate(id:, input: { read: true })` per row, in batches of 50. Each call marks a whole notification stack read, the way the inbox groups it. `InboxController.markRead(ids:)` changes the rows at once. If Linear refuses, they turn unread again and the popover and window show the error.
+
+## Replies
+
+A comment or mention notification has a reply box under the notified comment, and every comment thread in the issue's activity has one at its end. Type Markdown and press ⌘↩, or click **Send**. `LinearCommentClient` sends `commentCreate(input: { id, issueId, parentId, body })`.
+
+- `parentId` is always the thread's top-level comment. Linear's web app nests replies one level deep, so a reply to a reply goes under the same top-level comment. The inbox query asks for the notified comment's `id` and `parent { id }` to find it.
+- The reply appears in the thread as soon as you send it, marked "Sending…". The client picks the comment's UUID, so the row keeps its ID when Linear confirms it.
+- If the send fails, the row is removed, the text goes back into the box, and the error shows under it. Text typed while it was sending is kept after the restored reply.
+- `ReplyComposer` keeps drafts per thread for the life of the window, so switching notifications and coming back leaves a half-written reply in place.
+
+## GraphQL client
+
+`LinearGraphQL` is a typed client for Linear's GraphQL API, generated by [Apollo iOS](https://github.com/apollographql/apollo-ios) 2.5.0. `Notification` is an interface with many concrete types, so the `InboxNotification` fragment has a type case for each one the inbox shows (`asIssueNotification`, `asProjectNotification`, `asPullRequestNotification`, `asDocumentNotification`, `asInitiativeNotification`). Other types still decode with the shared fields, and enum values added to the schema later decode as `.unknown`.
+
+```swift
+let client = LinearClient(tokenStore: tokenStore)
+let inbox = try await client.fetch(LinearSchema.InboxQuery(first: 50, after: nil))
+try await client.perform(LinearSchema.UpdateNotificationMutation(id: id, input: .init(readAt: "2026-12-01T09:30:00Z")))
+let budget = await client.latestRateLimit
+```
+
+`LinearClient` sends every request through `AuthorizedTransport`, so it carries `Authorization: Bearer` from the `TokenStore` and gets the same refresh-and-retry on a 401 as the rest of the app. Signed out, it throws `TokenStoreError.signedOut` before anything is sent. Other failures are `LinearClientError` (in `LinearAPI`, so Linux tests cover the mapping):
+
+| Case | When |
+| --- | --- |
+| `.unauthorized(message:)` | HTTP 401 after the refresh retry, or an `AUTHENTICATION_ERROR` GraphQL error |
+| `.rateLimited(_:message:)` | HTTP 429, or a `RATELIMITED` GraphQL error (Linear also sends those with HTTP 400). Carries `RateLimitedError` with `Retry-After` and the rate-limit headers, the type `PollScheduler` backs off on. |
+| `.http(statusCode:message:)` | Any other non-2xx status |
+| `.graphQL(_:)` | The response had errors and no data. With partial data, `fetch` returns the data. |
+
+`latestRateLimit` holds the `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*` and `X-Complexity` values of the most recent response that had them.
+
+The app's inbox still loads through the hand-written `LinearInboxClient`. Moving features onto `LinearClient` is separate work.
+
+### Regenerating
+
+Generated code is checked in under `Sources/LinearGraphQL/Generated`, so a checkout builds without running codegen or downloading the schema. CI runs `mise run codegen` on macOS and fails if the output differs from what is committed.
+
+`mise run codegen` is deterministic. Its inputs are pinned:
+
+- Linear's `schema.graphql` from a fixed commit of [linear/linear](https://github.com/linear/linear), checked by SHA-256 (`LINEAR_SCHEMA_COMMIT` and `LINEAR_SCHEMA_SHA256` in `Scripts/codegen.sh`)
+- `apollo-ios-cli` 2.5.0, the same version as the runtime pinned with `exact:` in `Package.swift`, checked by SHA-256. The script fails if the two versions differ.
+- the documents in `GraphQL/Operations` and `apollo-codegen-config.json`
+
+Downloads are cached in `.build/codegen`. To add an operation, add a `.graphql` file under `GraphQL/Operations`, run `mise run codegen`, and commit both. To move to a newer schema, update `LINEAR_SCHEMA_COMMIT` and `LINEAR_SCHEMA_SHA256`, regenerate, and commit. To upgrade Apollo, change the version in `Package.swift` and `Package.resolved`, `APOLLO_IOS_VERSION` and `APOLLO_CLI_SHA256` together. The Linux build also needs that tag's commit in `Scripts/codegen-linux/run-cli.sh`.
+
+Do not edit generated files by hand. The custom scalar files (`Generated/Schema/CustomScalars`) are the exception: Apollo creates them once and never overwrites them. They keep Linear's `DateTime` and `TimelessDate` as `String`.
+
+### Linux
+
+Apollo publishes the CLI for macOS only, because its GraphQL frontend uses Apple's Objective-C JavaScriptCore API. On Linux, `mise run codegen` builds the same tagged `apollo-ios-codegen` source in Docker (`Scripts/codegen-linux`). It swaps the Apple-only pieces for stand-ins: a `JSContext`/`JSValue` shim over WebKitGTK's JavaScriptCore C API, a Swift port of InflectorKit, and swift-crypto for CryptoKit. Two runs give byte-identical output, and the macOS CI check compares it with Apollo's own binary. The first Linux run takes a few minutes to build the CLI.
+
+The Apollo runtime does not build on Linux, so `LinearGraphQL` and its tests compile only on macOS. `LinearAPI` (errors, rate-limit parsing, token store) still builds and tests on Linux. SwiftPM on Linux would drop the macOS-only `apollo-ios` pin from `Package.resolved` when it resolves, so `mise run build` and `mise run test` pass `--force-resolved-versions` there. Do the same when you call `swift` directly on Linux.
+
+## Inbox actions
+
+Read, unread, snooze, and archive are in the toolbar, in the list's context menu, and in the **Notification** menu:
+
+| Action | Shortcut | Linear mutation |
+| --- | --- | --- |
+| Mark as read / unread | ⇧⌘U | `inboxNotificationUpdate(id, input: { read })`, applied to the whole notification group |
+| Snooze 1 hour / tomorrow / next week | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | `inboxNotificationUpdate(id, input: { snoozedUntilAt })` |
+| Snooze until a custom time | ⌃⌘S | same |
+| Archive | ⌘⌫ | `notificationArchive(id)` |
+| Archive all for this issue | ⇧⌘⌫ | `notificationArchiveAll(input: { issueId })` |
+| Undo archive | ⌃⌘Z or the Undo banner, for 5 seconds | `notificationUnarchive(id)` for each archived notification |
+
+Tomorrow and next week end at 9:00 local time. Next week means the coming Monday, or the Monday after that when today is Monday.
+
+Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the controller asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
+
+**Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
+
+## Local notifications
+
+After every successful poll, `AppInbox` hands the polled rows and the poll's `InboxDiff` to `InboxNotifier`. A poll that changed nothing is skipped. Otherwise `NotificationPlanner` checks the rows against a ledger saved in `UserDefaults` (`notifications.ledger`, purged on sign-out). The first poll after install or sign-in only records what is already there. After that, a row gets at most one banner: it must be new, unread, not snoozed, no older than the newest row seen minus 10 minutes, and in a category that is switched on. The age check keeps old rows quiet when archiving newer ones pulls them into the first page. Rows are recorded even when their category is off, so turning it on later does not replay them. Each poll posts at most five banners, plus one summary banner for the rest. A banner is withdrawn when its row is read elsewhere.
+
+**Settings → Notifications** has a main switch and toggles for mentions, assignments, reviews, comments and replies, status changes, and other activity. `AlertCategory` picks the category from Linear's reason (`Notification.category`, such as `commentsAndReplies`), and from the row's `NotificationKind` when there is no reason it knows.
+
+A banner has **Mark read** and **Open**. Mark read goes through the shared `InboxController` in `AppInbox`, like the toolbar button, so it works with every window closed. Clicking the banner, or choosing Open, opens `linui://inbox/<notification id>`. The window selects that row in its own bucket, and waits for the next poll if the row is not loaded yet.
+
+Notifications need the app bundle. Run `mise run build` and open `build/LinUI.app`. A bare `swift run` has no bundle identifier, so notifications stay off. **Settings → Notifications → Send Test Notification** posts your newest unread row so you can try the actions.
+
+## Issue detail
+
+Selecting a notification loads its issue in the detail column, from Linear when signed in and from the sample workspace otherwise. `IssueDetailQuery` fetches the fields, the first 100 comments, relations in both directions, and attachments in one request. Linear rejects any single query whose complexity estimate is over 10,000. Finear, the local Linear mock, scores this one at 1,235. `LinearIssueDetailFetcher` is hand-written like `LinearInboxClient` and sends through the same `AuthorizedTransport`.
+
+Comments come back as a flat list with `parentId`, and `CommentThreading` rebuilds the threads (the same grouping replies use). A nested `children` connection inside `comments` would multiply the cost by the page size twice. `LinearIssueDetailFetcher` follows the comment cursor 100 at a time, up to 20 pages, so the comment a notification points to is loaded even on long issues. A comment notification opens on the Activity tab, which scrolls to that comment and highlights it. Resolved threads start collapsed unless they hold it.
+
+An attachment counts as a linked pull request when its `sourceType` is `github` and it has a PR number, either in `metadata.number` or in a `/owner/repo/pull/N` URL. The Review tab is enabled only when the issue has one.
+
+`IssueDetailStore` keeps up to 200 issues in memory. Reopening an issue draws the cached copy on the first frame and swaps in the fresh copy when the refresh returns. If the refresh fails, the cached copy stays on screen with the error. The cache does not persist across launches yet.
+
+## Reviews
+
+The **Reviews** bucket comes from GitHub, not from Linear's inbox. It has two tabs:
+
+- **Review requested**: `GET /search/issues?q=is:pr is:open archived:false review-requested:@me`. A pull request leaves this tab once you submit a review. Its unread count is the sidebar badge.
+- **Authored**: the same search with `author:@me`.
+
+Each search pages 100 results at a time, up to GitHub's limit of 1,000 results. Linked issues come from one Linear query, `attachments(filter: { url: { in: [...] } })`, sent for every 50 pull requests when the GitHub results change. A row shows the issue identifier and its project, and opening a row goes straight to the review pane.
+
+GitHub search has no read state, so LinUI combines two sources:
+
+- a local seen mark set when you open a row
+- Linear review notifications on the linked issues
+
+A row is unread when the pull request was updated after you last opened it or read a linked Linear notification. It is also unread when a linked Linear review notification arrived after you last opened it and is still unread.
+
+Polling follows GitHub's rate-limit guidance:
+
+- It polls every 2 minutes and never more often than once a minute. Each poll costs two search requests out of 30 a minute.
+- The first page of each search is sent with `If-None-Match`. A `304` reuses the last list and does not count against the primary limit.
+- When `x-ratelimit-remaining` can't pay for the next poll, LinUI waits until `x-ratelimit-reset`.
+- After a 403 or 429 rate-limit answer, it waits for `retry-after` or the reset time. With neither, it waits a minute and doubles the wait each time, up to 30 minutes.
+
+Signed in to Linear, `RootView` passes `ReviewQueueSync.live` to `MainWindow`. It sends the searches through `GitHubAuthorizedTransport`, so the GitHub token refreshes like every other GitHub call, and the link lookup through Linear's `AuthorizedTransport`. Without a GitHub account, the Reviews list shows the connect prompt, and connecting restarts the poller at once. Opening a row also marks its linked Linear review notifications read through `InboxController`. Seen marks are kept in `UserDefaults` (`reviews.seenMarks`), pruned when a pull request closes, and purged on sign-out. The sample workspace shows sample Northwind pull requests.
+
+## Diff syntax highlighting
+
+`LinUICore/Highlighting` colors diff lines without any GUI code, so Linux tests cover it.
+
+- `SyntaxLanguage.detect(path:)` maps the file name to Swift, TypeScript, JavaScript, Go, Python, Markdown, JSON, or YAML. Any other file is plain text.
+- Each language has a line lexer. A lexer returns the state the next line starts in (open block comment, multi-line string, Markdown fence, YAML block scalar). Lines over 2,000 bytes stay plain.
+- `DiffHighlighter` lexes the old side (context and deletions) and the new side (context and additions) as two streams. A comment opened on a deleted line does not color the added lines next to it. Each hunk starts from a clean state.
+- `HighlightCache` is an actor. It highlights on a detached background task, keeps the 128 most recent files (LRU), and runs one pass for concurrent requests for the same file. The key is a revision string (use `base...head` SHAs) plus the path. If the same key arrives with different lines, the entry is recomputed.
+- `HighlightPalette` has a light and a dark set. A test checks that every token color has at least 4.5:1 contrast (WCAG AA) on context, added, and deleted row backgrounds.
+
+In `LinUIFeatures`, `HighlightedDiffView` draws the rows in a `LazyVStack`. A row shows plain text until its file's pass finishes, so scrolling never waits for the lexer. A release build highlights a 20,000-line diff in about 0.15 s on the Linux runner.
+
+## iPhone and iPad
+
+The iOS app is the same SwiftUI app. `iOS/project.yml` describes one iOS target, `LinUI-iOS` (iPhone and iPad, iOS 17). It compiles `Sources/LinUI` and links `LinUIFeatures`, `LinUICore`, `LinearAPI` and `GitHubAPI` from the package. The Xcode project is generated and not checked in:
+
+```sh
+mise install            # XcodeGen, on a Mac
+mise run build-ios      # generate iOS/LinUI.xcodeproj and build for the simulator
+open iOS/LinUI.xcodeproj
+```
+
+Select your team under Signing & Capabilities to run it on a device. The menu bar popover, Open at Login and the Dock handling are macOS-only (`MacAppSupport.swift`).
+
+- **Layout.** On iPad the inbox has the same three columns as the Mac window. On iPhone, and in narrow iPad multitasking, the split view collapses into a stack that opens on the notification list. Back leads to the per-project inboxes, and tapping a row opens the message and issue. In a stack no row is preselected. When an iPad widens back to columns, the first row opens. The issue's Properties inspector starts closed on iPhone, where it is a sheet.
+- **Read, snooze, archive.** Swipe a row right to mark it read or unread. Swipe left to archive it (a full swipe archives) or to pick a snooze time. Long-press a row for the same menu as a right-click on the Mac. The open row has Mark as Read, Snooze and Archive in its navigation bar, and archiving shows the same Undo banner. Tapping a row opens it. Open in Linear is in the long-press menu, because iOS has no double-click.
+- **Settings.** iOS has no Settings window, so the gear in the sidebar footer opens the General, Notifications and Accounts pages in a sheet. Sign Out is under Accounts.
+- **Background refresh.** `AppInbox` starts at launch on iOS too, so polling runs while the app is open, on the fast interval while it is on screen. When the app moves to the background it asks iOS for a `BGAppRefreshTask` (`com.pmdroid.linui.inbox-refresh`). It asks for no sooner than the background poll interval from Settings, at least 15 minutes, and never inside a rate-limit backoff. When the task runs, `AppInbox.refreshInBackground()` waits up to 10 seconds for the saved sign-in and the offline cache to be restored (iOS may have launched the app just for the task). Then it polls once through the same scheduler (`PollScheduler.pollNow()`), or waits for a poll already running. The poll updates the rows, the SwiftData cache and the local notifications, then the next refresh is requested. iOS decides when the task runs, and skips it in Low Power Mode, with Background App Refresh off, and on the simulator. The Keychain items use `AfterFirstUnlockThisDeviceOnly`, so a refresh works while the phone is locked.
+- **Links.** `iOS/Info.plist` registers `linui://`, so a notification banner opens its row through the scene's `onOpenURL`, as on the Mac.
+- **Sign-in.** Interactive sign-in with `ASWebAuthenticationSession` and the https callback is not wired on either platform yet.
 
 ## Continuous integration
 
-GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, `build`, and `test`.
+GitHub Actions runs on `macos-26` with Xcode 26.6. The **Lint, build, and test** job installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, the codegen drift check, `build`, and `test`. The **Build iOS app** job installs XcodeGen through mise and runs `build-ios`, which builds the iOS app for the simulator without code signing.
 
 ## License
 

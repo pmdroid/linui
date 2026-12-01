@@ -1,0 +1,83 @@
+# Inbox actions. Each returns the fields it changes so the cache and list update in place.
+
+# Read, unread, snooze and unsnooze one notification: set readAt or snoozedUntilAt, or null to clear.
+mutation UpdateNotification($id: String!, $input: NotificationUpdateInput!) {
+  notificationUpdate(id: $id, input: $input) {
+    success
+    notification {
+      ...NotificationState
+    }
+  }
+}
+
+mutation ArchiveNotification($id: String!) {
+  notificationArchive(id: $id) {
+    success
+    entity {
+      ...NotificationState
+    }
+  }
+}
+
+mutation UnarchiveNotification($id: String!) {
+  notificationUnarchive(id: $id) {
+    success
+    entity {
+      ...NotificationState
+    }
+  }
+}
+
+# Batch actions apply to every notification about one entity (an issue, project, and so on),
+# which is how Linear's own inbox groups them.
+mutation MarkNotificationsRead($input: NotificationEntityInput!, $readAt: DateTime!) {
+  notificationMarkReadAll(input: $input, readAt: $readAt) {
+    success
+    notifications {
+      ...NotificationState
+    }
+  }
+}
+
+mutation MarkNotificationsUnread($input: NotificationEntityInput!) {
+  notificationMarkUnreadAll(input: $input) {
+    success
+    notifications {
+      ...NotificationState
+    }
+  }
+}
+
+mutation SnoozeNotifications($input: NotificationEntityInput!, $snoozedUntilAt: DateTime!) {
+  notificationSnoozeAll(input: $input, snoozedUntilAt: $snoozedUntilAt) {
+    success
+    notifications {
+      ...NotificationState
+    }
+  }
+}
+
+mutation UnsnoozeNotifications($input: NotificationEntityInput!, $unsnoozedAt: DateTime!) {
+  notificationUnsnoozeAll(input: $input, unsnoozedAt: $unsnoozedAt) {
+    success
+    notifications {
+      ...NotificationState
+    }
+  }
+}
+
+mutation ArchiveNotifications($input: NotificationEntityInput!) {
+  notificationArchiveAll(input: $input) {
+    success
+    notifications {
+      ...NotificationState
+    }
+  }
+}
+
+fragment NotificationState on Notification {
+  id
+  readAt
+  snoozedUntilAt
+  archivedAt
+}

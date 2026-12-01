@@ -11,6 +11,14 @@ enum LinearDate {
         plain.formatOptions = [.withInternetDateTime]
         return plain.date(from: value)
     }
+
+    /// A GraphQL `DateTime` value: UTC, ISO 8601, milliseconds.
+    static func format(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter.string(from: date)
+    }
 }
 
 enum LinearJSON {
@@ -31,11 +39,15 @@ enum LinearJSON {
     }
 }
 
-public struct LinearDecodingError: Error, Equatable, Sendable {
+public struct LinearDecodingError: Error, Equatable, Sendable, LocalizedError {
     public var message: String
 
     public init(message: String) {
         self.message = message
+    }
+
+    public var errorDescription: String? {
+        message
     }
 }
 
