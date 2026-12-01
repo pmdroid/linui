@@ -1,9 +1,13 @@
+import GitHubAPI
+import LinUICore
 import SwiftUI
 
 /// Shows the welcome screen or the inbox, following `AuthSession`.
 public struct RootView: View {
     private let session: AuthSession
     private let isAppActive: Bool
+    /// GitHub sign-in, for the Reviews bucket. Absent in previews.
+    @Environment(GitHubConnection.self) private var github: GitHubConnection?
 
     /// - Parameter isAppActive: false while another app is frontmost. The
     ///   inbox then polls on the slower background interval.
@@ -28,6 +32,10 @@ public struct RootView: View {
                     sync: .linear(tokenStore: session.tokenStore),
                     replies: .linear(tokenStore: session.tokenStore),
                     issues: .linear(tokenStore: session.tokenStore),
+                    reviews: github.map { ReviewQueueSync.live(
+                        github: $0.tokenStore,
+                        linear: session.tokenStore
+                    ) },
                     isAppActive: isAppActive
                 )
             case .sampleWorkspace:

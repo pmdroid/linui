@@ -79,11 +79,11 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning
-Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders
-Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner
+Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, inbox action commands, local notifications, Settings
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -99,16 +99,17 @@ docs/                         API spike results, GitHub auth decision (github-au
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, and the GraphQL client
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
 
 Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 
 - an issue goes to its project, or to **No project**
 - a project update goes to that project
-- a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
 
-**All** lists every row. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden. Each unread badge counts the unread rows in that bucket's list.
+**All** lists every row. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden, except **Reviews**, which lists GitHub pull requests (below). Each unread badge counts the unread rows in that bucket's list.
+
+Linear pull-request notifications stay in **All**. Their `pullRequestId` is opaque and no public query resolves it, so they can't be matched to a pull request.
 
 ## Notification list and message
 
@@ -229,6 +230,31 @@ Comments come back as a flat list with `parentId`, and `CommentThreading` rebuil
 An attachment counts as a linked pull request when its `sourceType` is `github` and it has a PR number, either in `metadata.number` or in a `/owner/repo/pull/N` URL. The Review tab is enabled only when the issue has one.
 
 `IssueDetailStore` keeps up to 200 issues in memory. Reopening an issue draws the cached copy on the first frame and swaps in the fresh copy when the refresh returns. If the refresh fails, the cached copy stays on screen with the error. The cache does not persist across launches yet.
+
+## Reviews
+
+The **Reviews** bucket comes from GitHub, not from Linear's inbox. It has two tabs:
+
+- **Review requested**: `GET /search/issues?q=is:pr is:open archived:false review-requested:@me`. A pull request leaves this tab once you submit a review. Its unread count is the sidebar badge.
+- **Authored**: the same search with `author:@me`.
+
+Each search pages 100 results at a time, up to GitHub's limit of 1,000 results. Linked issues come from one Linear query, `attachments(filter: { url: { in: [...] } })`, sent for every 50 pull requests when the GitHub results change. A row shows the issue identifier and its project, and opening a row goes straight to the review pane.
+
+GitHub search has no read state, so LinUI combines two sources:
+
+- a local seen mark set when you open a row
+- Linear review notifications on the linked issues
+
+A row is unread when the pull request was updated after you last opened it or read a linked Linear notification. It is also unread when a linked Linear review notification arrived after you last opened it and is still unread.
+
+Polling follows GitHub's rate-limit guidance:
+
+- It polls every 2 minutes and never more often than once a minute. Each poll costs two search requests out of 30 a minute.
+- The first page of each search is sent with `If-None-Match`. A `304` reuses the last list and does not count against the primary limit.
+- When `x-ratelimit-remaining` can't pay for the next poll, LinUI waits until `x-ratelimit-reset`.
+- After a 403 or 429 rate-limit answer, it waits for `retry-after` or the reset time. With neither, it waits a minute and doubles the wait each time, up to 30 minutes.
+
+Signed in to Linear, `RootView` passes `ReviewQueueSync.live` to `MainWindow`. It sends the searches through `GitHubAuthorizedTransport`, so the GitHub token refreshes like every other GitHub call, and the link lookup through Linear's `AuthorizedTransport`. Without a GitHub account, the Reviews list shows the connect prompt, and connecting restarts the poller at once. Opening a row also marks its linked Linear review notifications read through `InboxController`. Seen marks are kept in `UserDefaults` (`reviews.seenMarks`), pruned when a pull request closes, and purged on sign-out. The sample workspace shows sample Northwind pull requests.
 
 ## Continuous integration
 
