@@ -94,9 +94,46 @@ struct PullRequestDiffClientTests {
         #expect(!snapshot.filesTruncated)
         #expect(snapshot.comments.count == 4)
         #expect(snapshot.reviews.count == 2)
+        // No check runs routed: the load succeeds without a CI badge.
+        #expect(snapshot.checks == nil)
         let paths = await fake.paths
         #expect(paths.first == pulls)
-        #expect(paths.count == 5)
+        #expect(paths.count == 6)
+        #expect(paths.contains("/repos/northwind/atlas-sync/commits/9f3c2e1/check-runs?per_page=100"))
+    }
+
+    @Test func readsTheHeadCommitsCheckRuns() async throws {
+        let fake = FakeGitHub()
+        try await routeHappyPath(fake)
+        await fake.route("/repos/northwind/atlas-sync/commits/9f3c2e1/check-runs?per_page=100", json("""
+        {"total_count": 4, "check_runs": [
+          {"status": "completed", "conclusion": "success"},
+          {"status": "completed", "conclusion": "skipped"},
+          {"status": "completed", "conclusion": "failure"},
+          {"status": "in_progress", "conclusion": null}
+        ]}
+        """))
+        let snapshot = try await client(fake).load(ref)
+        let checks = try #require(snapshot.checks)
+        #expect(checks == PullRequestChecks(total: 4, passed: 2, failed: 1))
+        #expect(checks.pending == 1)
+        #expect(checks.state == .failing)
+        #expect(PullRequestDiff(snapshot).checks == checks)
+    }
+
+    @Test func forbiddenCheckRunsDontFailTheLoad() async throws {
+        let fake = FakeGitHub()
+        try await routeHappyPath(fake)
+        await fake.route(
+            "/repos/northwind/atlas-sync/commits/9f3c2e1/check-runs?per_page=100",
+            FakeGitHub.Reply(
+                status: 403,
+                body: Data(#"{"message":"Resource not accessible by integration"}"#.utf8)
+            )
+        )
+        let snapshot = try await client(fake).load(ref)
+        #expect(snapshot.checks == nil)
+        #expect(snapshot.files.count == 6)
     }
 
     @Test func sendsGitHubHeadersAndLeavesTheTokenToTheTransport() async throws {
@@ -364,5 +401,25 @@ struct PullRequestCommitsTests {
         await #expect(throws: PullRequestLoadError.self) {
             try await client.commits(SamplePullRequest.ref)
         }
+    }
+
+    @Test func checksSummariseTheirRuns() throws {
+        #expect(PullRequestChecks(runs: []) == nil)
+        let passing = try #require(PullRequestChecks(runs: Array(
+            repeating: PullRequestChecks.Run(status: "completed", conclusion: "success"),
+            count: 14
+        )))
+        #expect(passing.state == .passing)
+        #expect(passing.label == "Checks 14/14")
+        let running = try #require(PullRequestChecks(runs: [
+            PullRequestChecks.Run(status: "completed", conclusion: "neutral"),
+            PullRequestChecks.Run(status: "queued"),
+            PullRequestChecks.Run(status: "in_progress"),
+        ]))
+        #expect(running.state == .pending)
+        #expect(running.label == "Checks 1/3 · 2 running")
+        let failing = PullRequestChecks(total: 14, passed: 12, failed: 2)
+        #expect(failing.label == "Checks 12/14 · 2 failing")
+        #expect(SamplePullRequest.snapshot().checks?.label == "Checks 14/14")
     }
 }

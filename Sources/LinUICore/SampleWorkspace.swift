@@ -227,6 +227,7 @@ public enum SampleWorkspace {
         projectName: String? = "Atlas Sync",
         pullRequestID: String? = nil,
         commentID: String? = nil,
+        url: URL? = nil,
         unread: Bool = true
     ) -> InboxItem {
         let person = Person(id: actorID, displayName: actor, avatarURL: nil)
@@ -257,7 +258,7 @@ public enum SampleWorkspace {
             projectIcon: projectID.flatMap { projectIcons[$0] },
             pullRequestID: pullRequestID,
             commentID: commentID,
-            url: identifier.flatMap { URL(string: "https://linear.app/northwind/issue/\($0)") }
+            url: url ?? identifier.flatMap { URL(string: "https://linear.app/northwind/issue/\($0)") }
         )
     }
 

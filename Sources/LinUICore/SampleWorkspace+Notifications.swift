@@ -170,7 +170,11 @@ extension SampleWorkspace {
             body: "fix: resolve conflicts with vector clocks",
             projectID: nil,
             projectName: nil,
-            pullRequestID: "pr-1287"
+            pullRequestID: "pr-1287",
+            // Opens the sample pull request. #442 below has only Linear's
+            // opaque pull request ID, like a live row, so it shows why
+            // LinUI can't open it.
+            url: sampleURL("https://github.com/northwind/atlas-sync/pull/1287")
         ),
         note(
             id: "n-review-442",

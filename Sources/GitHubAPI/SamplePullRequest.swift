@@ -60,7 +60,8 @@ public enum SamplePullRequest {
                     body: "The tie-break needs a test before this ships.",
                     submittedAt: now.addingTimeInterval(-1800)
                 ),
-            ]
+            ],
+            checks: PullRequestChecks(total: 14, passed: 14, failed: 0)
         )
     }
 
