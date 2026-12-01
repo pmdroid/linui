@@ -45,7 +45,7 @@ struct LinUIApp: App {
         }
 
         Settings {
-            SettingsView()
+            SettingsView(session: session)
         }
     }
 }

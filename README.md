@@ -52,11 +52,19 @@ Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mis
 - A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
 - A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
 - When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), the item is deleted and the app returns to the welcome screen.
-- **Sign Out** (app menu) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+- **Sign Out** (app menu, or Settings → Accounts) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+- Sign-out (and a refused refresh token) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
 
 Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
 
 The data protection keychain needs a code-signed app with a team ID. An unsigned or ad-hoc build gets `errSecMissingEntitlement` (-34018) and stays on the welcome screen.
+
+## Settings
+
+**LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
+
+- **General**: poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). The inbox applies it when opening a row once the read/unread actions are in.
+- **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. A GitHub section is a placeholder until GitHub sign-in lands.
 
 ## Project structure
 
@@ -94,7 +102,7 @@ Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) po
 | HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |
 | A successful response says a budget is spent | the `X-RateLimit-*-Reset` time |
 
-Change both intervals under **Settings → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. `InboxDiff.newUnread` lists the rows a local notification should announce later. It stays empty on the first load. The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
+Change both intervals under **Settings → General → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. `InboxDiff.newUnread` lists the rows a local notification should announce later. It stays empty on the first load. The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
