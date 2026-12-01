@@ -55,7 +55,10 @@ Sources/LinUIFeatures         SwiftUI sidebar, notification list, and issue deta
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
+GraphQL/Linear                Linear GraphQL operations, validated against Linear's schema
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/api-spike.sh          Runs the operations against the live API (see docs/api-findings.md)
+docs/api-findings.md          What has been verified about the Linear API, and what is open
 Tests                         Swift Testing suites for models, decoders, and PKCE
 ```
 

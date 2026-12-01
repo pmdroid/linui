@@ -1,0 +1,79 @@
+# The authenticated user's inbox: one row per notification group, newest first.
+# Archived and snoozed groups are excluded by the server.
+query Inbox($first: Int = 50, $after: String, $unreadOnly: Boolean) {
+  inboxNotifications(first: $first, after: $after, unreadOnly: $unreadOnly) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      __typename
+      id
+      type
+      category
+      readAt
+      snoozedUntilAt
+      createdAt
+      updatedAt
+      actor {
+        id
+        displayName
+        avatarUrl
+      }
+      botActor {
+        id
+        type
+        subType
+        name
+        avatarUrl
+      }
+      ... on IssueNotification {
+        comment {
+          id
+          body
+        }
+        issue {
+          id
+          identifier
+          title
+          url
+          project {
+            id
+            name
+          }
+          team {
+            key
+          }
+        }
+      }
+      ... on ProjectNotification {
+        comment {
+          id
+          body
+        }
+        project {
+          id
+          name
+        }
+        projectUpdate {
+          id
+          body
+        }
+      }
+      ... on PullRequestNotification {
+        pullRequestId
+        pullRequestCommentId
+      }
+      ... on DocumentNotification {
+        documentId
+        commentId
+      }
+      ... on InitiativeNotification {
+        initiative {
+          id
+          name
+        }
+      }
+    }
+  }
+}

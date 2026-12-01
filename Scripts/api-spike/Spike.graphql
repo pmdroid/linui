@@ -1,0 +1,61 @@
+# Spike-only operations. They gather data for docs/api-findings.md and are not
+# part of the app's codegen set in GraphQL/Linear.
+
+query SpikeViewer {
+  viewer {
+    id
+  }
+}
+
+# All notifications, archived included, for wider type and category coverage
+# than the visible inbox gives.
+query SpikeNotifications($first: Int = 250, $after: String) {
+  notifications(first: $first, after: $after, includeArchived: true) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      __typename
+      id
+      type
+      category
+      ... on PullRequestNotification {
+        pullRequestId
+        pullRequestCommentId
+      }
+    }
+  }
+}
+
+# Every attachment source type, to confirm what GitHub PR links report.
+query SpikeAttachments($first: Int = 250, $after: String) {
+  attachments(first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      sourceType
+      url
+      metadata
+    }
+  }
+}
+
+query SpikeGitHubAttachments($first: Int = 100) {
+  attachments(first: $first, filter: { sourceType: { eq: "github" } }) {
+    nodes {
+      id
+      sourceType
+      url
+      title
+      subtitle
+      metadata
+      issue {
+        id
+      }
+    }
+  }
+}

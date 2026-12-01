@@ -1,0 +1,37 @@
+# Read, unread, snooze, and unsnooze apply to the whole notification group.
+mutation InboxNotificationUpdate($id: String!, $input: InboxNotificationUpdateInput!) {
+  inboxNotificationUpdate(id: $id, input: $input) {
+    success
+    notification {
+      id
+      readAt
+      snoozedUntilAt
+    }
+    updatedNotifications {
+      id
+      readAt
+      snoozedUntilAt
+    }
+  }
+}
+
+# Archives one notification. The rest of its group stays in the inbox.
+mutation NotificationArchive($id: String!) {
+  notificationArchive(id: $id) {
+    success
+    entity {
+      id
+      archivedAt
+    }
+  }
+}
+
+mutation NotificationUnarchive($id: String!) {
+  notificationUnarchive(id: $id) {
+    success
+    entity {
+      id
+      archivedAt
+    }
+  }
+}
