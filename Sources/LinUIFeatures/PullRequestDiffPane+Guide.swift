@@ -120,7 +120,7 @@ extension PullRequestDiffPane {
             return "Grouped uses the Guide's sections, and the agent is off. Files are listed by path."
         case .failed:
             return "The guide couldn't be made, so files are listed by path."
-        case .waitingForDiff, .idle, .ready:
+        case .waitingForDiff, .lookingUp, .idle, .ready:
             return "Grouped uses the Guide's sections. Files are listed by path until there is a guide."
         }
     }

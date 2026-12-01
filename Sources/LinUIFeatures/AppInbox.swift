@@ -75,7 +75,10 @@ public final class AppInbox {
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     /// The agent settings the live triage backend was built from.
-    @ObservationIgnored private var triageSettings: AgentSettings?
+    @ObservationIgnored private(set) var triageSettings: AgentSettings?
+    /// The backend built from `triageSettings`, shared by triage, Guide
+    /// summaries and Review tab Guides.
+    @ObservationIgnored private(set) var agentBackend: (any AgentBackend)?
 
     /// - Parameters:
     ///   - notifier: gets every poll and the controller, so banners and
@@ -235,14 +238,16 @@ public final class AppInbox {
 
     /// Only a backend change restarts the agent; the preferences text is
     /// read for every prompt (`TriageCoordinator.triagePreferences`).
-    private func applyAgentSettings(_ settings: AgentSettings) {
+    func applyAgentSettings(_ settings: AgentSettings) {
         let backend = settings.backendConfiguration
         guard let triage, session.state == .signedIn, backend != triageSettings else {
             return
         }
         triageSettings = backend
-        // Triage and Guide summaries share one backend, so one agent process runs.
+        // Triage, Guide summaries and Review tab Guides share one backend, so
+        // one agent process runs.
         let made = AgentBackends.make(for: settings)
+        agentBackend = made
         triage.setBackend(made, agentName: settings.backend.agentName)
         guides?.setGenerator(GuideGenerator(settings: settings, backend: made))
     }
@@ -287,6 +292,7 @@ public final class AppInbox {
         guides?.shutdown()
         guides = nil
         triageSettings = nil
+        agentBackend = nil
         controller = nil
         snapshot = nil
         switch scope {

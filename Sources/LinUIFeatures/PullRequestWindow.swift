@@ -47,13 +47,14 @@ extension EnvironmentValues {
 public struct PullRequestWindow: View {
     private let request: PullRequestWindowRequest
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
+    @Environment(AppInbox.self) private var inbox: AppInbox?
 
     public init(request: PullRequestWindowRequest) {
         self.request = request
     }
 
     public var body: some View {
-        PullRequestReviewScreen(request: request, github: github)
+        PullRequestReviewScreen(request: request, github: github, inbox: inbox)
     }
 }
 
@@ -65,23 +66,40 @@ struct InlinePullRequestReview: View {
     /// The issue whose Review tab this is, sent with the Guide prompt.
     var linkedIssue: GuideLinkedIssue?
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
+    @Environment(AppInbox.self) private var inbox: AppInbox?
 
     var body: some View {
-        PullRequestReviewScreen(request: request, github: github, isEmbedded: true, linkedIssue: linkedIssue)
-            .id(request)
+        PullRequestReviewScreen(
+            request: request,
+            github: github,
+            inbox: inbox,
+            isEmbedded: true,
+            linkedIssue: linkedIssue
+        )
+        .id(request)
     }
 }
 
 /// The review model, draft composer and Guide for one pull request: the
 /// sample pull request and its fixture Guide in the sample workspace, GitHub
 /// and the agent from Settings › Agent otherwise.
+///
+/// Live Guides are read from and saved to `AppInbox.guideStore`, where the
+/// inbox's Guide summaries keep theirs, so both show one Guide per push and
+/// it survives a restart. They run on the agent backend `AppInbox` already
+/// runs for triage, when there is one for the current settings.
 struct PullRequestReviewSession {
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
     var guide: ReviewGuideModel
 
     @MainActor
-    init(request: PullRequestWindowRequest, github: GitHubConnection?, linkedIssue: GuideLinkedIssue? = nil) {
+    init(
+        request: PullRequestWindowRequest,
+        github: GitHubConnection?,
+        inbox: AppInbox? = nil,
+        linkedIssue: GuideLinkedIssue? = nil
+    ) {
         let submitter: any PullRequestReviewSubmitting
         if request.usesSampleData {
             model = PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
@@ -96,9 +114,11 @@ struct PullRequestReviewSession {
             model = PullRequestReviewModel(ref: request.ref, client: client)
             submitter = PullRequestReviewClient(transport: transport)
             guide = ReviewGuideModel(
-                engine: .agent(),
+                engine: .agent(sharedBackend: { [weak inbox] settings in
+                    inbox?.sharedAgentBackend(for: settings)
+                }),
                 linkedIssue: linkedIssue,
-                memory: .shared,
+                store: inbox?.guideStore,
                 // The Guide is made without commits when they don't load.
                 loadCommits: { ref in await (try? client.commits(ref)) ?? [] }
             )
@@ -126,16 +146,24 @@ struct PullRequestReviewScreen: View {
     @State private var composer: PullRequestReviewComposer
     @State private var guide: ReviewGuideModel
 
+    /// - Parameter inbox: the app's inbox, whose Guide store and agent
+    ///   backend the Guide shares. Nil in previews.
     init(
         request: PullRequestWindowRequest,
         github: GitHubConnection?,
+        inbox: AppInbox? = nil,
         isEmbedded: Bool = false,
         linkedIssue: GuideLinkedIssue? = nil
     ) {
         self.request = request
         self.github = github
         self.isEmbedded = isEmbedded
-        let session = PullRequestReviewSession(request: request, github: github, linkedIssue: linkedIssue)
+        let session = PullRequestReviewSession(
+            request: request,
+            github: github,
+            inbox: inbox,
+            linkedIssue: linkedIssue
+        )
         _model = State(initialValue: session.model)
         _composer = State(initialValue: session.composer)
         _guide = State(initialValue: session.guide)
