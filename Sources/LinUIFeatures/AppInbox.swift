@@ -1,0 +1,184 @@
+import Foundation
+import LinUICore
+import Observation
+
+/// The inbox for the whole app, shared by the main window, the menu bar and
+/// local notifications.
+///
+/// It follows `AuthSession`:
+/// - signed in, it restores the offline cache, then polls Linear through the
+///   token store, so token refresh keeps running too
+/// - in the sample workspace, it polls the sample inbox
+/// - signed out, it polls nothing
+///
+/// Polling and the optimistic `InboxController` live here rather than in a
+/// window, so closing the main window doesn't stop them and the menu bar
+/// badge always matches the sidebar. Poll intervals come from `UserDefaults`
+/// and apply as soon as Settings changes them.
+@MainActor
+@Observable
+public final class AppInbox {
+    public let session: AuthSession
+    /// The inbox being polled. Nil while restoring and when signed out.
+    public private(set) var sync: InboxSync?
+    /// The rows as shown everywhere: the latest poll with read, snooze and
+    /// archive changes on top. Nil exactly when `sync` is.
+    public private(set) var controller: InboxController?
+    /// The offline cache the signed-in inbox started from. The window seeds
+    /// its issue store with the cached issues.
+    public private(set) var snapshot: WorkspaceSnapshot?
+
+    @ObservationIgnored private let notifier: InboxNotifier?
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var followedState: AuthSession.State?
+    /// Bumped on every state change, so a slow cache restore for an old
+    /// sign-in doesn't install its inbox.
+    @ObservationIgnored private var generation = 0
+    /// False until the app reports that it is frontmost; a login launch
+    /// may never be.
+    @ObservationIgnored private var isAppActive = false
+    @ObservationIgnored private var configuration: PollConfiguration
+    @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
+
+    /// - Parameter notifier: gets every poll and the controller, so banners
+    ///   and their Mark read button work with no window open.
+    public init(session: AuthSession, notifier: InboxNotifier? = nil, defaults: UserDefaults = .standard) {
+        self.session = session
+        self.notifier = notifier
+        self.defaults = defaults
+        configuration = Self.configuration(from: defaults)
+    }
+
+    /// Restores the sign-in and starts following it. Call once at launch,
+    /// before any window opens; later calls do nothing.
+    public func start() {
+        guard !isStarted else {
+            return
+        }
+        isStarted = true
+        let session = session
+        Task { await session.run() }
+        followSession()
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self.applySettings()
+            }
+        }
+    }
+
+    /// Unread rows in the whole inbox: the menu bar badge. It is the
+    /// sidebar's All count, including changes still on their way to Linear.
+    public var unreadCount: Int {
+        controller?.outline.all.unreadCount ?? 0
+    }
+
+    /// Polls on the fast interval while LinUI is the active app, and on the
+    /// slow one otherwise (including when only the menu bar is in use).
+    public func setAppActive(_ active: Bool) {
+        guard isAppActive != active else {
+            return
+        }
+        isAppActive = active
+        sync?.setActivity(activity)
+    }
+
+    private var activity: AppActivity {
+        isAppActive ? .active : .inactive
+    }
+
+    /// Re-registers after every change, because observation tracking fires once.
+    private func followSession() {
+        let state = withObservationTracking {
+            session.state
+        } onChange: { [weak self] in
+            guard let self else {
+                return
+            }
+            Task { @MainActor in
+                self.followSession()
+            }
+        }
+        follow(state)
+    }
+
+    private func follow(_ state: AuthSession.State) {
+        guard state != followedState else {
+            return
+        }
+        followedState = state
+        generation += 1
+        sync?.stop()
+        sync = nil
+        controller = nil
+        snapshot = nil
+        switch state {
+        case .signedIn:
+            restoreThenPoll(generation: generation)
+        case .sampleWorkspace:
+            install(.sample())
+        case .restoring, .signedOut:
+            break
+        }
+    }
+
+    /// Reading the cache is local and quick; the first poll then reconciles it.
+    private func restoreThenPoll(generation: Int) {
+        let session = session
+        Task {
+            let restored = await session.cache?.restore()
+            guard generation == self.generation else {
+                return
+            }
+            snapshot = restored
+            install(.linear(
+                tokenStore: session.tokenStore,
+                initialItems: restored?.items ?? [],
+                cache: session.cache
+            ))
+        }
+    }
+
+    private func install(_ sync: InboxSync) {
+        let controller = InboxController(
+            items: sync.items,
+            actions: sync.actions,
+            onConfirmed: { [weak sync] in sync?.refreshNow() }
+        )
+        let notifier = notifier
+        sync.onSynced = { [weak controller] items, diff in
+            controller?.applyPoll(items)
+            notifier?.didPoll(items: items, diff: diff)
+        }
+        notifier?.connect(controller: controller, actions: sync.actions)
+        self.sync = sync
+        self.controller = controller
+        sync.start(configuration: configuration, activity: activity)
+    }
+
+    private func applySettings() {
+        let updated = Self.configuration(from: defaults)
+        guard updated != configuration else {
+            return
+        }
+        configuration = updated
+        sync?.updateConfiguration(updated)
+    }
+
+    private static func configuration(from defaults: UserDefaults) -> PollConfiguration {
+        let fallback = PollConfiguration.default
+        return .fromSettings(
+            activeSeconds: defaults.object(forKey: PollSettings.activeIntervalKey) as? Double
+                ?? fallback.activeInterval,
+            inactiveSeconds: defaults.object(forKey: PollSettings.inactiveIntervalKey) as? Double
+                ?? fallback.inactiveInterval
+        )
+    }
+}

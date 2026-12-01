@@ -14,6 +14,17 @@ public protocol InboxActionPerforming: Sendable {
     func archiveAll(issueID: String) async throws -> [String]
     /// Undoes an archive.
     func unarchive(notificationIDs: [String]) async throws
+    /// Marks several rows' notification groups read, for "Mark all read".
+    func markRead(notificationIDs: [String]) async throws
+}
+
+public extension InboxActionPerforming {
+    /// One `setRead` per row. `LinearInboxActions` sends a single batched request instead.
+    func markRead(notificationIDs: [String]) async throws {
+        for id in notificationIDs {
+            try await setRead(true, notificationID: id)
+        }
+    }
 }
 
 /// An archive that can still be undone.
@@ -111,6 +122,32 @@ public final class InboxController {
             } catch {
                 state.rollBack(token)
                 report(read ? "mark “\(item.title)” as read" : "mark “\(item.title)” as unread", error)
+            }
+        }
+    }
+
+    /// Marks every listed unread row read in one change, for the menu bar's
+    /// "Mark all read". Rows that are already read are skipped.
+    @discardableResult
+    public func markRead(ids: [InboxItem.ID]) -> Task<Void, Never>? {
+        var seen = Set<InboxItem.ID>()
+        let unread = ids.filter { id in
+            state.item(id: id)?.isUnread == true && seen.insert(id).inserted
+        }
+        guard !unread.isEmpty else {
+            return nil
+        }
+        let token = state.begin(.setReadAt(ids: seen, readAt: now()))
+        let actions = actions
+        return Task {
+            do {
+                try await actions.markRead(notificationIDs: unread)
+                state.confirm(token)
+                onConfirmed()
+            } catch {
+                state.rollBack(token)
+                let what = unread.count == 1 ? "1 notification" : "\(unread.count) notifications"
+                report("mark \(what) as read", error)
             }
         }
     }

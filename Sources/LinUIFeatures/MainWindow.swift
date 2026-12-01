@@ -3,8 +3,11 @@ import LinUICore
 import SwiftUI
 
 public struct MainWindow: View {
-    @State private var sync: InboxSync
-    /// Rows as shown: the latest poll with read, snooze, and archive changes on top.
+    /// The polled inbox. `AppInbox` owns, starts and tunes it, so closing the
+    /// window doesn't stop polling.
+    private let sync: InboxSync
+    /// Rows as shown: the latest poll with read, snooze, and archive changes on
+    /// top. Shared with the menu bar through `AppInbox`.
     @State private var controller: InboxController
     /// Reply drafts live as long as the window, so they survive switching
     /// notifications.
@@ -14,17 +17,9 @@ public struct MainWindow: View {
     @State private var issues: IssueDetailStore
     /// Polls GitHub for the Reviews bucket. Nil shows the sample pull requests.
     @State private var reviewSync: ReviewQueueSync?
-    private let isAppActive: Bool
 
-    @Environment(\.scenePhase) private var scenePhase
-    /// Local notifications. Absent in previews.
-    @Environment(InboxNotifier.self) private var notifier: InboxNotifier?
     /// GitHub sign-in. Absent in previews.
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
-    @AppStorage(PollSettings.activeIntervalKey)
-    private var activeSeconds = PollConfiguration.default.activeInterval
-    @AppStorage(PollSettings.inactiveIntervalKey)
-    private var inactiveSeconds = PollConfiguration.default.inactiveInterval
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
@@ -43,34 +38,35 @@ public struct MainWindow: View {
     @State private var sampleReviewSeen = ReviewSeenMarks()
 
     /// - Parameters:
-    ///   - sync: kept for the life of the window; later values passed on
-    ///     re-render are ignored, like any `@State` initial value. Its
-    ///     `actions` send read, snooze, and archive changes.
-    ///   - replies: kept for the life of the window like `sync`. Nil uses
+    ///   - sync: the polled inbox. `AppInbox` starts and stops it; the window
+    ///     only reads it and asks for refreshes.
+    ///   - controller: the shared rows and actions from `AppInbox`, kept for
+    ///     the life of the window. Nil builds one over `sync.actions`, for
+    ///     previews.
+    ///   - replies: kept for the life of the window; later values passed on
+    ///     re-render are ignored, like any `@State` initial value. Nil uses
     ///     the sample composer, which sends nothing.
-    ///   - issues: kept for the life of the window like `sync`. Nil serves
+    ///   - issues: kept for the life of the window like `replies`. Nil serves
     ///     the sample workspace's issues.
-    ///   - reviews: kept for the life of the window like `sync`. Nil shows
+    ///   - reviews: kept for the life of the window like `replies`. Nil shows
     ///     sample pull requests in the Reviews bucket.
-    ///   - isAppActive: false while another app is frontmost.
     public init(
         sync: InboxSync,
+        controller: InboxController? = nil,
         replies: ReplyComposer? = nil,
         issues: IssueDetailStore? = nil,
-        reviews: ReviewQueueSync? = nil,
-        isAppActive: Bool = true
+        reviews: ReviewQueueSync? = nil
     ) {
-        let controller = InboxController(
+        let controller = controller ?? InboxController(
             items: sync.items,
             actions: sync.actions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
-        _sync = State(initialValue: sync)
+        self.sync = sync
         _controller = State(initialValue: controller)
         _replies = State(initialValue: replies ?? .sample())
         _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
         _reviewSync = State(initialValue: reviews)
-        self.isAppActive = isAppActive
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
         _bucketID = State(initialValue: initialBucket)
@@ -80,7 +76,8 @@ public struct MainWindow: View {
     /// The body is split into small, separately typed pieces: as one modifier chain
     /// it was too large for the type checker to finish in time.
     public var body: some View {
-        reviewTracking(notifications(polling(selectionTracking(actionChrome(splitView)))))
+        reviewTracking(deepLinks(selectionTracking(actionChrome(splitView))))
+            .focusedSceneValue(\.inboxSync, sync)
             .preferredColorScheme(.dark)
             .background(LinUITheme.window)
             .frame(minWidth: 960, minHeight: 640)
@@ -194,42 +191,11 @@ public struct MainWindow: View {
             }
     }
 
-    /// Starts and tunes the poller and feeds each poll into the controller.
-    private func polling(_ content: some View) -> some View {
+    /// Opens the row a `linui://inbox/<id>` link points at: a notification
+    /// banner or a click in the menu bar popover. `AppInbox` feeds polls to
+    /// the controller and to local notifications.
+    private func deepLinks(_ content: some View) -> some View {
         content
-            .focusedSceneValue(\.inboxSync, sync)
-            .onAppear {
-                sync.start(configuration: configuration, activity: activity)
-            }
-            .onDisappear {
-                sync.stop()
-            }
-            .onChange(of: sync.items) { (_: [InboxItem], items: [InboxItem]) in
-                controller.applyPoll(items)
-            }
-            .onChange(of: scenePhase) { (_: ScenePhase, _: ScenePhase) in
-                sync.setActivity(activity)
-            }
-            .onChange(of: isAppActive) { (_: Bool, _: Bool) in
-                sync.setActivity(activity)
-            }
-            .onChange(of: activeSeconds) { (_: TimeInterval, _: TimeInterval) in
-                sync.updateConfiguration(configuration)
-            }
-            .onChange(of: inactiveSeconds) { (_: TimeInterval, _: TimeInterval) in
-                sync.updateConfiguration(configuration)
-            }
-    }
-
-    /// Feeds each poll to local notifications and opens the row a banner points at.
-    private func notifications(_ content: some View) -> some View {
-        content
-            .onAppear {
-                notifier?.connect(controller: controller, actions: sync.actions)
-            }
-            .onChange(of: sync.status.lastSyncedAt) { (_: Date?, _: Date?) in
-                notifier?.didPoll(items: sync.items, diff: sync.lastDiff)
-            }
             .onChange(of: controller.outline) { (_: InboxOutline, _: InboxOutline) in
                 if let pending: InboxItem.ID = pendingReveal {
                     reveal(pending)
@@ -339,14 +305,6 @@ public struct MainWindow: View {
             return
         }
         controller.dismissFailure()
-    }
-
-    private var configuration: PollConfiguration {
-        .fromSettings(activeSeconds: activeSeconds, inactiveSeconds: inactiveSeconds)
-    }
-
-    private var activity: AppActivity {
-        scenePhase == .active && isAppActive ? .active : .inactive
     }
 
     private var handlers: InboxActionHandlers {

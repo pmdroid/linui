@@ -35,7 +35,7 @@ public struct SettingsView: View {
     }
 }
 
-/// Poll intervals and inbox behaviour.
+/// Poll intervals, inbox behaviour and Open at Login.
 struct GeneralSettingsView: View {
     @AppStorage(PollSettings.activeIntervalKey)
     private var activeSeconds = PollConfiguration.default.activeInterval
@@ -43,9 +43,15 @@ struct GeneralSettingsView: View {
     private var inactiveSeconds = PollConfiguration.default.inactiveInterval
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
+    #if os(macOS)
+        @State private var launchAtLogin = LaunchAtLogin()
+    #endif
 
     var body: some View {
         Form {
+            #if os(macOS)
+                startupSection
+            #endif
             Section {
                 Picker("While LinUI is active", selection: $activeSeconds) {
                     ForEach(PollConfiguration.activeIntervalChoices, id: \.self) { seconds in
@@ -71,6 +77,40 @@ struct GeneralSettingsView: View {
         }
         .formStyle(.grouped)
     }
+
+    #if os(macOS)
+        private var startupSection: some View {
+            Section {
+                Toggle("Open LinUI at login", isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                ))
+                if launchAtLogin.status == .requiresApproval {
+                    HStack {
+                        Text("Allow LinUI in Login Items to finish turning this on.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…") {
+                            launchAtLogin.openLoginItemsSettings()
+                        }
+                    }
+                }
+                if let error = launchAtLogin.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+            } header: {
+                Text("Startup")
+            } footer: {
+                Text("Closing the window keeps LinUI checking your inbox from the menu bar. "
+                    + "Quit it from the menu bar icon.")
+                    .foregroundStyle(.secondary)
+            }
+            .onAppear {
+                launchAtLogin.refresh()
+            }
+        }
+    #endif
 }
 
 /// Local notification settings. The app puts its `InboxNotifier` in the

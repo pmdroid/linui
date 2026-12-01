@@ -129,6 +129,27 @@ public enum InboxMutation {
         "unarchive\(index)"
     }
 
+    /// Marks several rows read in one request. Linear has no inbox-wide mark-read
+    /// (`notificationMarkReadAll` is scoped to one entity), so each row gets an
+    /// aliased `inboxNotificationUpdate`, which marks the row's whole group read.
+    public static func markRead(notificationIDs: [String]) -> InboxMutationRequest {
+        let indices = notificationIDs.indices
+        let parameters = indices.map { "$id\($0): String!" }.joined(separator: ", ")
+        let fields = indices.map { index in
+            "  \(markReadAlias(index)): inboxNotificationUpdate(id: $id\(index), input: { read: true }) { success }"
+        }
+        let query = "mutation LinUIMarkRead(\(parameters)) {\n\(fields.joined(separator: "\n"))\n}"
+        var variables: [String: GraphQLValue] = [:]
+        for (index, id) in notificationIDs.enumerated() {
+            variables["id\(index)"] = .string(id)
+        }
+        return InboxMutationRequest(operationName: "LinUIMarkRead", query: query, variables: variables)
+    }
+
+    static func markReadAlias(_ index: Int) -> String {
+        "read\(index)"
+    }
+
     private static func update(
         notificationID: String,
         input: [String: GraphQLValue]
@@ -188,6 +209,17 @@ public enum InboxMutationDecoder {
                 throw LinearDecodingError(message: "Response did not include notificationUnarchive.")
             }
             try requireSuccess(payload.success)
+        }
+    }
+
+    /// Every aliased `inboxNotificationUpdate` must have succeeded.
+    public static func decodeMarkRead(_ data: Data, count: Int) throws {
+        let payloads = try fields(SuccessPayload.self, from: data)
+        let failed = (0 ..< count).filter { payloads[InboxMutation.markReadAlias($0)]??.success != true }
+        guard failed.isEmpty else {
+            throw LinearDecodingError(message: failed.count == 1
+                ? "Linear did not mark 1 notification as read."
+                : "Linear did not mark \(failed.count) notifications as read.")
         }
     }
 
@@ -259,6 +291,22 @@ public struct LinearInboxActions: InboxActionPerforming {
         }
         let data = try await send(InboxMutation.unarchive(notificationIDs: notificationIDs))
         try InboxMutationDecoder.decodeUnarchive(data, count: notificationIDs.count)
+    }
+
+    /// Rows per "Mark all read" request: one inbox page.
+    static let markReadBatchSize = 50
+
+    public func markRead(notificationIDs: [String]) async throws {
+        var seen = Set<String>()
+        let unique = notificationIDs.filter { seen.insert($0).inserted }
+        var start = unique.startIndex
+        while start < unique.endIndex {
+            let end = min(start + Self.markReadBatchSize, unique.endIndex)
+            let batch = Array(unique[start ..< end])
+            let data = try await send(InboxMutation.markRead(notificationIDs: batch))
+            try InboxMutationDecoder.decodeMarkRead(data, count: batch.count)
+            start = end
+        }
     }
 
     func makeRequest(_ mutation: InboxMutationRequest) throws -> URLRequest {

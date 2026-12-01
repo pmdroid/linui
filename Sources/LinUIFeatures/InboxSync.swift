@@ -4,7 +4,10 @@ import LinUICore
 import Observation
 
 /// Main-actor face of `PollScheduler` for SwiftUI: the current rows, the
-/// footer status, and the last diff (for local notifications later).
+/// footer status, and the last diff (for local notifications).
+///
+/// `AppInbox` owns one per signed-in account, so polling keeps running while
+/// the main window is closed.
 @MainActor
 @Observable
 public final class InboxSync {
@@ -12,6 +15,9 @@ public final class InboxSync {
     public private(set) var status = SyncStatus()
     /// Changes found by the most recent successful poll.
     public private(set) var lastDiff: InboxDiff?
+    /// Runs after every successful poll, with all polled rows and the diff.
+    /// `AppInbox` feeds the controller and local notifications from it.
+    @ObservationIgnored public var onSynced: (@MainActor ([InboxItem], InboxDiff) -> Void)?
 
     /// Read, snooze, and archive for the same inbox the fetcher polls.
     public let actions: any InboxActionPerforming
@@ -125,6 +131,7 @@ public final class InboxSync {
             }
             lastDiff = sync.diff
             status = SyncStatus(phase: .idle, lastSyncedAt: sync.syncedAt)
+            onSynced?(sync.items, sync.diff)
         case let .rateLimited(_, retryAt):
             status.phase = .rateLimited(retryAt: retryAt)
         case let .failed(_, message, retryAt):

@@ -4,85 +4,70 @@ import SwiftUI
 
 /// Shows the welcome screen or the inbox, following `AuthSession`.
 public struct RootView: View {
-    private let session: AuthSession
-    private let isAppActive: Bool
+    private let inbox: AppInbox
     /// GitHub sign-in, for the Reviews bucket. Absent in previews.
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
 
-    /// - Parameter isAppActive: false while another app is frontmost. The
-    ///   inbox then polls on the slower background interval.
-    public init(session: AuthSession, isAppActive: Bool = true) {
-        self.session = session
-        self.isAppActive = isAppActive
+    /// - Parameter inbox: owns the session, the polled inbox and its
+    ///   controller. Start it at launch with `AppInbox.start()`; this view
+    ///   doesn't, so closing the window leaves polling running.
+    public init(inbox: AppInbox) {
+        self.inbox = inbox
     }
 
     public var body: some View {
         Group {
-            switch session.state {
+            switch inbox.session.state {
             case .restoring:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(LinUITheme.window)
+                loading
             case .signedOut:
-                WelcomeView(notice: session.notice) {
-                    session.browseSampleWorkspace()
+                WelcomeView(notice: inbox.session.notice) {
+                    inbox.session.browseSampleWorkspace()
                 }
-            case .signedIn:
-                SignedInWindow(session: session, github: github, isAppActive: isAppActive)
-            case .sampleWorkspace:
-                MainWindow(sync: .sample(), isAppActive: isAppActive)
+            case .signedIn, .sampleWorkspace:
+                // Nil while the offline cache is read, which is local and quick.
+                if let sync = inbox.sync, let controller = inbox.controller {
+                    mainWindow(sync: sync, controller: controller)
+                        // A new sign-in or the sample workspace starts a fresh window state.
+                        .id(ObjectIdentifier(sync))
+                } else {
+                    loading
+                }
             }
         }
         .preferredColorScheme(.dark)
         .frame(minWidth: 960, minHeight: 640)
-        .task {
-            await session.run()
-        }
-        // Notification links (linui://inbox/<id>) go to the open window instead
-        // of opening a second one. MainWindow selects the row.
+        // Notification and menu bar links (linui://inbox/<id>) go to the open
+        // window instead of opening a second one. MainWindow selects the row.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
     }
-}
 
-/// The signed-in inbox, drawn from the offline cache first so a launch
-/// without network still shows the last inbox and opened issues. Reading the
-/// cache is local and quick; the first poll then reconciles it.
-struct SignedInWindow: View {
-    let session: AuthSession
-    let github: GitHubConnection?
-    let isAppActive: Bool
+    private var loading: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LinUITheme.window)
+    }
 
-    @State private var isRestored = false
-    @State private var snapshot: WorkspaceSnapshot?
-
-    var body: some View {
-        if isRestored {
+    @ViewBuilder
+    private func mainWindow(sync: InboxSync, controller: InboxController) -> some View {
+        let session = inbox.session
+        if session.state == .signedIn {
             MainWindow(
-                sync: .linear(
-                    tokenStore: session.tokenStore,
-                    initialItems: snapshot?.items ?? [],
-                    cache: session.cache
-                ),
+                sync: sync,
+                controller: controller,
                 replies: .linear(tokenStore: session.tokenStore),
                 issues: .linear(
                     tokenStore: session.tokenStore,
-                    restored: snapshot.map { Array($0.issues.values) } ?? [],
+                    restored: inbox.snapshot.map { Array($0.issues.values) } ?? [],
                     cache: session.cache
                 ),
                 reviews: github.map { ReviewQueueSync.live(
                     github: $0.tokenStore,
                     linear: session.tokenStore
-                ) },
-                isAppActive: isAppActive
+                ) }
             )
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(LinUITheme.window)
-                .task {
-                    snapshot = await session.cache?.restore()
-                    isRestored = true
-                }
+            MainWindow(sync: sync, controller: controller)
         }
     }
 }
