@@ -142,7 +142,7 @@ public enum InboxMutation {
 }
 
 /// Read and snooze state of one notification after an update.
-public struct NotificationState: Equatable, Sendable {
+public struct InboxNotificationState: Equatable, Sendable {
     public var id: String
     public var readAt: Date?
     public var snoozedUntilAt: Date?
@@ -157,7 +157,7 @@ public struct NotificationState: Equatable, Sendable {
 /// Reads mutation responses. A GraphQL error, a missing payload, or `success: false` throws.
 public enum InboxMutationDecoder {
     /// Every notification the update changed, the requested one first.
-    public static func decodeUpdate(_ data: Data) throws -> [NotificationState] {
+    public static func decodeUpdate(_ data: Data) throws -> [InboxNotificationState] {
         let payload = try field(UpdatePayload.self, "inboxNotificationUpdate", from: data)
         try requireSuccess(payload.success)
         var states = [payload.notification.state]
@@ -303,8 +303,8 @@ private struct WireNotificationState: Decodable {
     var readAt: Date?
     var snoozedUntilAt: Date?
 
-    var state: NotificationState {
-        NotificationState(id: id, readAt: readAt, snoozedUntilAt: snoozedUntilAt)
+    var state: InboxNotificationState {
+        InboxNotificationState(id: id, readAt: readAt, snoozedUntilAt: snoozedUntilAt)
     }
 }
 
