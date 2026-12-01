@@ -35,7 +35,10 @@ public enum ReviewQueueBuilder {
                     let activity = issues.flatMap { activityByIssue[$0.id] ?? [] }
                     var row = row(pull, tab: tab, issues: issues, activity: activity, seen: seen)
                     if tab == .reviewRequested {
-                        row.route = ReviewRequestClassifier.route(for: pull.key, direct: directReviewRequested)
+                        row.route = ReviewRequestClassifier.route(
+                            for: pull.key,
+                            direct: directReviewRequested
+                        )
                     }
                     return row
                 }

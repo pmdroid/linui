@@ -82,9 +82,11 @@ public extension InboxRuleConditions {
     /// Whether a row matches every condition that is set. Empty conditions
     /// match nothing.
     func matches(_ subject: InboxRuleSubject) -> Bool {
-        guard !isEmpty else {
-            return false
-        }
+        !isEmpty && matchesWhat(subject) && matchesWhoAndWhere(subject)
+    }
+
+    /// Type, kind and review route.
+    private func matchesWhat(_ subject: InboxRuleSubject) -> Bool {
         if !notificationTypes.isEmpty {
             guard let type = subject.notificationType, notificationTypes.contains(type) else {
                 return false
@@ -93,12 +95,16 @@ public extension InboxRuleConditions {
         if !kinds.isEmpty, !kinds.contains(subject.kind) {
             return false
         }
-        if !projects.isEmpty, !projects.contains(where: { subject.projectIDs.contains($0.id) }) {
-            return false
+        if let reviewRoute {
+            // Fail open: an unclassified request is never treated as team-only
+            // or as direct.
+            return subject.reviewRoute != .unknown && subject.reviewRoute == reviewRoute
         }
-        if !teams.isEmpty, !teams.contains(where: { subject.teamIDs.contains($0.id) }) {
-            return false
-        }
+        return true
+    }
+
+    /// Actor, project, team and labels.
+    private func matchesWhoAndWhere(_ subject: InboxRuleSubject) -> Bool {
         if !actors.isEmpty {
             guard let actorID = subject.actorID, actors.contains(where: { $0.id == actorID }) else {
                 return false
@@ -107,17 +113,13 @@ public extension InboxRuleConditions {
         if botActorsOnly, !subject.actorIsBot {
             return false
         }
-        if !labels.isEmpty, !Self.anyLabel(labels, in: subject.labels) {
+        if !projects.isEmpty, !projects.contains(where: { subject.projectIDs.contains($0.id) }) {
             return false
         }
-        if let reviewRoute {
-            // Fail open: an unclassified request is never treated as team-only
-            // or as direct.
-            guard subject.reviewRoute != .unknown, subject.reviewRoute == reviewRoute else {
-                return false
-            }
+        if !teams.isEmpty, !teams.contains(where: { subject.teamIDs.contains($0.id) }) {
+            return false
         }
-        return true
+        return labels.isEmpty || Self.anyLabel(labels, in: subject.labels)
     }
 
     private static func anyLabel(_ wanted: [String], in labels: [String]?) -> Bool {

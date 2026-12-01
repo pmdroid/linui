@@ -61,7 +61,12 @@ struct BuiltInTeamReviewRuleTests {
     /// Linear's inbox can't tell team requests apart (docs/review-requests.md,
     /// rule 3), so its review-request rows are `.unknown` and stay.
     @Test func linearReviewRequestRowsStayVisible() {
-        let row = item(id: "pr", type: "pullRequestReviewRequested", category: .pullRequest, pullRequestID: "p1")
+        let row = item(
+            id: "pr",
+            type: "pullRequestReviewRequested",
+            category: .pullRequest,
+            pullRequestID: "p1"
+        )
         #expect(row.kind == .reviewRequested)
         #expect(InboxRuleSubject(item: row).reviewRoute == .unknown)
         #expect(InboxRuleEngine.evaluate([row], rules: rules) == .none)
