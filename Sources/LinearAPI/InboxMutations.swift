@@ -133,21 +133,54 @@ public enum InboxMutation {
     /// (`notificationMarkReadAll` is scoped to one entity), so each row gets an
     /// aliased `inboxNotificationUpdate`, which marks the row's whole group read.
     public static func markRead(notificationIDs: [String]) -> InboxMutationRequest {
-        let indices = notificationIDs.indices
-        let parameters = indices.map { "$id\($0): String!" }.joined(separator: ", ")
-        let fields = indices.map { index in
-            "  \(markReadAlias(index)): inboxNotificationUpdate(id: $id\(index), input: { read: true }) { success }"
+        setRead(true, notificationIDs: notificationIDs)
+    }
+
+    /// Marks several rows unread in one request, the same way as `markRead`.
+    public static func markUnread(notificationIDs: [String]) -> InboxMutationRequest {
+        setRead(false, notificationIDs: notificationIDs)
+    }
+
+    static func setRead(_ read: Bool, notificationIDs: [String]) -> InboxMutationRequest {
+        let operation = read ? "LinUIMarkRead" : "LinUIMarkUnread"
+        let fields = notificationIDs.indices.map { index in
+            "  \(setReadAlias(read, index)): inboxNotificationUpdate(id: $id\(index), input: { read: \(read) }) "
+                + "{ success }"
         }
-        let query = "mutation LinUIMarkRead(\(parameters)) {\n\(fields.joined(separator: "\n"))\n}"
-        var variables: [String: GraphQLValue] = [:]
-        for (index, id) in notificationIDs.enumerated() {
-            variables["id\(index)"] = .string(id)
+        return batch(operation, fields: fields, ids: notificationIDs)
+    }
+
+    /// Archives several notifications in one request, one aliased
+    /// `notificationArchive` per id. Each archives one notification, like
+    /// `archive(notificationID:)`.
+    public static func archive(notificationIDs: [String]) -> InboxMutationRequest {
+        let fields = notificationIDs.indices.map { index in
+            "  \(archiveAlias(index)): notificationArchive(id: $id\(index)) { success entity { id } }"
         }
-        return InboxMutationRequest(operationName: "LinUIMarkRead", query: query, variables: variables)
+        return batch("LinUIArchive", fields: fields, ids: notificationIDs)
     }
 
     static func markReadAlias(_ index: Int) -> String {
-        "read\(index)"
+        setReadAlias(true, index)
+    }
+
+    static func setReadAlias(_ read: Bool, _ index: Int) -> String {
+        read ? "read\(index)" : "unread\(index)"
+    }
+
+    static func archiveAlias(_ index: Int) -> String {
+        "archive\(index)"
+    }
+
+    /// A mutation with one `$idN: String!` variable per id.
+    private static func batch(_ operation: String, fields: [String], ids: [String]) -> InboxMutationRequest {
+        let parameters = ids.indices.map { "$id\($0): String!" }.joined(separator: ", ")
+        let query = "mutation \(operation)(\(parameters)) {\n\(fields.joined(separator: "\n"))\n}"
+        var variables: [String: GraphQLValue] = [:]
+        for (index, id) in ids.enumerated() {
+            variables["id\(index)"] = .string(id)
+        }
+        return InboxMutationRequest(operationName: operation, query: query, variables: variables)
     }
 
     private static func update(
@@ -214,13 +247,40 @@ public enum InboxMutationDecoder {
 
     /// Every aliased `inboxNotificationUpdate` must have succeeded.
     public static func decodeMarkRead(_ data: Data, count: Int) throws {
+        try decodeSetRead(true, data, count: count)
+    }
+
+    public static func decodeSetRead(_ read: Bool, _ data: Data, count: Int) throws {
         let payloads = try fields(SuccessPayload.self, from: data)
-        let failed = (0 ..< count).filter { payloads[InboxMutation.markReadAlias($0)]??.success != true }
+        let failed = (0 ..< count).filter { payloads[InboxMutation.setReadAlias(read, $0)]??.success != true }
         guard failed.isEmpty else {
+            let state = read ? "read" : "unread"
             throw LinearDecodingError(message: failed.count == 1
-                ? "Linear did not mark 1 notification as read."
-                : "Linear did not mark \(failed.count) notifications as read.")
+                ? "Linear did not mark 1 notification as \(state)."
+                : "Linear did not mark \(failed.count) notifications as \(state).")
         }
+    }
+
+    /// Every aliased `notificationArchive` must have succeeded. Returns the
+    /// archived ids, falling back to the requested id when Linear leaves
+    /// `entity` out.
+    public static func decodeArchiveBatch(_ data: Data, ids: [String]) throws -> [String] {
+        let payloads = try fields(ArchivePayload.self, from: data)
+        var archived: [String] = []
+        var failed = 0
+        for (index, id) in ids.enumerated() {
+            guard let payload = payloads[InboxMutation.archiveAlias(index)] ?? nil, payload.success else {
+                failed += 1
+                continue
+            }
+            archived.append(payload.entity?.id ?? id)
+        }
+        guard failed == 0 else {
+            throw LinearDecodingError(message: failed == 1
+                ? "Linear did not archive 1 notification."
+                : "Linear did not archive \(failed) notifications.")
+        }
+        return archived
     }
 
     private static func field<T: Decodable>(_: T.Type, _ name: String, from data: Data) throws -> T {
@@ -250,99 +310,12 @@ public enum InboxMutationDecoder {
     }
 }
 
-/// Sends inbox actions to Linear.
-///
-/// Pass an `AuthorizedTransport` so requests carry the bearer token. HTTP 429 or a
-/// `RATELIMITED` GraphQL error, another HTTP error, a GraphQL error, or
-/// `success: false` all throw, which rolls the optimistic change back.
-public struct LinearInboxActions: InboxActionPerforming {
-    private let transport: any HTTPTransport
-    private let endpoint: URL
-
-    public init(transport: any HTTPTransport, endpoint: URL = LinearEndpoint.graphql) {
-        self.transport = transport
-        self.endpoint = endpoint
-    }
-
-    public func setRead(_ read: Bool, notificationID: String) async throws {
-        let data = try await send(InboxMutation.setRead(read, notificationID: notificationID))
-        _ = try InboxMutationDecoder.decodeUpdate(data)
-    }
-
-    public func snooze(notificationID: String, until: Date) async throws {
-        let data = try await send(InboxMutation.snooze(notificationID: notificationID, until: until))
-        _ = try InboxMutationDecoder.decodeUpdate(data)
-    }
-
-    public func archive(notificationID: String) async throws -> [String] {
-        let data = try await send(InboxMutation.archive(notificationID: notificationID))
-        let archived = try InboxMutationDecoder.decodeArchive(data)
-        return archived.isEmpty ? [notificationID] : archived
-    }
-
-    public func archiveAll(issueID: String) async throws -> [String] {
-        let data = try await send(InboxMutation.archiveAll(issueID: issueID))
-        return try InboxMutationDecoder.decodeArchiveAll(data)
-    }
-
-    public func unarchive(notificationIDs: [String]) async throws {
-        guard !notificationIDs.isEmpty else {
-            return
-        }
-        let data = try await send(InboxMutation.unarchive(notificationIDs: notificationIDs))
-        try InboxMutationDecoder.decodeUnarchive(data, count: notificationIDs.count)
-    }
-
-    /// Rows per "Mark all read" request: one inbox page.
-    static let markReadBatchSize = 50
-
-    public func markRead(notificationIDs: [String]) async throws {
-        var seen = Set<String>()
-        let unique = notificationIDs.filter { seen.insert($0).inserted }
-        var start = unique.startIndex
-        while start < unique.endIndex {
-            let end = min(start + Self.markReadBatchSize, unique.endIndex)
-            let batch = Array(unique[start ..< end])
-            let data = try await send(InboxMutation.markRead(notificationIDs: batch))
-            try InboxMutationDecoder.decodeMarkRead(data, count: batch.count)
-            start = end
-        }
-    }
-
-    func makeRequest(_ mutation: InboxMutationRequest) throws -> URLRequest {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try mutation.httpBody()
-        return request
-    }
-
-    private func send(_ mutation: InboxMutationRequest) async throws -> Data {
-        let (data, response) = try await transport.send(makeRequest(mutation))
-        if response.statusCode == 429 || LinearInboxClient.isRateLimited(data) {
-            throw LinearHTTPError(
-                statusCode: 429,
-                message: "Linear is rate limiting requests. Try again in a minute."
-            )
-        }
-        guard (200 ..< 300).contains(response.statusCode) else {
-            let envelope = try? JSONDecoder().decode(MutationEnvelope<SuccessPayload>.self, from: data)
-            let message = envelope?.errors?.first.map(\.message).flatMap { $0.isEmpty ? nil : $0 }
-            throw LinearHTTPError(
-                statusCode: response.statusCode,
-                message: message ?? "Linear answered HTTP \(response.statusCode)."
-            )
-        }
-        return data
-    }
-}
-
-private struct MutationEnvelope<T: Decodable>: Decodable {
+struct MutationEnvelope<T: Decodable>: Decodable {
     var data: [String: T?]?
     var errors: [MutationError]?
 }
 
-private struct MutationError: Decodable {
+struct MutationError: Decodable {
     var message: String
 }
 
@@ -376,6 +349,6 @@ private struct BatchPayload: Decodable {
     var notifications: [WireArchivedNotification]
 }
 
-private struct SuccessPayload: Decodable {
+struct SuccessPayload: Decodable {
     var success: Bool
 }

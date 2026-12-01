@@ -1,45 +1,6 @@
 import Foundation
 import Observation
 
-/// The Linear calls behind the inbox actions. `LinearAPI` sends them to Linear;
-/// `SampleInbox` keeps them in memory for the sample workspace.
-public protocol InboxActionPerforming: Sendable {
-    /// Marks the row's whole notification group read or unread.
-    func setRead(_ read: Bool, notificationID: String) async throws
-    /// Snoozes the row's whole notification group until `until`.
-    func snooze(notificationID: String, until: Date) async throws
-    /// Archives one notification. Returns the archived notification ids.
-    func archive(notificationID: String) async throws -> [String]
-    /// Archives every notification about an issue. Returns the archived notification ids.
-    func archiveAll(issueID: String) async throws -> [String]
-    /// Undoes an archive.
-    func unarchive(notificationIDs: [String]) async throws
-    /// Marks several rows' notification groups read, for "Mark all read".
-    func markRead(notificationIDs: [String]) async throws
-}
-
-public extension InboxActionPerforming {
-    /// One `setRead` per row. `LinearInboxActions` sends a single batched request instead.
-    func markRead(notificationIDs: [String]) async throws {
-        for id in notificationIDs {
-            try await setRead(true, notificationID: id)
-        }
-    }
-}
-
-/// An archive that can still be undone.
-public struct ArchiveUndo: Equatable, Sendable, Identifiable {
-    public var id: UUID
-    public var items: [InboxItem]
-    public var message: String
-}
-
-/// A failed action, shown to the user after the affected rows have been put back.
-public struct InboxActionFailure: Equatable, Sendable, Identifiable {
-    public var id: UUID
-    public var message: String
-}
-
 /// Runs inbox actions optimistically: the rows change at once, the Linear call runs in
 /// the background, and a failed call puts the rows back and reports a failure.
 ///
@@ -187,11 +148,7 @@ public final class InboxController {
             message: "\(by) archived \(what)",
             failureAction: "archive \(what) (\(by))"
         ) {
-            var archived: [String] = []
-            for id in rowIDs {
-                archived += try await actions.archive(notificationID: id)
-            }
-            return archived
+            try await actions.archive(notificationIDs: rowIDs)
         }
     }
 
@@ -221,27 +178,39 @@ public final class InboxController {
     }
 
     /// Marks every listed unread row read in one change, for the menu bar's
-    /// "Mark all read". Rows that are already read are skipped.
+    /// and the list's "Mark all read". Rows that are already read are skipped.
     @discardableResult
     public func markRead(ids: [InboxItem.ID]) -> Task<Void, Never>? {
+        setRead(true, ids: ids)
+    }
+
+    /// Marks the listed rows read or unread in one change and one batched
+    /// request, for a multi-selection. Rows already in that state, unknown
+    /// rows and repeats are skipped. A failure puts every row back.
+    @discardableResult
+    public func setRead(_ read: Bool, ids: [InboxItem.ID]) -> Task<Void, Never>? {
         var seen = Set<InboxItem.ID>()
-        let unread = ids.filter { id in
-            state.item(id: id)?.isUnread == true && seen.insert(id).inserted
+        let changing = ids.filter { id in
+            state.item(id: id)?.isUnread == read && seen.insert(id).inserted
         }
-        guard !unread.isEmpty else {
+        guard !changing.isEmpty else {
             return nil
         }
-        let token = state.begin(.setReadAt(ids: seen, readAt: now()))
+        let token = state.begin(.setReadAt(ids: seen, readAt: read ? now() : nil))
         let actions = actions
         return Task {
             do {
-                try await actions.markRead(notificationIDs: unread)
+                if read {
+                    try await actions.markRead(notificationIDs: changing)
+                } else {
+                    try await actions.markUnread(notificationIDs: changing)
+                }
                 state.confirm(token)
                 onConfirmed()
             } catch {
                 state.rollBack(token)
-                let what = unread.count == 1 ? "1 notification" : "\(unread.count) notifications"
-                report("mark \(what) as read", error)
+                let what = changing.count == 1 ? "1 notification" : "\(changing.count) notifications"
+                report("mark \(what) as \(read ? "read" : "unread")", error)
             }
         }
     }
@@ -312,6 +281,27 @@ public final class InboxController {
             failureAction: "archive “\(item.title)”"
         ) {
             try await actions.archive(notificationID: id)
+        }
+    }
+
+    /// Archives the listed rows in one change, with one undo for all of them:
+    /// "Archived N notifications". One row archives like `archive(id:)`.
+    @discardableResult
+    public func archive(ids: [InboxItem.ID]) -> Task<Void, Never>? {
+        var seen = Set<InboxItem.ID>()
+        let rows = ids.compactMap { id in seen.insert(id).inserted ? state.item(id: id) : nil }
+        guard rows.count > 1 else {
+            return rows.first.flatMap { archive(id: $0.id) }
+        }
+        onUserArchive?(rows)
+        let rowIDs = rows.map(\.id)
+        let actions = actions
+        return runArchive(
+            items: rows,
+            message: "Archived \(rows.count) notifications",
+            failureAction: "archive \(rows.count) notifications"
+        ) {
+            try await actions.archive(notificationIDs: rowIDs)
         }
     }
 

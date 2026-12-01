@@ -24,9 +24,23 @@ public actor SampleInbox: InboxFetching, InboxActionPerforming {
     }
 
     public func setRead(_ read: Bool, notificationID: String) async throws {
+        setRead(read, ids: [notificationID])
+    }
+
+    /// Marks every listed row read in one step, like the batched Linear request.
+    public func markRead(notificationIDs: [String]) async throws {
+        setRead(true, ids: Set(notificationIDs))
+    }
+
+    /// Marks every listed row unread in one step.
+    public func markUnread(notificationIDs: [String]) async throws {
+        setRead(false, ids: Set(notificationIDs))
+    }
+
+    private func setRead(_ read: Bool, ids: Set<String>) {
         let readAt = read ? now() : nil
         rows = rows.map { row in
-            guard row.id == notificationID else {
+            guard ids.contains(row.id) else {
                 return row
             }
             var changed = row
@@ -41,6 +55,12 @@ public actor SampleInbox: InboxFetching, InboxActionPerforming {
 
     public func archive(notificationID: String) async throws -> [String] {
         take { $0.id == notificationID }
+    }
+
+    /// Archives every listed row in one step. The undo brings them all back.
+    public func archive(notificationIDs: [String]) async throws -> [String] {
+        let ids = Set(notificationIDs)
+        return take { ids.contains($0.id) }
     }
 
     public func archiveAll(issueID: String) async throws -> [String] {
