@@ -184,8 +184,8 @@ struct HighlightPaletteTests {
     }
 
     @Test func contrastMatchesTheWCAGReference() {
-        let black = RGBColor(hex: 0x000000)
-        let white = RGBColor(hex: 0xFFFFFF)
+        let black = SyntaxColor(hex: 0x000000)
+        let white = SyntaxColor(hex: 0xFFFFFF)
         #expect(abs(black.contrast(with: white) - 21) < 0.001)
         #expect(abs(white.contrast(with: white) - 1) < 0.001)
     }

@@ -2,7 +2,7 @@ import LinUICore
 import SwiftUI
 
 extension Color {
-    init(_ rgb: RGBColor) {
+    init(syntax rgb: SyntaxColor) {
         self.init(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1)
     }
 }
@@ -16,7 +16,7 @@ extension HighlightPalette {
         var result = AttributedString()
         for token in line.tokens {
             var run = AttributedString(token.text)
-            run.foregroundColor = Color(color(for: token.kind))
+            run.foregroundColor = Color(syntax: color(for: token.kind))
             result.append(run)
         }
         return result
@@ -72,7 +72,7 @@ struct DiffLineRow: View, Equatable {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(marker)
-                .foregroundStyle(Color(palette.color(for: .comment)))
+                .foregroundStyle(Color(syntax: palette.color(for: .comment)))
                 .frame(width: 18, alignment: .center)
             content
                 .textSelection(.enabled)
@@ -80,14 +80,14 @@ struct DiffLineRow: View, Equatable {
         .font(.system(size: 12, design: .monospaced))
         .padding(.vertical, 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(palette.background(for: kind)))
+        .background(Color(syntax: palette.background(for: kind)))
     }
 
     @ViewBuilder
     private var content: some View {
         if kind == .hunkHeader {
             Text(line.text)
-                .foregroundStyle(Color(palette.hunkHeader))
+                .foregroundStyle(Color(syntax: palette.hunkHeader))
         } else {
             Text(palette.attributed(line))
         }
