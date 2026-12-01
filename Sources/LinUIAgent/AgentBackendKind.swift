@@ -24,6 +24,16 @@ public enum AgentBackendKind: String, CaseIterable, Codable, Sendable, Identifia
         }
     }
 
+    /// The agent's short name for triage labels, such as "Codex · 4 suggestions".
+    public var agentName: String {
+        switch self {
+        case .codexACP: "Codex"
+        case .claudeCodeACP: "Claude Code"
+        case .openAICompatible: "Agent"
+        case .onDevice: "On-device model"
+        }
+    }
+
     public var summary: String {
         switch self {
         case .codexACP:

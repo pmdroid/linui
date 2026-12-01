@@ -38,7 +38,12 @@ var targets: [Target] = [
     // tests cover it; spawning the agent process works on macOS and Linux.
     .target(name: "LinUIAgent", dependencies: ["LinUICore"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
-    .testTarget(name: "LinUIAgentTests", dependencies: ["LinUIAgent", "LinUICore"]),
+    // LinearAPI decodes the recorded finear fixtures the triage tests start from.
+    .testTarget(
+        name: "LinUIAgentTests",
+        dependencies: ["LinUIAgent", "LinUICore", "LinearAPI"],
+        exclude: ["Fixtures"]
+    ),
     .testTarget(
         name: "LinearAPITests",
         dependencies: ["LinearAPI", "LinUICore"],

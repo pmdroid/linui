@@ -1,0 +1,136 @@
+{
+  "data": {
+    "issue": {
+      "id": "10000000-0000-4000-8000-000000000121",
+      "identifier": "ENG-1",
+      "title": "Review the login pull request",
+      "url": "https://linear.app/issue/ENG-1",
+      "description": "The login session dies after refresh.\n\n## Review\n- [GitHub pull request](https://github.com/acme/linui/pull/128)\n- Use the attachment metadata to find the pull request",
+      "priority": 2,
+      "priorityLabel": "High",
+      "dueDate": null,
+      "branchName": "eng-1-review-the-login-pull-request",
+      "updatedAt": "2026-10-12T00:00:00.000Z",
+      "state": {
+        "name": "In Progress",
+        "type": "started",
+        "color": "#808080"
+      },
+      "assignee": {
+        "id": "10000000-0000-4000-8000-000000000002",
+        "displayName": "Human 1",
+        "avatarUrl": null
+      },
+      "labels": {
+        "nodes": [
+          {
+            "name": "Review",
+            "color": "#EB5757"
+          }
+        ]
+      },
+      "project": {
+        "id": "10000000-0000-4000-8000-000000000101",
+        "name": "Inbox"
+      },
+      "cycle": null,
+      "team": {
+        "key": "ENG"
+      },
+      "comments": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "WyJjb21tZW50czoxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDE6MTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIxOiIsW3siZmllbGQiOiJjcmVhdGVkQXQiLCJkZXNjZW5kaW5nIjpmYWxzZSwibnVsbHNGaXJzdCI6ZmFsc2V9XSwiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTMyIl0"
+        },
+        "nodes": [
+          {
+            "id": "10000000-0000-4000-8000-000000000131",
+            "body": "Please review the GitHub pull request attached to this issue.",
+            "createdAt": "2026-10-12T00:00:00.000Z",
+            "editedAt": null,
+            "url": "https://linear.app/issue/ENG-1#comment-10000000-0000-4000-8000-000000000131",
+            "parentId": null,
+            "resolvedAt": null,
+            "user": {
+              "id": "10000000-0000-4000-8000-000000000010",
+              "displayName": "Teammate",
+              "avatarUrl": null
+            },
+            "botActor": null,
+            "externalUser": null,
+            "resolvingUser": null
+          },
+          {
+            "id": "10000000-0000-4000-8000-000000000132",
+            "body": "I'll review https://github.com/acme/linui/pull/128 today.",
+            "createdAt": "2026-10-12T00:00:00.000Z",
+            "editedAt": null,
+            "url": "https://linear.app/issue/ENG-1#comment-10000000-0000-4000-8000-000000000132",
+            "parentId": "10000000-0000-4000-8000-000000000131",
+            "resolvedAt": null,
+            "user": {
+              "id": "10000000-0000-4000-8000-000000000002",
+              "displayName": "Human 1",
+              "avatarUrl": null
+            },
+            "botActor": null,
+            "externalUser": null,
+            "resolvingUser": null
+          }
+        ]
+      },
+      "relations": {
+        "nodes": []
+      },
+      "inverseRelations": {
+        "nodes": [
+          {
+            "id": "10000000-0000-4000-8000-000000000161",
+            "type": "related",
+            "issue": {
+              "id": "10000000-0000-4000-8000-000000000122",
+              "identifier": "ENG-2",
+              "title": "Pager alert with no project",
+              "url": "https://linear.app/issue/ENG-2",
+              "state": {
+                "name": "Backlog",
+                "type": "backlog",
+                "color": "#808080"
+              }
+            }
+          }
+        ]
+      },
+      "attachments": {
+        "nodes": [
+          {
+            "id": "10000000-0000-4000-8000-000000000141",
+            "title": "Fix session refresh",
+            "subtitle": "acme/linui#128",
+            "url": "https://github.com/acme/linui/pull/128",
+            "sourceType": "github",
+            "metadata": {
+              "url": "https://github.com/acme/linui/pull/128",
+              "number": 128,
+              "title": "Fix session refresh",
+              "repo": "acme/linui",
+              "repoLogin": "acme",
+              "repoName": "linui",
+              "status": "open",
+              "draft": false,
+              "reviewDecision": "REVIEW_REQUIRED",
+              "userLogin": "teammate",
+              "branch": "fix-session-refresh",
+              "targetBranch": "main",
+              "reviews": [],
+              "reviewers": [
+                "human1"
+              ]
+            },
+            "createdAt": "2026-10-12T00:00:00.000Z"
+          }
+        ]
+      }
+    }
+  }
+}

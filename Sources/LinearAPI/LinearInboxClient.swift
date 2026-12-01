@@ -52,7 +52,8 @@ public struct LinearInboxClient: InboxFetching {
     /// reviews, …) and only picks the row icon. Project `color` and `icon`
     /// draw the sidebar marker. The issue comment's `id` and `parent` let the
     /// detail pane reply in its thread. The issue's `team`, its first 10
-    /// `labels` and `botActor` feed the local inbox rules.
+    /// `labels` and `botActor` feed the local inbox rules. `updatedAt` tells
+    /// triage whether a row changed since the agent last looked at it.
     public static let inboxQuery = """
     query LinUIInbox($first: Int!, $after: String) {
       inboxNotifications(first: $first, after: $after) {
@@ -65,6 +66,7 @@ public struct LinearInboxClient: InboxFetching {
           readAt
           snoozedUntilAt
           createdAt
+          updatedAt
           actor { id displayName avatarUrl }
           botActor { id name avatarUrl }
           ... on IssueNotification {
