@@ -27,6 +27,55 @@ public enum InboxChange: Equatable, Sendable {
             return items.filter { !restoredIDs.contains($0.id) } + restored
         }
     }
+
+    /// The rows this change is about.
+    var ids: Set<InboxItem.ID> {
+        switch self {
+        case let .setReadAt(ids, _), let .hide(ids):
+            ids
+        case let .restore(items):
+            Set(items.map(\.id))
+        }
+    }
+
+    /// The part of the change that `serverItems` do not show yet, or nil when
+    /// they show all of it.
+    ///
+    /// - Read or unread: a row counts once the poll has it in that state. A row
+    ///   the poll leaves out has nothing to change any more.
+    /// - Hide (archive, snooze): a row counts once the poll leaves it out.
+    /// - Restore (undo): a row counts once the poll has it again.
+    func unsettled(by serverItems: [InboxItem]) -> InboxChange? {
+        switch self {
+        case let .setReadAt(ids, readAt):
+            let stale = Set(serverItems.lazy
+                .filter { ids.contains($0.id) && ($0.readAt != nil) != (readAt != nil) }
+                .map(\.id))
+            return stale.isEmpty ? nil : .setReadAt(ids: stale, readAt: readAt)
+        case let .hide(ids):
+            let stale = Set(serverItems.lazy.map(\.id).filter { ids.contains($0) })
+            return stale.isEmpty ? nil : .hide(ids: stale)
+        case let .restore(restored):
+            let present = Set(serverItems.map(\.id))
+            let missing = restored.filter { !present.contains($0.id) }
+            return missing.isEmpty ? nil : .restore(missing)
+        }
+    }
+
+    /// The change without `removed`, or nil when nothing is left.
+    func removing(_ removed: Set<InboxItem.ID>) -> InboxChange? {
+        switch self {
+        case let .setReadAt(ids, readAt):
+            let kept = ids.subtracting(removed)
+            return kept.isEmpty ? nil : .setReadAt(ids: kept, readAt: readAt)
+        case let .hide(ids):
+            let kept = ids.subtracting(removed)
+            return kept.isEmpty ? nil : .hide(ids: kept)
+        case let .restore(items):
+            let kept = items.filter { !removed.contains($0.id) }
+            return kept.isEmpty ? nil : .restore(kept)
+        }
+    }
 }
 
 /// Inbox rows as the server last sent them, plus local changes on top.
@@ -36,18 +85,22 @@ public enum InboxChange: Equatable, Sendable {
 /// back as they were. A new poll replaces the server rows and keeps pending changes on
 /// top, so a poll that lands during a mutation does not flash the old state.
 ///
-/// A confirmed change stays on top for the next `settlingPolls` polls as well. A poll
-/// that was already on its way when Linear applied the change still carries the old
-/// state; the poll after it reflects the change on its own.
+/// A confirmed change stays on top of later polls until a poll shows it: the row is
+/// read (or unread) in the payload, or gone after an archive or snooze. A poll that
+/// was already on its way when Linear applied the change, or that Linear answered
+/// before the change reached `inboxNotifications`, still carries the old state, and
+/// does not revert the row. Each poll trims the change to the rows it does not show
+/// yet. If polls still contradict a change `settlingTimeout` after Linear confirmed
+/// it, the server wins: someone changed the row elsewhere since.
 public struct InboxState: Equatable, Sendable {
     public typealias Token = Int
 
-    /// How many polls a confirmed change stays applied on top of.
-    public static let settlingPolls = 2
+    /// How long a confirmed change can stay on top of polls that contradict it.
+    public static let settlingTimeout: TimeInterval = 5 * 60
 
     public private(set) var serverItems: [InboxItem]
     public private(set) var pending: [PendingChange]
-    /// Confirmed changes kept on top of the next polls, with the polls left.
+    /// Confirmed changes the polls do not show yet.
     private var settling: [SettlingChange] = []
     private var nextToken: Token = 1
 
@@ -58,7 +111,7 @@ public struct InboxState: Equatable, Sendable {
 
     private struct SettlingChange: Equatable, Sendable {
         var change: PendingChange
-        var pollsLeft: Int
+        var confirmedAt: Date
     }
 
     public init(items: [InboxItem]) {
@@ -77,6 +130,11 @@ public struct InboxState: Equatable, Sendable {
         items.first { $0.id == id }
     }
 
+    /// Confirmed changes that polls have not shown yet.
+    public var settlingChanges: [InboxChange] {
+        settling.map(\.change.change)
+    }
+
     /// Records an optimistic change and returns the token used to confirm or roll it back.
     public mutating func begin(_ change: InboxChange) -> Token {
         let token = nextToken
@@ -85,14 +143,28 @@ public struct InboxState: Equatable, Sendable {
         return token
     }
 
-    /// Linear accepted the change: keep it as part of the server state.
-    public mutating func confirm(_ token: Token) {
+    /// Linear accepted the change: keep it as part of the server state, and on top
+    /// of polls until one shows it. It replaces older confirmed changes to the same
+    /// rows, so a newer read or restore is not undone when an older one settles.
+    public mutating func confirm(_ token: Token, at date: Date = Date()) {
         guard let index = pending.firstIndex(where: { $0.token == token }) else {
             return
         }
         let confirmed = pending.remove(at: index)
         serverItems = confirmed.change.apply(to: serverItems)
-        settling.append(SettlingChange(change: confirmed, pollsLeft: Self.settlingPolls))
+        let ids = confirmed.change.ids
+        settling = settling.compactMap { entry in
+            guard entry.change.token < token else {
+                return entry
+            }
+            return entry.change.change.removing(ids).map { change in
+                SettlingChange(
+                    change: PendingChange(token: entry.change.token, change: change),
+                    confirmedAt: entry.confirmedAt
+                )
+            }
+        }
+        settling.append(SettlingChange(change: confirmed, confirmedAt: date))
     }
 
     /// Linear rejected the change, or the request failed: drop it so the rows revert.
@@ -101,11 +173,20 @@ public struct InboxState: Equatable, Sendable {
     }
 
     /// Replaces the server rows with a fresh poll result. Pending changes stay on top,
-    /// and so do confirmed changes that have not yet outlived `settlingPolls` polls.
-    public mutating func replaceServerItems(_ items: [InboxItem]) {
+    /// and so does each confirmed change, trimmed to the rows the poll does not show
+    /// yet, until `settlingTimeout` has passed since Linear confirmed it.
+    public mutating func replaceServerItems(_ items: [InboxItem], at date: Date = Date()) {
         serverItems = items
         settling = settling.compactMap { entry in
-            entry.pollsLeft > 1 ? SettlingChange(change: entry.change, pollsLeft: entry.pollsLeft - 1) : nil
+            guard date.timeIntervalSince(entry.confirmedAt) < Self.settlingTimeout,
+                  let rest = entry.change.change.unsettled(by: items)
+            else {
+                return nil
+            }
+            return SettlingChange(
+                change: PendingChange(token: entry.change.token, change: rest),
+                confirmedAt: entry.confirmedAt
+            )
         }
     }
 

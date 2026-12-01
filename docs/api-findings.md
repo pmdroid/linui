@@ -111,9 +111,13 @@ From the schema descriptions:
 - `notificationArchive` archives **one** notification. The rest of its group stays active. `notificationArchiveAll` archives a group, and `notificationUnarchive` undoes a single archive.
 - There is no inbox-wide mark-read. `notificationMarkReadAll` takes a `NotificationEntityInput` (one entity), so `InboxMutation.markRead` sends one aliased `inboxNotificationUpdate` per row.
 - There is no notification delete. The pinned schema (`LINEAR_SCHEMA_COMMIT` in `Scripts/codegen.sh`) has no `notificationDelete` and no `notificationsMarkAsRead`; the similar names are `notificationSubscriptionDelete` (subscriptions) and `Subscription.notificationDeleted` (a subscription, not a mutation). LinUI offers Archive instead and shows no Delete control. Document live evidence here before adding one.
-- Bulk unread and archive (PAS-3060) use the same aliasing as mark-read: `inboxNotificationUpdate(id:, input: { read: false })` and `notificationArchive(id:)` per row, 50 rows per request.
+- Bulk unread and archive (PAS-3060) use the same aliasing as mark-read: `inboxNotificationUpdate(id:, input: { read: false })` and `notificationArchiveAll(input: { id: })` per row, 50 rows per request.
 
-Not verified yet: whether a group stays in `inboxNotifications` after only its representative notification is archived. If it does, archiving from the inbox row needs `notificationArchiveAll`. `api-spike.sh mutate` checks whether the notification is still listed afterwards.
+Archiving a row archives its whole group (PAS-3072). `notificationArchive(id:)` on the representative only archives that notification, and the group comes back on the next poll under another notification's id. finear shows this with its seeded ENG-1 stack: after `notificationArchive` on `…0152`, `inboxNotifications` lists the stack as `…0151`. LinUI sends `notificationArchiveAll(input: { id: <representative id> })` for a row, a multi-selection and archive rules, and undoes it with one `notificationUnarchive` per id in the payload's `notifications`. Not verified live yet: that Linear resolves `NotificationEntityInput.id` to the representative's group the way finear does. `api-spike.sh mutate` checks whether the notification is still listed afterwards.
+
+### Confirmed changes and polls
+
+A poll can carry the state from before a mutation: it was in flight when the mutation ran, or Linear answered it before the write reached `inboxNotifications`. `InboxState` keeps each confirmed change on top of polls until a poll shows it (the row read or unread, gone after archive or snooze, back after undo), trimming it row by row. After `InboxState.settlingTimeout` (5 minutes) of contradicting polls the server wins, since the row was most likely changed elsewhere. `FinearInboxSyncTests` (opt-in, `LINUI_FINEAR_URL`) runs each action against such a stale poll. finear needs `inboxNotificationUpdate` and `notificationArchiveAll` for it.
 
 ## Pull request notifications
 

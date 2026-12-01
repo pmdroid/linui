@@ -134,7 +134,9 @@ public struct MainWindow: View {
                 status: sync.status,
                 reviewsUnreadCount: reviewQueue.unreadCount,
                 mutedCount: mutedInbox.count,
+                lastFailure: controller.lastFailure,
                 onRefresh: { sync.refreshNow() },
+                onShowFailure: { controller.showLastFailure() },
                 bucketID: $bucketID.showing(.content, in: $compactColumn)
             )
         } content: {
@@ -359,7 +361,8 @@ public struct MainWindow: View {
         guard let current: UUID = controller.failure?.id, current == shown else {
             return
         }
-        controller.dismissFailure()
+        // The sidebar keeps showing it until the user dismisses it.
+        controller.hideFailureBanner()
     }
 
     var handlers: InboxActionHandlers {

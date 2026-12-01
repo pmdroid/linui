@@ -324,13 +324,13 @@ Read, unread, snooze, and archive are in the toolbar, in the list's context menu
 | Mark as read / unread | ⇧⌘U | `inboxNotificationUpdate(id, input: { read })`, applied to the whole notification group |
 | Snooze 1 hour / tomorrow / next week | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | `inboxNotificationUpdate(id, input: { snoozedUntilAt })` |
 | Snooze until a custom time | ⌃⌘S | same |
-| Archive | ⌘⌫ | `notificationArchive(id)` |
+| Archive | ⌘⌫ | `notificationArchiveAll(input: { id })`, applied to the whole notification group |
 | Archive all for this issue | ⇧⌘⌫ | `notificationArchiveAll(input: { issueId })` |
 | Undo archive | ⌃⌘Z or the Undo banner, for 5 seconds | `notificationUnarchive(id)` for each archived notification |
 
 Tomorrow and next week end at 9:00 local time. Next week means the coming Monday, or the Monday after that when today is Monday.
 
-Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the controller asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
+Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. The banner hides after 8 seconds, but a warning button stays in the sidebar footer (and the error in the menu bar) until you dismiss it. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the controller asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of later polls until one of them shows it (the row read or unread, gone after archive or snooze, back after undo), so a poll that left before the mutation landed, or that Linear answered before the change reached the inbox, doesn't bring the old state back. If polls still disagree 5 minutes after Linear confirmed it, the server wins. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
 
 **Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read. Rows picked into a multi-selection are not marked read.
 
@@ -343,7 +343,7 @@ The inbox and Muted lists multi-select: ⌘-click adds or drops a row, ⇧-click
 | Bulk action | Linear mutation |
 | --- | --- |
 | Mark as read / unread | one aliased `inboxNotificationUpdate(id:, input: { read })` per row, 50 per request (`LinUIMarkRead`, `LinUIMarkUnread`) |
-| Archive | one aliased `notificationArchive(id:)` per row, 50 per request (`LinUIArchive`) |
+| Archive | one aliased `notificationArchiveAll(input: { id: })` per row, 50 per request (`LinUIArchive`) |
 | Undo archive | `notificationUnarchive(id)` for each archived notification |
 
 A bulk change is one optimistic change: every row changes at once, and a failed request puts all of them back and shows the error banner. A bulk archive has one undo, "Archived N notifications", for the usual 5 seconds or ⌃⌘Z. There is no Delete: Linear's API has no mutation that deletes a notification (`notificationSubscriptionDelete` is about subscriptions), so Archive is the way to remove rows. The sample workspace's `SampleInbox` handles the same batched calls in memory.
@@ -404,7 +404,7 @@ Local rules hide or archive notifications before LinUI shows them. **Settings �
 A rule matches on any mix of Linear's notification `type` (such as `issueStatusChanged`), LinUI's kind, project, Linear team, actor, bot actors, labels and how a review request reached you. Each condition that is set must match, and a condition the row has no data for doesn't match, so the row stays visible. A rule without conditions matches nothing. The inbox query loads each issue's `team` and its first 10 `labels` for this.
 
 - **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications, and move to **Muted** (below). Turning the rule off brings them back.
-- **Archive in Linear** sends `notificationArchive` once per row, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
+- **Archive in Linear** archives each row's notification group once, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
 
 The built-in rule, **Team and CODEOWNERS review requests**, is on by default. It can be edited or turned off but not deleted. It hides Review requested rows that reached you only through a GitHub team. A request that also names you stays, and so does any request LinUI can't classify. Linear's own review-request notifications can't be classified through its public API, so they always stay. Linear › Settings › Account › Code & reviews › **GitHub team review requests** stops them at the source.
 

@@ -30,7 +30,7 @@ public struct LinearInboxActions: InboxActionPerforming {
 
     public func archive(notificationID: String) async throws -> [String] {
         let data = try await send(InboxMutation.archive(notificationID: notificationID))
-        let archived = try InboxMutationDecoder.decodeArchive(data)
+        let archived = try InboxMutationDecoder.decodeArchiveAll(data)
         return archived.isEmpty ? [notificationID] : archived
     }
 
@@ -58,7 +58,7 @@ public struct LinearInboxActions: InboxActionPerforming {
         try await setRead(false, notificationIDs: notificationIDs)
     }
 
-    /// Archives the rows in batches of 50 aliased `notificationArchive` fields.
+    /// Archives the rows' groups in batches of 50 aliased `notificationArchiveAll` fields.
     /// A failed batch throws; the batches before it stay archived, and the
     /// controller puts every row back until the next poll shows them.
     public func archive(notificationIDs: [String]) async throws -> [String] {

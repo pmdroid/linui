@@ -21,13 +21,15 @@ struct InboxBulkMutationTests {
         """)
     }
 
-    @Test func archiveSendsOneNotificationArchivePerRow() {
+    /// A row is a group of notifications, and `notificationArchive` would
+    /// archive only its representative (PAS-3072).
+    @Test func archiveSendsOneGroupArchivePerRow() {
         let request = InboxMutation.archive(notificationIDs: ["n-a", "n-b"])
         #expect(request.operationName == "LinUIArchive")
         #expect(request.query == """
         mutation LinUIArchive($id0: String!, $id1: String!) {
-          archive0: notificationArchive(id: $id0) { success entity { id } }
-          archive1: notificationArchive(id: $id1) { success entity { id } }
+          archive0: notificationArchiveAll(input: { id: $id0 }) { success notifications { id } }
+          archive1: notificationArchiveAll(input: { id: $id1 }) { success notifications { id } }
         }
         """)
     }
@@ -50,18 +52,22 @@ struct InboxBulkMutationTests {
 
     @Test func archiveReturnsTheArchivedIDs() async throws {
         let body = #"""
-        {"data":{"archive0":{"success":true,"entity":{"id":"n-a"}},
-        "archive1":{"success":true,"entity":null}}}
+        {"data":{"archive0":{"success":true,"notifications":[{"id":"n-a"},{"id":"n-a2"}]},
+        "archive1":{"success":true,"notifications":[]}}}
         """#
         let transport = BulkTransport(replies: [(200, body)])
         let archived = try await LinearInboxActions(transport: transport)
             .archive(notificationIDs: ["n-a", "n-b", "n-a"])
-        #expect(archived == ["n-a", "n-b"])
+        // Every notification of each group, so undo unarchives all of them.
+        #expect(archived == ["n-a", "n-a2", "n-b"])
         #expect(await transport.requests.count == 1)
     }
 
     @Test func aFailedArchiveAliasThrows() async {
-        let body = #"{"data":{"archive0":{"success":true,"entity":{"id":"a"}},"archive1":{"success":false}}}"#
+        let body = #"""
+        {"data":{"archive0":{"success":true,"notifications":[{"id":"a"}]},
+        "archive1":{"success":false,"notifications":[]}}}
+        """#
         let transport = BulkTransport(replies: [(200, body)])
         await #expect(throws: LinearDecodingError(message: "Linear did not archive 1 notification.")) {
             _ = try await LinearInboxActions(transport: transport).archive(notificationIDs: ["a", "b"])
