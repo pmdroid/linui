@@ -15,6 +15,9 @@ struct InboxNotificationsDecoderTests {
         #expect(mention.isUnread)
         #expect(mention.issueIdentifier == "ARC-482")
         #expect(mention.projectName == "Atlas Sync")
+        #expect(mention.projectColor == "#5e6ad2")
+        #expect(mention.projectIcon == "🛰️")
+        #expect(mention.notificationCategory == "mentions")
         #expect(mention.snippet == "Can you sanity-check the merge?")
         #expect(mention.actor.avatarURL == nil)
         #expect(mention.createdAt.timeIntervalSince1970 == 1_796_061_600)
@@ -26,7 +29,9 @@ struct InboxNotificationsDecoderTests {
         #expect(mention.replyTarget == ReplyTarget(issueID: "issue-1", parentID: "c0"))
 
         let orphan = try #require(page.items.first { $0.id == "n-noproject" })
+        #expect(orphan.category == .issue)
         #expect(orphan.projectID == nil)
+        #expect(orphan.projectColor == nil)
         #expect(!orphan.isUnread)
         #expect(orphan.readAt?.timeIntervalSince1970 == 1_796_058_000)
         #expect(orphan.actor.avatarURL == nil)
@@ -50,15 +55,69 @@ struct InboxNotificationsDecoderTests {
 
         let fallback = try #require(page.items.first { $0.id == "n-untyped" })
         #expect(fallback.category == .issue)
-        #expect(fallback.title == "Category falls back to the issue")
+        #expect(fallback.title == "Without __typename the payload decides")
 
         let outline = InboxOrganizer.outline(for: page.items)
-        let projectIDs = try #require(outline.projects.first).items.map(\.id)
+        let atlas = try #require(outline.projects.first)
         #expect(outline.projects.map(\.name) == ["Atlas Sync"])
-        #expect(projectIDs.contains("n-issue"))
+        #expect(atlas.items.map(\.id) == ["n-issue", "n-project"])
+        #expect(atlas.glyph == .emoji("🛰️", colorHex: "#5E6AD2"))
         #expect(try #require(outline.noProject).items.map(\.id) == ["n-noproject", "n-untyped"])
         #expect(try #require(outline.reviews).items.map(\.id) == ["n-pr"])
         #expect(try #require(outline.other).items.map(\.id) == ["n-doc"])
+    }
+
+    /// Linear's `category` is the notification reason. A reason that happens to
+    /// spell an `InboxCategory` value must not move the row.
+    @Test func typenameDecidesTheBucketNotTheCategory() throws {
+        let page = try InboxNotificationsDecoder.decode(Data(#"""
+        {"data":{"inboxNotifications":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+          {"__typename":"IssueNotification","id":"a","type":"issueComment","category":"system",
+           "createdAt":"2026-11-30T13:00:00Z","issue":{"id":"i","identifier":"ARC-1","title":"T","project":null}},
+          {"__typename":"FutureNotification","id":"b","type":"futureThing","category":"mentions",
+           "createdAt":"2026-11-30T13:00:00Z","issue":{"id":"j","identifier":"ARC-2","title":"T",
+           "project":{"id":"p","name":"P"}}}
+        ]}}}
+        """#.utf8))
+        #expect(!page.hasNextPage)
+        #expect(page.endCursor == nil)
+        #expect(page.items.map(\.category) == [.issue, .unknown])
+        let outline = InboxOrganizer.outline(for: page.items)
+        #expect(outline.noProject?.items.map(\.id) == ["a"])
+        #expect(outline.other?.items.map(\.id) == ["b"])
+        #expect(outline.projects.isEmpty)
+    }
+
+    @Test func decodesDocumentInitiativeSystemAndBotRows() throws {
+        let page = try InboxNotificationsDecoder.decode(Data(#"""
+        {"data":{"inboxNotifications":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+          {"__typename":"PullRequestNotification","id":"pr","type":"pullRequestReviewRequested",
+           "category":"reviews","createdAt":"2026-11-30T16:00:00Z","actor":null,
+           "botActor":{"id":"bot-github","name":"GitHub","avatarUrl":"not a url"},"pullRequestId":"pr-1"},
+          {"__typename":"DocumentNotification","id":"doc","type":"documentMention","category":"mentions",
+           "createdAt":"2026-11-30T15:00:00Z","documentId":"doc-1"},
+          {"__typename":"InitiativeNotification","id":"ini","type":"initiativeUpdateCreated",
+           "category":"postsAndUpdates","createdAt":"2026-11-30T14:00:00Z",
+           "initiative":{"id":"ini-1","name":"Offline first"}},
+          {"__typename":"WorkspaceAnnouncementNotification","id":"sys","type":"workspaceAnnouncement",
+           "category":"system","createdAt":"2026-11-30T13:00:00Z"}
+        ]}}}
+        """#.utf8))
+        let byID = Dictionary(uniqueKeysWithValues: page.items.map { ($0.id, $0) })
+        #expect(byID["pr"]?.category == .pullRequest)
+        #expect(byID["pr"]?.actor.displayName == "GitHub")
+        #expect(byID["pr"]?.actor.id == "bot-github")
+        #expect(byID["pr"]?.actor.avatarURL == nil)
+        #expect(byID["doc"]?.category == .document)
+        #expect(byID["doc"]?.title == "Document")
+        #expect(byID["doc"]?.actor.displayName == "Linear")
+        #expect(byID["ini"]?.category == .initiative)
+        #expect(byID["ini"]?.title == "Offline first")
+        #expect(byID["sys"]?.category == .system)
+
+        let outline = InboxOrganizer.outline(for: page.items)
+        #expect(outline.reviews?.items.map(\.id) == ["pr"])
+        #expect(outline.other?.items.map(\.id) == ["doc", "ini", "sys"])
     }
 
     @Test func decodesTheFullMessage() throws {

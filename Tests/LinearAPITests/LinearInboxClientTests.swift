@@ -51,7 +51,7 @@ struct LinearInboxClientTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     @Test func sendsOneQueryAndReturnsRowsWithTheBudget() async throws {
-        let transport = try CannedTransport(status: 200, body: fixture("inbox.json"), headers: [
+        let transport = try CannedTransport(status: 200, body: lastPage(fixture("inbox.json")), headers: [
             "X-RateLimit-Requests-Remaining": "4999",
             "X-Complexity": "151",
         ])
@@ -70,8 +70,70 @@ struct LinearInboxClientTests {
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         let body = try #require(request.httpBody)
         let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect((json["query"] as? String)?.contains("inboxNotifications(first: $first)") == true)
-        #expect((json["variables"] as? [String: Any])?["first"] as? Int == 25)
+        let query = try #require(json["query"] as? String)
+        #expect(query.contains("inboxNotifications(first: $first, after: $after)"))
+        #expect(query.contains("__typename"))
+        #expect(query.contains("fragment LinUIProject on Project"))
+        let variables = try #require(json["variables"] as? [String: Any])
+        #expect(variables["first"] as? Int == 25)
+        #expect(variables["after"] is NSNull)
+    }
+
+    @Test func followsEveryCursorPastTheFirstFifty() async throws {
+        let transport = ScriptedTransport { after in
+            switch after {
+            case nil:
+                .init(
+                    status: 200,
+                    body: pageJSON(ids: (0 ..< 50).map { "n-\($0)" }, next: "c1"),
+                    headers: ["X-RateLimit-Requests-Remaining": "4999"]
+                )
+            case "c1":
+                .init(
+                    status: 200,
+                    body: pageJSON(ids: (50 ..< 100).map { "n-\($0)" }, next: "c2"),
+                    headers: ["X-RateLimit-Requests-Remaining": "4998"]
+                )
+            case "c2":
+                .init(
+                    status: 200,
+                    body: pageJSON(ids: (100 ..< 120).map { "n-\($0)" }, next: nil),
+                    headers: ["X-RateLimit-Requests-Remaining": "4997"]
+                )
+            default:
+                .init(status: 500, body: "{}", headers: [:])
+            }
+        }
+        let client = LinearInboxClient(transport: transport)
+
+        let result = try await client.fetchInbox()
+
+        #expect(result.items.count == 120)
+        #expect(result.items.first?.id == "n-0")
+        #expect(result.items.last?.id == "n-119")
+        #expect(result.rateLimit?.requestsRemaining == 4997)
+        let sent = await transport.sent
+        #expect(sent.map(\.after) == [nil, "c1", "c2"])
+        #expect(sent.allSatisfy { $0.first == 50 })
+        let outline = InboxOrganizer.outline(for: result.items)
+        #expect(outline.all.unreadCount == 120)
+        #expect(outline.noProject?.items.count == 120)
+    }
+
+    @Test func rateLimitOnALaterPageStopsThePoll() async {
+        let transport = ScriptedTransport { after in
+            after == nil
+                ? .init(status: 200, body: pageJSON(ids: ["a"], next: "c1"), headers: [:])
+                : .init(
+                    status: 429,
+                    body: #"{"errors":[{"message":"Slow down"}]}"#,
+                    headers: ["Retry-After": "30"]
+                )
+        }
+        let error = await #expect(throws: RateLimitedError.self) {
+            try await LinearInboxClient(transport: transport).fetchInbox()
+        }
+        #expect(error?.retryAfter == 30)
     }
 
     @Test func http429BecomesRateLimitedWithRetryAfter() async throws {
@@ -117,7 +179,7 @@ struct LinearInboxClientTests {
     }
 
     @Test func authorizedTransportAddsTheStoredBearerToken() async throws {
-        let inbox = try #require(String(bytes: fixture("inbox.json"), encoding: .utf8))
+        let inbox = try #require(String(bytes: lastPage(fixture("inbox.json")), encoding: .utf8))
         let http = FakeHTTP { _ in (200, inbox) }
         let tokens = OAuthTokens(
             accessToken: "access-1",
@@ -136,6 +198,69 @@ struct LinearInboxClientTests {
         let result = try await client.fetchInbox()
         #expect(result.items.count == 6)
         #expect(http.requests(to: LinearEndpoint.graphql).map(\.bearerToken) == ["access-1"])
+    }
+}
+
+/// The fixture with `hasNextPage: false`, so one request is the whole inbox.
+private func lastPage(_ data: Data) throws -> Data {
+    let text = try #require(String(bytes: data, encoding: .utf8))
+    return Data(text.replacingOccurrences(of: #""hasNextPage": true"#, with: #""hasNextPage": false"#).utf8)
+}
+
+private func pageJSON(ids: [String], next: String?) -> String {
+    let nodes = ids.enumerated().map { offset, id in
+        let seconds = 59 - (offset % 60)
+        return """
+        {"__typename":"IssueNotification","id":"\(id)","type":"issueComment","category":"commentsAndReplies",
+         "readAt":null,"createdAt":"2026-11-30T12:00:\(String(format: "%02d", seconds))Z",
+         "issue":{"id":"issue-\(id)","identifier":"ARC-1","title":"T","project":null}}
+        """
+    }
+    let cursor = next.map { "\"\($0)\"" } ?? "null"
+    return """
+    {"data":{"inboxNotifications":{"pageInfo":{"hasNextPage":\(next != nil),"endCursor":\(cursor)},
+    "nodes":[\(nodes.joined(separator: ","))]}}}
+    """
+}
+
+/// Answers each inbox request by its `after` variable and records the variables sent.
+private actor ScriptedTransport: HTTPTransport {
+    struct Variables: Decodable {
+        var first: Int
+        var after: String?
+    }
+
+    struct Reply {
+        var status: Int
+        var body: String
+        var headers: [String: String] = [:]
+    }
+
+    private let reply: @Sendable (String?) -> Reply
+    private(set) var sent: [Variables] = []
+
+    init(reply: @escaping @Sendable (String?) -> Reply) {
+        self.reply = reply
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        struct Body: Decodable {
+            var variables: Variables
+        }
+        let variables = try JSONDecoder().decode(Body.self, from: request.httpBody ?? Data()).variables
+        sent.append(variables)
+        let answer = reply(variables.after)
+        guard let url = request.url,
+              let response = HTTPURLResponse(
+                  url: url,
+                  statusCode: answer.status,
+                  httpVersion: "HTTP/1.1",
+                  headerFields: answer.headers
+              )
+        else {
+            throw URLError(.badURL)
+        }
+        return (Data(answer.body.utf8), response)
     }
 }
 

@@ -6,7 +6,7 @@ public struct InboxDiff: Equatable, Sendable {
     public var inserted: [InboxItem]
     /// Rows present in both whose contents changed (read, snoozed, new comment text).
     public var updated: [InboxItem]
-    /// IDs that were cached and are gone now (archived, or fell off the first page).
+    /// IDs that were cached and are gone now (archived or snoozed elsewhere).
     public var removedIDs: [String]
     /// True when there was no cache to compare with. Every row is in
     /// `inserted`, but none of them is news.

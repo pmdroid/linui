@@ -91,12 +91,14 @@ Tests                         Swift Testing suites for models, decoders, PKCE, t
 
 `LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). The Keychain item is compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
 
-Inbox rows are grouped client-side:
+Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 
 - an issue goes to its project, or to **No project**
 - a project update goes to that project
 - a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
+
+**All** lists every row. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden. Each unread badge counts the unread rows in that bucket's list.
 
 ## Notification list and message
 
@@ -110,11 +112,11 @@ Keyboard: ↑/↓ move through the list (it has focus when the window opens). Re
 
 ## Inbox polling
 
-Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) polls the first page of `inboxNotifications`. Each poll is one request. Signed in, `LinearInboxClient` sends it through `AuthorizedTransport`, so it gets the same token refresh as every other API call. The sample workspace polls the bundled Northwind rows.
+Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) polls `inboxNotifications`. Each poll asks for 50 rows at a time and follows `endCursor` until the last page (`InboxPaginator`), so a poll is one request per 50 notification groups, capped at 100 pages. Rows that repeat across pages are kept once. Signed in, `LinearInboxClient` sends it through `AuthorizedTransport`, so it gets the same token refresh as every other API call. The sample workspace polls the bundled Northwind rows.
 
 | When | Next poll |
 | --- | --- |
-| App active | every 60 s (about 60 requests an hour; the OAuth limit is 5,000) |
+| App active | every 60 s (about 60 requests an hour per page of 50; the OAuth limit is 5,000) |
 | App inactive or window hidden | every 5 min |
 | App becomes active, **Refresh Inbox** (⌘R), or a mutation calls `refreshNow()` | at once, but at least 5 s after the previous request |
 | HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |

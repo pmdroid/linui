@@ -71,7 +71,6 @@ public struct MainWindow: View {
         return NavigationSplitView {
             SidebarView(
                 outline: outline,
-                projectColors: SampleWorkspace.projectColors,
                 status: sync.status,
                 onRefresh: { sync.refreshNow() },
                 bucketID: $bucketID

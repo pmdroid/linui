@@ -1,9 +1,11 @@
 import LinUICore
 import SwiftUI
 
+/// All, then one inbox per project (newest activity first), No project,
+/// Reviews, and Other. Buckets without rows are not in the outline, so they
+/// do not appear.
 struct SidebarView: View {
     var outline: InboxOutline
-    var projectColors: [String: String]
     var status: SyncStatus
     var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
@@ -13,9 +15,11 @@ struct SidebarView: View {
             workspaceHeader
             List(selection: bucketSelection) {
                 row(outline.all, symbol: "tray.full")
-                sectionHeader("Projects")
+                if !outline.projects.isEmpty || outline.noProject != nil {
+                    sectionHeader("Projects")
+                }
                 ForEach(outline.projects) { bucket in
-                    row(bucket, dot: color(for: bucket))
+                    row(bucket, glyph: bucket.glyph ?? .swatch(colorHex: nil))
                 }
                 if let noProject = outline.noProject {
                     row(noProject, symbol: "tray")
@@ -133,9 +137,10 @@ struct SidebarView: View {
             .selectionDisabled()
     }
 
-    private func row(_ bucket: InboxBucket, symbol: String? = nil, dot: Color? = nil) -> some View {
+    private func row(_ bucket: InboxBucket, symbol: String? = nil, glyph: ProjectGlyph? = nil) -> some View {
         HStack(spacing: 8) {
-            marker(symbol: symbol, dot: dot)
+            marker(symbol: symbol, glyph: glyph)
+                .frame(width: 14)
             Text(bucket.name)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -152,24 +157,24 @@ struct SidebarView: View {
         .accessibilityLabel("\(bucket.name), \(bucket.unreadCount) unread")
     }
 
+    /// A project's emoji icon is drawn as text. Linear's named icons are not
+    /// bundled, so those projects get a dot in the project color.
     @ViewBuilder
-    private func marker(symbol: String?, dot: Color?) -> some View {
-        if let dot {
-            Circle()
-                .fill(dot)
-                .frame(width: 8, height: 8)
-        } else if let symbol {
-            Image(systemName: symbol)
+    private func marker(symbol: String?, glyph: ProjectGlyph?) -> some View {
+        switch glyph {
+        case let .emoji(emoji, _)?:
+            Text(emoji)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 14)
+        case let .swatch(colorHex)?:
+            Circle()
+                .fill(colorHex.flatMap { Color(hex: $0) } ?? .gray)
+                .frame(width: 8, height: 8)
+        case nil:
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-    }
-
-    private func color(for bucket: InboxBucket) -> Color {
-        guard case let .project(id) = bucket.id, let hex = projectColors[id] else {
-            return .gray
-        }
-        return Color(hex: hex) ?? .gray
     }
 }
