@@ -82,10 +82,7 @@ struct CommentRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-                Text(Self.markdown(comment.body))
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                MarkdownView(document: MarkdownDocument(parsing: comment.body), font: .callout)
             }
         }
         .padding(.leading, isReply ? 30 : 0)
@@ -98,14 +95,5 @@ struct CommentRow: View {
                     .offset(x: -10)
             }
         }
-    }
-
-    /// Inline Markdown (bold, code, links) with line breaks kept. Falls back
-    /// to the raw text when it does not parse.
-    private static func markdown(_ body: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace
-        )
-        return (try? AttributedString(markdown: body, options: options)) ?? AttributedString(body)
     }
 }

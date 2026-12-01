@@ -69,7 +69,7 @@ struct CommentThreadingTests {
             createdAt: Date(timeIntervalSince1970: 0),
             actor: Person(id: "maya", displayName: "Maya Chen", avatarURL: nil),
             title: "Title",
-            snippet: "Snippet",
+            message: NotificationMessage(comment: MessageBody(body: "Snippet")),
             issueID: "issue-1",
             commentID: commentID,
             commentParentID: parentID

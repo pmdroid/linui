@@ -177,6 +177,6 @@ func pollItem(_ id: String, unread: Bool = true, minutesAgo: Double = 1) -> Inbo
         createdAt: Date(timeIntervalSince1970: 1_800_000_000 - minutesAgo * 60),
         actor: Person(id: "maya", displayName: "Maya Chen", avatarURL: nil),
         title: "Row \(id)",
-        snippet: "Body \(id)"
+        message: NotificationMessage(comment: MessageBody(body: "Body \(id)"))
     )
 }

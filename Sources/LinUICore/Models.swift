@@ -29,16 +29,69 @@ public enum InboxCategory: String, Equatable, Sendable, Codable, CaseIterable {
     case unknown
 }
 
+/// One piece of text inside a notification: a comment, its parent, or a project update.
+public struct MessageBody: Equatable, Sendable {
+    public var author: Person?
+    /// Markdown source as Linear sends it.
+    public var body: String
+    public var createdAt: Date?
+    public var url: URL?
+
+    public init(author: Person? = nil, body: String, createdAt: Date? = nil, url: URL? = nil) {
+        self.author = author
+        self.body = body
+        self.createdAt = createdAt
+        self.url = url
+    }
+
+    public var document: MarkdownDocument {
+        MarkdownDocument(parsing: body)
+    }
+}
+
+/// The full content Linear attaches to a notification.
+public struct NotificationMessage: Equatable, Sendable {
+    /// The comment that triggered the notification, or the comment that was reacted to.
+    public var comment: MessageBody?
+    /// The comment `comment` replies to, when it is part of a thread.
+    public var parentComment: MessageBody?
+    public var projectUpdate: MessageBody?
+    public var reactionEmoji: String?
+
+    public init(
+        comment: MessageBody? = nil,
+        parentComment: MessageBody? = nil,
+        projectUpdate: MessageBody? = nil,
+        reactionEmoji: String? = nil
+    ) {
+        self.comment = comment
+        self.parentComment = parentComment
+        self.projectUpdate = projectUpdate
+        self.reactionEmoji = reactionEmoji
+    }
+
+    /// The text a list row previews: the comment, else the project update.
+    public var primary: MessageBody? {
+        comment ?? projectUpdate
+    }
+
+    public var isEmpty: Bool {
+        comment == nil && parentComment == nil && projectUpdate == nil && reactionEmoji == nil
+    }
+}
+
 public struct InboxItem: Equatable, Sendable, Identifiable {
     public var id: String
     public var type: String
     public var category: InboxCategory
+    /// Linear's raw `category` string, such as `mentions`. Used for the icon when `type` is unknown.
+    public var notificationCategory: String?
     public var readAt: Date?
     public var snoozedUntilAt: Date?
     public var createdAt: Date
     public var actor: Person
     public var title: String
-    public var snippet: String
+    public var message: NotificationMessage
     public var issueID: String?
     public var issueIdentifier: String?
     public var projectID: String?
@@ -48,34 +101,39 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
     public var commentID: String?
     /// That comment's parent when the comment is itself a reply.
     public var commentParentID: String?
+    /// Where the notification points in Linear: the comment, update, issue or project.
+    public var url: URL?
 
     public init(
         id: String,
         type: String,
         category: InboxCategory,
+        notificationCategory: String? = nil,
         readAt: Date? = nil,
         snoozedUntilAt: Date? = nil,
         createdAt: Date,
         actor: Person,
         title: String,
-        snippet: String,
+        message: NotificationMessage = NotificationMessage(),
         issueID: String? = nil,
         issueIdentifier: String? = nil,
         projectID: String? = nil,
         projectName: String? = nil,
         pullRequestID: String? = nil,
         commentID: String? = nil,
-        commentParentID: String? = nil
+        commentParentID: String? = nil,
+        url: URL? = nil
     ) {
         self.id = id
         self.type = type
         self.category = category
+        self.notificationCategory = notificationCategory
         self.readAt = readAt
         self.snoozedUntilAt = snoozedUntilAt
         self.createdAt = createdAt
         self.actor = actor
         self.title = title
-        self.snippet = snippet
+        self.message = message
         self.issueID = issueID
         self.issueIdentifier = issueIdentifier
         self.projectID = projectID
@@ -83,6 +141,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         self.pullRequestID = pullRequestID
         self.commentID = commentID
         self.commentParentID = commentParentID
+        self.url = url
     }
 
     /// Where a reply to the notified comment goes: the top of its thread.
@@ -98,24 +157,38 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         readAt == nil
     }
 
-    /// Human label for Linear's free-form `type` string. Unknown values stay as sent.
+    /// Icon kind and the verb phrase that follows the actor's name.
+    public var event: NotificationEvent {
+        NotificationEvent.resolve(
+            type: type,
+            notificationCategory: notificationCategory,
+            category: category,
+            hasParentComment: message.parentComment != nil || commentParentID != nil,
+            reactionEmoji: message.reactionEmoji
+        )
+    }
+
+    public var kind: NotificationKind {
+        event.kind
+    }
+
+    /// Human label for Linear's free-form `type` string, such as "mentioned you".
     public var eventLabel: String {
-        switch type {
-        case "issueMention":
-            "mentioned you"
-        case "issueComment":
-            "commented"
-        case "issueStatusChanged":
-            "changed status"
-        case "issueReviewRequested":
-            "Review requested"
-        case "projectUpdateCreated":
-            "Project update"
-        case "pullRequestReviewRequested":
-            "Review requested"
-        default:
-            type
+        event.label
+    }
+
+    /// One line of plain text from the message, for the list row. Empty when there is no body.
+    public var snippet: String {
+        guard let body = message.primary?.body, !body.isEmpty else {
+            return ""
         }
+        // A row shows one line, so a long message only needs its opening.
+        return MarkdownDocument(parsing: String(body.prefix(600))).plainText
+    }
+
+    /// The row's one-line summary, such as "Maya Chen mentioned you".
+    public var summary: String {
+        "\(actor.displayName) \(eventLabel)"
     }
 }
 

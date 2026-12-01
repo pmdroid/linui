@@ -14,7 +14,7 @@ struct IssueDetailView: View {
             if let item {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        notification(item)
+                        NotificationMessageView(item: item, replies: replies)
                         if let detail {
                             issue(detail, notified: item)
                         }
@@ -34,38 +34,6 @@ struct IssueDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func notification(_ item: InboxItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                AvatarView(person: item.actor, size: 22)
-                Text(item.actor.displayName)
-                    .font(.subheadline.weight(.semibold))
-                Text(item.eventLabel)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(RelativeTime.string(from: item.createdAt, style: .sentence))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if !item.snippet.isEmpty {
-                Text(item.snippet)
-                    .font(.body)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let target = item.replyTarget {
-                ReplyBox(
-                    composer: replies,
-                    target: target,
-                    placeholder: "Reply to \(item.actor.displayName)…"
-                )
-            }
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinUITheme.card))
-    }
-
     private func issue(_ detail: IssueDetail, notified item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Issue")
@@ -78,10 +46,7 @@ struct IssueDetailView: View {
                 .font(.title3.weight(.semibold))
                 .textSelection(.enabled)
             chipRow(for: detail)
-            Text(detail.descriptionText)
-                .font(.body)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownView(document: MarkdownDocument(parsing: detail.descriptionText))
             activity(detail, notified: item)
         }
     }

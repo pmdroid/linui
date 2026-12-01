@@ -90,145 +90,6 @@ public enum SampleWorkspace {
         "Maya Chen",
     ]
 
-    private static let atlasSync: [InboxItem] = [
-        note(
-            id: "n-arc-482-mention",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "issueMention",
-            minutes: 4,
-            title: "Sync conflicts drop offline edits",
-            snippet: "@Pascal can you sanity-check the merge strategy before I ask for a full review?",
-            issueID: "issue-arc-482",
-            identifier: "ARC-482",
-            commentID: "c-maya"
-        ),
-        note(
-            id: "n-arc-477",
-            actorID: "jonas",
-            actor: "Jonas Weber",
-            type: "issueComment",
-            minutes: 18,
-            title: "Retry queue ignores Retry-After header",
-            snippet: "Repro'd on staging, backoff resets to 1s.",
-            issueID: "issue-arc-477",
-            identifier: "ARC-477"
-        ),
-        note(
-            id: "n-arc-482-review",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "issueReviewRequested",
-            minutes: 26,
-            title: "Sync conflicts drop offline edits",
-            snippet: "PR #1287 fix: resolve conflicts with vector clocks",
-            issueID: "issue-arc-482",
-            identifier: "ARC-482"
-        ),
-        note(
-            id: "n-arc-471",
-            actorID: "priya",
-            actor: "Priya Raman",
-            type: "issueStatusChanged",
-            minutes: 60,
-            title: "Batch upload for attachment sync",
-            snippet: "Moved to In Review.",
-            issueID: "issue-arc-471",
-            identifier: "ARC-471"
-        ),
-        note(
-            id: "n-arc-488",
-            actorID: "leo",
-            actor: "Leo Duarte",
-            type: "issueComment",
-            minutes: 180,
-            title: "Add telemetry for sync latency",
-            snippet: "Assigned the issue to you.",
-            issueID: "issue-arc-488",
-            identifier: "ARC-488",
-            unread: false
-        ),
-        note(
-            id: "n-arc-466",
-            actorID: "leo",
-            actor: "Leo Duarte",
-            type: "issueComment",
-            minutes: 1500,
-            title: "Tombstones never garbage-collected",
-            snippet: "Reacted to your comment.",
-            issueID: "issue-arc-466",
-            identifier: "ARC-466",
-            unread: false
-        ),
-        note(
-            id: "n-atlas-week-48",
-            actorID: "sam",
-            actor: "Sam Okafor",
-            type: "projectUpdateCreated",
-            category: .project,
-            minutes: 4000,
-            title: "Atlas Sync · week 48",
-            snippet: "Vector clocks land this week; beta opens Dec 9.",
-            unread: false
-        ),
-        note(
-            id: "n-arc-459",
-            actorID: "sam",
-            actor: "Sam Okafor",
-            type: "issueComment",
-            minutes: 6000,
-            title: "Conflict banner copy is confusing",
-            snippet: "Shortened it to Edited on another device.",
-            issueID: "issue-arc-459",
-            identifier: "ARC-459",
-            unread: false
-        ),
-    ]
-
-    private static let reviews: [InboxItem] = [
-        note(
-            id: "n-review-1287",
-            actorID: "maya",
-            actor: "Maya Chen",
-            type: "pullRequestReviewRequested",
-            category: .pullRequest,
-            minutes: 26,
-            title: "northwind/atlas-sync #1287",
-            snippet: "fix: resolve conflicts with vector clocks",
-            projectID: nil,
-            projectName: nil,
-            pullRequestID: "pr-1287"
-        ),
-        note(
-            id: "n-review-442",
-            actorID: "priya",
-            actor: "Priya Raman",
-            type: "pullRequestReviewRequested",
-            category: .pullRequest,
-            minutes: 90,
-            title: "northwind/billing #442",
-            snippet: "fix: keep tax lines on invoice PDFs",
-            projectID: nil,
-            projectName: nil,
-            pullRequestID: "pr-442"
-        ),
-    ]
-
-    private static let other: [InboxItem] = [
-        note(
-            id: "n-doc-export",
-            actorID: "linear",
-            actor: "Linear",
-            type: "documentComment",
-            category: .document,
-            minutes: 240,
-            title: "Workspace export finished",
-            snippet: "The Northwind export is ready to download.",
-            projectID: nil,
-            projectName: nil
-        ),
-    ]
-
     private static let arc482 = IssueDetail(
         id: "issue-arc-482",
         identifier: "ARC-482",
@@ -293,16 +154,25 @@ public enum SampleWorkspace {
         titles: [String],
         startingMinutesAgo: Int
     ) -> [InboxItem] {
-        titles.enumerated().map { index, title in
+        let types = [
+            "issueNewComment",
+            "issueAssignedToYou",
+            "issueCommentMention",
+            "issuePriorityUrgent",
+            "issueDue",
+        ]
+        return titles.enumerated().map { index, title in
             let actor = actors[index % actors.count]
+            let type = types[index % types.count]
+            let hasBody = type == "issueNewComment" || type == "issueCommentMention"
             return note(
                 id: "\(idPrefix)-\(index)",
                 actorID: actor.lowercased().replacingOccurrences(of: " ", with: "-"),
                 actor: actor,
-                type: "issueComment",
+                type: type,
                 minutes: startingMinutesAgo + (index * 20),
                 title: title,
-                snippet: "Update on \(title).",
+                body: hasBody ? "Update on \(title.lowercased()). @Pascal, can you take a look?" : nil,
                 issueID: "\(idPrefix)-issue-\(index)",
                 identifier: "\(identifierPrefix)-\(100 + index)",
                 projectID: projectID,
@@ -311,7 +181,7 @@ public enum SampleWorkspace {
         }
     }
 
-    private static func note(
+    static func note(
         id: String,
         actorID: String,
         actor: String,
@@ -319,7 +189,11 @@ public enum SampleWorkspace {
         category: InboxCategory = .issue,
         minutes: Int,
         title: String,
-        snippet: String,
+        body: String? = nil,
+        parent: MessageBody? = nil,
+        reaction: String? = nil,
+        reactedTo: MessageBody? = nil,
+        projectUpdate: String? = nil,
         issueID: String? = nil,
         identifier: String? = nil,
         projectID: String? = "atlas-sync",
@@ -328,25 +202,37 @@ public enum SampleWorkspace {
         commentID: String? = nil,
         unread: Bool = true
     ) -> InboxItem {
-        InboxItem(
+        let person = Person(id: actorID, displayName: actor, avatarURL: nil)
+        let createdAt = ago(minutes: minutes)
+        let comment = body.map { MessageBody(author: person, body: $0, createdAt: createdAt) } ?? reactedTo
+        let update = projectUpdate.map {
+            MessageBody(author: Person(id: "sam", displayName: "Sam Okafor", avatarURL: nil), body: $0)
+        }
+        return InboxItem(
             id: id,
             type: type,
             category: category,
             readAt: unread ? nil : ago(minutes: 1),
-            createdAt: ago(minutes: minutes),
-            actor: Person(id: actorID, displayName: actor, avatarURL: nil),
+            createdAt: createdAt,
+            actor: person,
             title: title,
-            snippet: snippet,
+            message: NotificationMessage(
+                comment: comment,
+                parentComment: parent,
+                projectUpdate: update,
+                reactionEmoji: reaction
+            ),
             issueID: issueID,
             issueIdentifier: identifier,
             projectID: projectID,
             projectName: projectName,
             pullRequestID: pullRequestID,
-            commentID: commentID
+            commentID: commentID,
+            url: identifier.flatMap { URL(string: "https://linear.app/northwind/issue/\($0)") }
         )
     }
 
-    private static func ago(minutes: Int) -> Date {
+    static func ago(minutes: Int) -> Date {
         Date().addingTimeInterval(TimeInterval(-minutes * 60))
     }
 

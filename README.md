@@ -62,7 +62,7 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, sample workspace, poll scheduler
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client, rate-limit headers, GraphQL decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, Settings
@@ -83,6 +83,16 @@ Inbox rows are grouped client-side:
 - a project update goes to that project
 - a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
+
+## Notification list and message
+
+Each row shows the unread dot, the actor's avatar with a type icon, the issue identifier and title, a one-line summary such as "Maya Chen mentioned you", a one-line snippet of the message, and the relative time. The All/Unread filter is kept per sidebar bucket.
+
+Icons and summaries come from `NotificationEvent` in `LinUICore`. A known `type` uses its own entry. An unknown `type` still renders. It falls back to Linear's `category` (for example `mentions` or `reactions`), then to words in the type string, then to the entity it points at. With nothing recognizable, the row keeps Linear's own words.
+
+Selecting a row shows the full message in the detail pane: the comment, the comment it replies to, the project update, and the reaction emoji. Bodies are rendered from Markdown by the parser in `LinUICore` (issue descriptions and comments use it too), which handles paragraphs, headings, bullet, ordered and task lists, fenced code, quotes, inline code, links, images, emphasis, `@mentions`, and Linear issue and profile URLs.
+
+Keyboard: ↑/↓ move through the list (it has focus when the window opens). Return or a double-click opens the notification in Linear.
 
 ## Inbox polling
 
