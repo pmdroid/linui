@@ -144,16 +144,17 @@ All logic is in LinUIAgent and tested on Linux; the views are in LinUIFeatures.
 | `GuideOutline` | A Guide laid over the loaded diff: sections with their files' parsed diffs and inline hunks, risks placed on the section they concern, `diffGroups` for the Diff tab, and what a focus highlights and scrolls to. |
 | `GuideExpansion`, `GuideFocus` | Which groups are open (from `collapsedByDefault`), and the section or hunk clicked last. |
 | `ReviewGuideModel` | The tab's state: `.waitingForDiff`, `.agentOff(reason)`, `.idle`, `.generating(progress)`, `.ready`, `.failed`. The pane calls `update(diff:settings:autoStart:)` when the diff loads or Settings › Agent changes. |
-| `GuideEngine` | `.agent()` runs `GuideGenerator` with a backend from `AgentBackends.make` and shuts it down after; `.sample()` returns `SampleGuide`. |
-| `GuideMemory` | Guides made in this run of the app, by pull request and head commit. |
+| `GuideEngine` | `.agent(sharedBackend:)` runs `GuideGenerator` on the backend `AppInbox` already runs for triage and Guide summaries (`AppInbox.sharedAgentBackend(for:)`), and leaves it running. Without one for the current settings it makes one with `AgentBackends.make` and shuts it down after. `.sample()` returns `SampleGuide`. |
+| `GuideStore` | `AppInbox.guideStore`, the same `FileGuideStore` as the inbox's one-line summaries, keyed by `GuideCacheKey` (pull request, head SHA, schema version). `PullRequestReviewSession` hands it to `ReviewGuideModel`. |
 | `SampleGuide` | The sample workspace's Guide for `SamplePullRequest`, the same JSON as `guide-sample-pr.json`, checked by `GuideValidator`. |
 
 ### When a Guide is made
 
-- **Agent off** (Settings › Agent off, the current privacy note not acknowledged, or a backend this build can't run): the tab explains why with `GuideAgentOffReason.message`, shows the privacy note, and offers **Turn On Agent…** (or **Review Privacy Note…**), the same confirmation and `AgentPreferences.enable` as Settings › Agent, plus Agent Settings… and Show Diff. No backend is made and nothing is sent. A Guide already made stays on screen; Regenerate is disabled.
-- **Agent on**: the Guide is made once per head commit while the Guide tab or the Grouped diff is on screen, with the commits from `PullRequestDiffClient.commits` (none if they fail to load) and the linked issue. The tab shows the progress, and Show Diff Meanwhile. `GuideMemory` keeps it for the rest of the app run, so reopening the issue doesn't ask again. A push (new head) drops it. A failure is shown with Try Again and isn't retried on its own.
-- **Regenerate** asks again; the old Guide stays until the new one is ready. Guides aren't saved to disk yet.
-- **Sample workspace**: `SampleGuide`, whatever the agent settings. Nothing leaves the Mac.
+- **Stored Guide**: with a store, the model first reads the Guide stored for the head commit (`.lookingUp`). One is there when the Review tab or an inbox row's summary made it for this push, in this run or an earlier one. It shows with "Cached" and the head in the footer, whatever the agent settings: showing it sends nothing.
+- **Agent off** (Settings › Agent off, the current privacy note not acknowledged, or a backend this build can't run) and nothing stored: the tab explains why with `GuideAgentOffReason.message`, shows the privacy note, and offers **Turn On Agent…** (or **Review Privacy Note…**), the same confirmation and `AgentPreferences.enable` as Settings › Agent, plus Agent Settings… and Show Diff. No backend is made and nothing is sent. A Guide already made stays on screen; Regenerate is disabled.
+- **Agent on**: the Guide is made once per head commit while the Guide tab or the Grouped diff is on screen, with the commits from `PullRequestDiffClient.commits` (none if they fail to load) and the linked issue. The tab shows the progress, and Show Diff Meanwhile. It is saved to the store under the head it was made from, so reopening the issue, the inbox row's one-line summary and a restarted LinUI use it without asking again. A push (new head) drops it, and the new head's Guide is read from the store or made. A failure is shown with Try Again and isn't retried on its own.
+- **Regenerate** asks again; the old Guide stays until the new one is ready, and the new one replaces it in the store.
+- **Sample workspace**: `SampleGuide`, whatever the agent settings. Nothing leaves the Mac, and nothing is read from or saved to the store.
 
 "Open guided review in Linear" stays in the pane's bar as a secondary action.
 
@@ -187,7 +188,7 @@ After every poll, `GuideSummaryCoordinator`:
 4. On a miss, for an unread row only and at most two per poll (newest rows first), it loads the diff and commits, runs `GuideGenerator` once for that head and stores a valid Guide under it. A failed generation isn't retried for the same head until LinUI restarts. Read rows only show stored Guides.
 5. When the head has no Guide yet (a new push, a failure), the row shows nothing. It never shows an old head's Guide as current. If GitHub can't be reached, the row keeps its line.
 
-Failures are quiet: no banner, no per-row error. Settings › Agent changes reach it through `AppInbox`, which gives triage and Guide summaries the same backend. `FileGuideStore` writes one JSON file per Guide to `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the account's local data. The sample workspace has no Guide summaries.
+Failures are quiet: no banner, no per-row error. Settings › Agent changes reach it through `AppInbox`, which gives triage, Guide summaries and the Review tab's Guide the same backend. `FileGuideStore` writes one JSON file per Guide to `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the account's local data. The Review tab reads and writes the same store (PAS-3079), so a Guide made there gives the row its line at the next poll, and one made for a row shows in the Review tab. The sample workspace has no Guide summaries.
 
 Tests: `GuideSummaryTests.swift`, with the pmdroid/linui#7 fixtures and `inbox-pr7.json` (an issue row on PAS-3036, which links #7, a `PullRequestNotification` and a plain issue row).
 
