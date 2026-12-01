@@ -146,62 +146,6 @@ public enum SampleWorkspace {
         "Maya Chen",
     ]
 
-    private static let arc482 = IssueDetail(
-        id: "issue-arc-482",
-        identifier: "ARC-482",
-        title: "Sync conflicts drop offline edits",
-        url: sampleURL("https://linear.app/northwind/issue/ARC-482"),
-        descriptionText: """
-        When two devices edit the same record while one is offline, the device that \
-        syncs last wins and the other edit is lost without a warning. Reported by 14 \
-        beta users this week.
-
-        Expected: concurrent edits are merged, or the user sees a conflict banner.
-        Actual: the older edit disappears.
-        """,
-        priorityLabel: "Urgent",
-        dueDate: "2026-12-04",
-        stateName: "In Progress",
-        stateType: "started",
-        stateColor: "#F2C94C",
-        assignee: viewer,
-        labels: [
-            IssueLabel(name: "Bug", color: "#EB5757"),
-            IssueLabel(name: "Sync engine", color: "#5E6AD2"),
-        ],
-        projectName: "Atlas Sync",
-        teamKey: "ARC",
-        comments: [
-            IssueComment(
-                id: "c-priya",
-                body: """
-                Repro steps: airplane mode on iPad, edit title, edit same title \
-                on Mac, reconnect iPad. iPad edit is gone.
-                """,
-                createdAt: ago(minutes: 2800),
-                url: nil,
-                parentID: nil,
-                author: Person(id: "priya", displayName: "Priya Raman", avatarURL: nil)
-            ),
-            IssueComment(
-                id: "c-jonas",
-                body: "We already ship a Lamport counter per record, so vector clocks shouldn't need a migration.",
-                createdAt: ago(minutes: 1400),
-                url: nil,
-                parentID: "c-priya",
-                author: Person(id: "jonas", displayName: "Jonas Weber", avatarURL: nil)
-            ),
-            IssueComment(
-                id: "c-maya",
-                body: "@Pascal can you sanity-check the merge strategy before I ask for a full review?",
-                createdAt: ago(minutes: 4),
-                url: nil,
-                parentID: nil,
-                author: Person(id: "maya", displayName: "Maya Chen", avatarURL: nil)
-            ),
-        ]
-    )
-
     private static func issueItems(
         idPrefix: String,
         identifierPrefix: String,
@@ -292,7 +236,7 @@ public enum SampleWorkspace {
         Date().addingTimeInterval(TimeInterval(-minutes * 60))
     }
 
-    private static func sampleURL(_ string: String) -> URL {
+    static func sampleURL(_ string: String) -> URL {
         guard let url = URL(string: string) else {
             preconditionFailure("Invalid sample URL \(string)")
         }

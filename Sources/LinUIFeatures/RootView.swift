@@ -27,7 +27,7 @@ public struct RootView: View {
                 MainWindow(
                     sync: .linear(tokenStore: session.tokenStore),
                     replies: .linear(tokenStore: session.tokenStore),
-                    details: [:],
+                    issues: .linear(tokenStore: session.tokenStore),
                     isAppActive: isAppActive
                 )
             case .sampleWorkspace:

@@ -1,9 +1,23 @@
+import LinearAPI
 import LinUICore
 import SwiftUI
 
+extension IssueDetailStore {
+    /// Loads issues from Linear with the signed-in user's token.
+    /// `AuthorizedTransport` adds the bearer token and refreshes it on a 401.
+    static func linear(
+        tokenStore: TokenStore,
+        transport: any HTTPTransport = URLSessionTransport()
+    ) -> IssueDetailStore {
+        let authorized = AuthorizedTransport(tokenStore: tokenStore, base: transport)
+        return IssueDetailStore(fetcher: LinearIssueDetailFetcher(transport: authorized))
+    }
+}
+
+/// The detail column: the selected notification, then its issue.
 struct IssueDetailView: View {
     var item: InboxItem?
-    var detail: IssueDetail?
+    var store: IssueDetailStore
     var replies: ReplyComposer
 
     /// Threads whose Reply button was clicked. Kept across notifications.
@@ -12,16 +26,9 @@ struct IssueDetailView: View {
     var body: some View {
         Group {
             if let item {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        NotificationMessageView(item: item, replies: replies)
-                        if let detail {
-                            issue(detail, notified: item)
-                        }
-                    }
-                    .padding(22)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                // A fresh identity per notification resets tab, scroll, and load state.
+                IssueDetailContent(item: item, store: store, replies: replies, openThreads: $openThreads)
+                    .id(item.id)
             } else {
                 ContentUnavailableView(
                     "No notification selected",
@@ -33,96 +40,308 @@ struct IssueDetailView: View {
         .background(LinUITheme.detail)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
 
-    private func issue(_ detail: IssueDetail, notified item: InboxItem) -> some View {
+/// Loads the notification's issue when it is selected. A cached issue draws
+/// on the first frame and is replaced when the background refresh lands.
+struct IssueDetailContent: View {
+    let item: InboxItem
+    let store: IssueDetailStore
+    let replies: ReplyComposer
+    @Binding var openThreads: Set<String>
+
+    @State private var snapshot: IssueDetailSnapshot?
+    @State private var tab: IssueDetailTab
+    @State private var showsInspector = true
+    @State private var scrolledToCommentID: String?
+
+    @Environment(\.openURL) private var openURL
+
+    init(
+        item: InboxItem,
+        store: IssueDetailStore,
+        replies: ReplyComposer,
+        openThreads: Binding<Set<String>>
+    ) {
+        self.item = item
+        self.store = store
+        self.replies = replies
+        _openThreads = openThreads
+        // A comment notification opens on the thread; anything else on the overview.
+        _tab = State(initialValue: item.commentID == nil ? .overview : .activity)
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    NotificationMessageView(item: item, replies: replies)
+                    if item.issueID != nil {
+                        issueSection
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: scrollTrigger, initial: true) {
+                scrollToNotifiedComment(with: proxy)
+            }
+        }
+        .inspector(isPresented: inspectorBinding) {
+            inspector
+                .inspectorColumnWidth(min: 220, ideal: 260, max: 340)
+        }
+        .toolbar {
+            if item.issueID != nil {
+                ToolbarItem {
+                    Button {
+                        showsInspector.toggle()
+                    } label: {
+                        Label("Properties", systemImage: "sidebar.right")
+                    }
+                    .help(showsInspector ? "Hide properties" : "Show properties")
+                }
+            }
+        }
+        .task(id: item.issueID) {
+            await load()
+        }
+    }
+
+    // MARK: Loading
+
+    private var detail: IssueDetail? {
+        guard let issueID = item.issueID else {
+            return nil
+        }
+        if let snapshot, snapshot.issueID == issueID, let detail = snapshot.detail {
+            return detail
+        }
+        return store.cachedDetail(id: issueID)
+    }
+
+    private func load() async {
+        guard let issueID = item.issueID else {
+            return
+        }
+        for await next in store.snapshots(for: issueID) {
+            snapshot = next
+        }
+    }
+
+    private func retry() {
+        snapshot = nil
+        Task {
+            await load()
+        }
+    }
+
+    // MARK: Issue
+
+    private var issueSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Issue")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(detail.identifier)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(LinUITheme.accent)
-            Text(detail.title)
-                .font(.title3.weight(.semibold))
+            header
+            if let message = snapshot?.errorMessage {
+                errorBanner(message)
+            }
+            if let detail {
+                tabBar(for: detail)
+                tabContent(for: detail)
+            } else if snapshot?.errorMessage == nil {
+                ProgressView("Loading issue…")
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(detail?.identifier ?? item.issueIdentifier ?? "Issue")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(LinUITheme.accent)
+                if let detail {
+                    StateDot(color: detail.stateColor, type: detail.stateType, size: 9)
+                    Text(detail.stateName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if snapshot?.isRefreshing == true, detail != nil {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .help("Refreshing")
+                }
+                Spacer()
+                if let url = detail?.url {
+                    Button {
+                        openURL(url)
+                    } label: {
+                        Label("Open in Linear", systemImage: "arrow.up.right.square")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .help("Open \(detail?.identifier ?? "the issue") in Linear (⇧⌘O)")
+                }
+            }
+            Text(detail?.title ?? item.title)
+                .font(.title2.weight(.semibold))
                 .textSelection(.enabled)
-            chipRow(for: detail)
-            MarkdownView(document: MarkdownDocument(parsing: detail.descriptionText))
-            activity(detail, notified: item)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.yellow)
+            Text(detail == nil ? message : "Showing a saved copy. \(message)")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Retry", action: retry)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.yellow.opacity(0.12)))
+    }
+
+    // MARK: Tabs
+
+    private func selectedTab(for detail: IssueDetail) -> IssueDetailTab {
+        tab == .review && detail.linkedPullRequests.isEmpty ? .overview : tab
+    }
+
+    private func tabBar(for detail: IssueDetail) -> some View {
+        let selected = selectedTab(for: detail)
+        return HStack(spacing: 4) {
+            ForEach(IssueDetailTab.allCases) { candidate in
+                let isEnabled = candidate != .review || !detail.linkedPullRequests.isEmpty
+                Button {
+                    tab = candidate
+                } label: {
+                    Text(title(of: candidate, in: detail))
+                        .font(.callout.weight(selected == candidate ? .semibold : .regular))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule()
+                            .fill(selected == candidate ? Color.white.opacity(0.10) : Color.clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isEnabled)
+                .help(isEnabled ? candidate.title : "Review needs a linked GitHub pull request")
+                .accessibilityAddTraits(selected == candidate ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(.top, 4)
+    }
+
+    private func title(of tab: IssueDetailTab, in detail: IssueDetail) -> String {
+        switch tab {
+        case .overview:
+            tab.title
+        case .review:
+            detail.linkedPullRequests.isEmpty ? tab.title : "\(tab.title) · \(detail.linkedPullRequests.count)"
+        case .activity:
+            comments(of: detail).isEmpty ? tab.title : "\(tab.title) · \(comments(of: detail).count)"
         }
     }
 
     @ViewBuilder
-    private func activity(_ detail: IssueDetail, notified item: InboxItem) -> some View {
-        let comments = replies.comments(forIssue: detail.id, loaded: detail.comments)
-        if !comments.isEmpty {
-            let notifiedThread = item.issueID == detail.id ? item.replyTarget?.parentID : nil
-            Text("Activity · \(comments.count) comments")
-                .font(.caption.weight(.semibold))
+    private func tabContent(for detail: IssueDetail) -> some View {
+        switch selectedTab(for: detail) {
+        case .overview:
+            IssueOverviewView(detail: detail)
+        case .review:
+            IssueReviewView(pullRequests: detail.linkedPullRequests)
+        case .activity:
+            activity(detail)
+        }
+    }
+
+    /// Loaded comments plus replies sent from this window that Linear has not returned yet.
+    private func comments(of detail: IssueDetail) -> [IssueComment] {
+        replies.comments(forIssue: detail.id, loaded: detail.comments)
+    }
+
+    @ViewBuilder
+    private func activity(_ detail: IssueDetail) -> some View {
+        let threads = replies.threads(forIssue: detail.id, loaded: detail.comments)
+        if threads.isEmpty {
+            Text("No comments yet.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
-                .padding(.top, 4)
-            ForEach(CommentThreading.threads(comments)) { thread in
-                CommentThreadView(
-                    thread: thread,
-                    issueID: detail.id,
-                    notifiedCommentID: item.commentID,
-                    isNotifiedThread: thread.id == notifiedThread,
-                    composer: replies,
-                    isOpen: openThreads.contains(thread.id),
-                    open: { _ = openThreads.insert(thread.id) }
-                )
-            }
-        }
-    }
-
-    private func chipRow(for detail: IssueDetail) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                chip(detail.stateName, tint: Color(hex: detail.stateColor) ?? .gray)
-                if let priority = detail.priorityLabel {
-                    chip(priority, tint: Color(red: 0.86, green: 0.45, blue: 0.22))
-                }
-                if let assignee = detail.assignee {
-                    chip(assignee.displayName, tint: LinUITheme.accent)
-                }
-                ForEach(Array(detail.labels.enumerated()), id: \.offset) { _, label in
-                    chip(label.name, tint: Color(hex: label.color) ?? LinUITheme.accent)
-                }
-                if let project = detail.projectName {
-                    chip(project, tint: LinUITheme.accent)
-                }
-                if let due = detail.dueDate {
-                    chip(dueLabel(due), tint: .secondary)
+        } else {
+            // A reply to the notified comment goes to the top of its thread.
+            let notifiedThread = item.issueID == detail.id ? item.replyTarget?.parentID : nil
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(threads) { thread in
+                    CommentThreadView(
+                        thread: thread,
+                        issueID: detail.id,
+                        notifiedCommentID: item.commentID,
+                        isNotifiedThread: thread.id == notifiedThread,
+                        composer: replies,
+                        isOpen: openThreads.contains(thread.id),
+                        open: { _ = openThreads.insert(thread.id) }
+                    )
                 }
             }
         }
     }
 
-    private func chip(_ title: String, tint: Color) -> some View {
-        Text(title)
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(tint.opacity(0.22)))
-            .foregroundStyle(tint)
-            .overlay {
-                Capsule().stroke(tint.opacity(0.35), lineWidth: 1)
-            }
+    // MARK: Highlighted comment
+
+    private struct ScrollTrigger: Equatable {
+        var tab: IssueDetailTab
+        var hasTarget: Bool
     }
 
-    private func dueLabel(_ raw: String) -> String {
-        let parser = DateFormatter()
-        parser.calendar = Calendar(identifier: .gregorian)
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.timeZone = TimeZone(secondsFromGMT: 0)
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: raw) else {
-            return raw
+    private var scrollTrigger: ScrollTrigger {
+        let loaded = detail.map(comments(of:)) ?? []
+        let hasTarget = item.commentID.map { target in loaded.contains { $0.id == target } } ?? false
+        return ScrollTrigger(tab: tab, hasTarget: hasTarget)
+    }
+
+    /// Scrolls the notified comment to the middle once it is on screen in the
+    /// Activity tab. Leaving the tab and coming back scrolls to it again.
+    private func scrollToNotifiedComment(with proxy: ScrollViewProxy) {
+        guard tab == .activity else {
+            scrolledToCommentID = nil
+            return
         }
-        let display = DateFormatter()
-        display.calendar = parser.calendar
-        display.locale = parser.locale
-        display.timeZone = parser.timeZone
-        display.dateFormat = "MMM d"
-        return display.string(from: date)
+        guard let target = item.commentID, scrollTrigger.hasTarget, scrolledToCommentID != target else {
+            return
+        }
+        scrolledToCommentID = target
+        Task { @MainActor in
+            // Let the thread lay out before scrolling to it.
+            await Task.yield()
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo(target, anchor: .center)
+            }
+        }
+    }
+
+    // MARK: Inspector
+
+    private var inspectorBinding: Binding<Bool> {
+        Binding(
+            get: { showsInspector && item.issueID != nil },
+            set: { showsInspector = $0 }
+        )
+    }
+
+    @ViewBuilder
+    private var inspector: some View {
+        if let detail {
+            IssueInspectorView(detail: detail)
+        } else {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
