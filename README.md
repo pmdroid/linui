@@ -64,7 +64,7 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 
 **LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
 
-- **General**: poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
+- **General**: **Open LinUI at login** (see Menu bar), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
 - **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
 ## GitHub sign-in
@@ -83,7 +83,7 @@ Sources/LinUICore             Inbox models, bucket grouping, notification kinds,
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings, highlighted diff rows, SwiftData offline cache
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover, Settings, highlighted diff rows, SwiftData offline cache
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -128,12 +128,15 @@ Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) po
 | When | Next poll |
 | --- | --- |
 | App active | every 60 s (about 60 requests an hour per page of 50; the OAuth limit is 5,000) |
-| App inactive or window hidden | every 5 min |
+| App inactive, every window closed, or only the menu bar in use | every 5 min |
 | App becomes active, **Refresh Inbox** (⌘R), or a mutation calls `refreshNow()` | at once, but at least 5 s after the previous request |
+| The menu bar popover opens and the rows are 30 s old or more | at once, with the same 5 s spacing |
 | HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |
 | A successful response says a budget is spent | the `X-RateLimit-*-Reset` time |
 
 Change both intervals under **Settings → General → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. Each successful poll also goes to local notifications (below). The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
+
+`AppInbox` (in `LinUIFeatures`) owns the poller, not the window. It starts at launch, follows the sign-in state, and applies Settings changes as they happen, so polling and token refresh keep running after the main window closes.
 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
@@ -163,6 +166,21 @@ After every successful poll, `WorkspaceReconciler` (in `LinUICore`) works out th
 `IssueDetailStore` writes each issue it fetches and starts with the cached ones, so an opened issue draws offline and refreshes when the network answers.
 
 The cache belongs to one Linear user. When `AuthSession` loads the account, it tells the cache the user ID; a cache written for another user is deleted. **Sign Out**, a refused refresh token, and a launch that finds no saved sign-in all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
+
+## Menu bar
+
+LinUI keeps an inbox tray in the menu bar with the unread total next to it. The number is the sidebar's **All** unread count and shows 99+ above 99. Click it for a popover with:
+
+- the 8 newest notifications, each with an unread dot, the actor, what happened, the issue, and a project tag
+- an **All / Mentions / Reviews** filter. Mentions are rows whose Linear `type` names a mention (`issueMention`, `issueCommentMention`, …). Reviews are pull request rows plus `issueReviewRequested`.
+- **Mark all read**, which marks every unread row in the current filter, not only the 8 shown
+- **Open LinUI** (⌘O), plus Refresh, Settings… and Quit under the ⋯ menu
+
+Clicking a row opens the main window on that notification through the same `linui://inbox/<id>` link a notification banner uses: the open window selects the row in its bucket, or a new window opens when every window is closed.
+
+Closing the last window leaves LinUI running in the menu bar, and it leaves the Dock and the app switcher until a window opens again. `AppInbox` owns the poller and the optimistic `InboxController`, so polling, token refresh, the offline cache and local notifications keep working with no window, and the badge, the popover and the sidebar always show the same rows. To quit, use **Quit LinUI** in the popover's ⋯ menu, or ⌘Q while the window is open. **Settings → General → Open LinUI at login** registers the app with `SMAppService`. If macOS asks for approval, Settings links to Login Items. The setting is stored by macOS, so a change made in System Settings shows up in LinUI too.
+
+Linear has no mutation that marks the whole inbox read (`notificationMarkReadAll` is scoped to one issue or project). `LinearInboxActions.markRead` sends one request with an aliased `inboxNotificationUpdate(id:, input: { read: true })` per row, in batches of 50. Each call marks a whole notification stack read, the way the inbox groups it. `InboxController.markRead(ids:)` changes the rows at once. If Linear refuses, they turn unread again and the popover and window show the error.
 
 ## Replies
 
@@ -232,17 +250,17 @@ Read, unread, snooze, and archive are in the toolbar, in the list's context menu
 
 Tomorrow and next week end at 9:00 local time. Next week means the coming Monday, or the Monday after that when today is Monday.
 
-Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the window asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
+Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the controller asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
 
 **Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
 
 ## Local notifications
 
-After every successful poll, `MainWindow` hands the polled rows and the poll's `InboxDiff` to `InboxNotifier`. A poll that changed nothing is skipped. Otherwise `NotificationPlanner` checks the rows against a ledger saved in `UserDefaults` (`notifications.ledger`, purged on sign-out). The first poll after install or sign-in only records what is already there. After that, a row gets at most one banner: it must be new, unread, not snoozed, no older than the newest row seen minus 10 minutes, and in a category that is switched on. The age check keeps old rows quiet when archiving newer ones pulls them into the first page. Rows are recorded even when their category is off, so turning it on later does not replay them. Each poll posts at most five banners, plus one summary banner for the rest. A banner is withdrawn when its row is read elsewhere.
+After every successful poll, `AppInbox` hands the polled rows and the poll's `InboxDiff` to `InboxNotifier`. A poll that changed nothing is skipped. Otherwise `NotificationPlanner` checks the rows against a ledger saved in `UserDefaults` (`notifications.ledger`, purged on sign-out). The first poll after install or sign-in only records what is already there. After that, a row gets at most one banner: it must be new, unread, not snoozed, no older than the newest row seen minus 10 minutes, and in a category that is switched on. The age check keeps old rows quiet when archiving newer ones pulls them into the first page. Rows are recorded even when their category is off, so turning it on later does not replay them. Each poll posts at most five banners, plus one summary banner for the rest. A banner is withdrawn when its row is read elsewhere.
 
 **Settings → Notifications** has a main switch and toggles for mentions, assignments, reviews, comments and replies, status changes, and other activity. `AlertCategory` picks the category from Linear's reason (`Notification.category`, such as `commentsAndReplies`), and from the row's `NotificationKind` when there is no reason it knows.
 
-A banner has **Mark read** and **Open**. Mark read goes through the window's `InboxController`, like the toolbar button, or straight to Linear when no window is open. Clicking the banner, or choosing Open, opens `linui://inbox/<notification id>`. The window selects that row in its own bucket, and waits for the next poll if the row is not loaded yet.
+A banner has **Mark read** and **Open**. Mark read goes through the shared `InboxController` in `AppInbox`, like the toolbar button, so it works with every window closed. Clicking the banner, or choosing Open, opens `linui://inbox/<notification id>`. The window selects that row in its own bucket, and waits for the next poll if the row is not loaded yet.
 
 Notifications need the app bundle. Run `mise run build` and open `build/LinUI.app`. A bare `swift run` has no bundle identifier, so notifications stay off. **Settings → Notifications → Send Test Notification** posts your newest unread row so you can try the actions.
 
