@@ -56,7 +56,6 @@ public final class AppInbox {
     /// the agent is on. Signed in only: nil in the sample workspace and
     /// exactly when `triage` is.
     public private(set) var guides: GuideSummaryCoordinator?
-    /// Inbox responses kept in memory only while Settings › Developer is on.
     public let debugCapture: InboxResponseCapture
 
     @ObservationIgnored private let notifier: InboxNotifier?
@@ -426,9 +425,7 @@ public final class AppInbox {
     }
 
     private func applySettings() {
-        let capture = debugCapture
-        let developerMode = DebugPreferences.developerMode(in: defaults)
-        Task { await capture.setEnabled(developerMode) }
+        applyDebugCapture()
         let updated = Self.configuration(from: defaults)
         guard updated != configuration else {
             return

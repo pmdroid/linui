@@ -6,6 +6,9 @@ import LinUICore
 /// Debug Data, and Help › Export Debug Bundle…. The app target shows the
 /// save panel and writes the file (`DebugExportPanel`).
 public extension AppInbox {
+    // `debugCapture` (stored in AppInbox) holds inbox responses in memory
+    // only while Settings › Developer is on. Every poll client gets it.
+
     /// True while an inbox is loaded, signed in or in the sample workspace.
     var canExportDebugData: Bool {
         sync != nil
@@ -57,6 +60,13 @@ public extension AppInbox {
                 includeWorkspaceID: DebugPreferences.includeWorkspaceID(in: defaults)
             )
         )
+    }
+
+    /// Follows Settings › Developer: turning it off drops what was captured.
+    internal func applyDebugCapture() {
+        let capture = debugCapture
+        let enabled = DebugPreferences.developerMode(in: defaults)
+        Task { await capture.setEnabled(enabled) }
     }
 
     /// The rows as the app shows them (local read, snooze and archive
