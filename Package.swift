@@ -24,7 +24,8 @@ var targets: [Target] = [
             .product(name: "Crypto", package: "swift-crypto"),
         ]
     ),
-    .target(name: "GitHubAPI"),
+    // GitHubAPI reuses LinearAPI's HTTP transport and Keychain item helpers.
+    .target(name: "GitHubAPI", dependencies: ["LinearAPI"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
     .testTarget(
         name: "LinearAPITests",
@@ -33,7 +34,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "GitHubAPITests",
-        dependencies: ["GitHubAPI"],
+        dependencies: ["GitHubAPI", "LinearAPI"],
         exclude: ["Fixtures"]
     ),
 ]
@@ -54,8 +55,11 @@ var platformDependencies: [Package.Dependency] = []
         .executable(name: "LinUI", targets: ["LinUI"]),
     ]
     targets += [
-        .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI"]),
-        .executableTarget(name: "LinUI", dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI"]),
+        .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI", "GitHubAPI"]),
+        .executableTarget(
+            name: "LinUI",
+            dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"]
+        ),
         .target(
             name: "LinearGraphQL",
             dependencies: [

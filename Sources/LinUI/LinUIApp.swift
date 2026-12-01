@@ -1,4 +1,6 @@
 import AppKit
+import Foundation
+import GitHubAPI
 import LinearAPI
 import LinUIFeatures
 import SwiftUI
@@ -6,22 +8,35 @@ import SwiftUI
 @main
 struct LinUIApp: App {
     @State private var session: AuthSession
+    @State private var github: GitHubConnection
     /// scenePhase does not change when another app takes focus on macOS, so
     /// app activation also drives the fast and slow poll cadence.
     @State private var isAppActive = true
 
     init() {
+        let config = Self.oauthConfig()
         let client = OAuthTokenClient(
-            clientID: OAuthClientConfig.placeholder.linearClientID,
+            clientID: config.linearClientID,
             transport: URLSessionTransport()
         )
         let tokenStore = TokenStore(persistence: KeychainTokenPersistence(), client: client)
         _session = State(initialValue: AuthSession(tokenStore: tokenStore))
+
+        let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
+        let githubStore = GitHubTokenStore(
+            persistence: KeychainGitHubCredentialPersistence(),
+            client: githubClient
+        )
+        let github = GitHubConnection(client: githubClient, tokenStore: githubStore)
+        _github = State(initialValue: github)
+        // GitHub state is app-wide: the main window and Settings both show it.
+        Task { await github.run() }
     }
 
     var body: some Scene {
         WindowGroup {
             RootView(session: session, isAppActive: isAppActive)
+                .environment(github)
                 .onReceive(NotificationCenter.default.publisher(
                     for: NSApplication.didBecomeActiveNotification
                 )) { _ in
@@ -47,6 +62,20 @@ struct LinUIApp: App {
 
         Settings {
             SettingsView(session: session)
+                .environment(github)
         }
+    }
+
+    /// `Scripts/build.sh` copies `Config/oauth.json` into the app bundle when
+    /// it exists. Without it the checked-in placeholders are used, and
+    /// sign-in explains that no client ID is configured.
+    private static func oauthConfig() -> OAuthClientConfig {
+        guard let url = Bundle.main.url(forResource: "oauth", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let config = try? OAuthClientConfig.load(from: data)
+        else {
+            return .placeholder
+        }
+        return config
     }
 }

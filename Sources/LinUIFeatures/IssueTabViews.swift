@@ -126,7 +126,8 @@ struct IssueOverviewView: View {
     }
 }
 
-/// Linked pull requests. The diff pane arrives with GitHub sign-in.
+/// Linked pull requests, then the GitHub connect prompt or the connected
+/// account. The diff pane builds on the connection.
 struct IssueReviewView: View {
     var pullRequests: [LinkedPullRequest]
 
@@ -135,9 +136,8 @@ struct IssueReviewView: View {
             ForEach(pullRequests) { pullRequest in
                 PullRequestCard(pullRequest: pullRequest)
             }
-            Label("Diffs and review comments load here after GitHub sign-in.", systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            GitHubReviewStatus()
+                .padding(.top, 4)
         }
     }
 }

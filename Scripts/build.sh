@@ -28,5 +28,9 @@ mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
 cp "${bin_dir}/LinUI" "${app}/Contents/MacOS/LinUI"
 cp App/Info.plist "${app}/Contents/Info.plist"
 printf 'APPL????' > "${app}/Contents/PkgInfo"
+# Local OAuth client IDs (untracked). The app falls back to placeholders.
+if [[ -f Config/oauth.json ]]; then
+  cp Config/oauth.json "${app}/Contents/Resources/oauth.json"
+fi
 chmod +x "${app}/Contents/MacOS/LinUI"
 echo "Built ${app}"

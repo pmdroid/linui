@@ -30,7 +30,7 @@ On a Mac, select an Xcode that includes Swift 6 before building:
 sudo xcode-select -s /Applications/Xcode.app
 ```
 
-OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want a local file, and keep real IDs out of git. `Config/oauth.json` is ignored. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+OAuth client IDs are placeholders. Copy `Config/oauth.example.json` to `Config/oauth.json` (ignored by git) and fill in real IDs. On macOS, `mise run build` copies it into `LinUI.app`, and the app falls back to the placeholders without it. Keep real IDs out of git. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
 
 ## Tasks
 
@@ -65,7 +65,15 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 **LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
 
 - **General**: poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
-- **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. A GitHub section is a placeholder until GitHub sign-in lands.
+- **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
+
+## GitHub sign-in
+
+The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
+
+- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt.
+- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item. It refreshes the 8-hour access token before it expires, with no client secret.
+- **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
 
 ## Project structure
 
@@ -73,9 +81,9 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders
-Sources/GitHubAPI             Pull request URL parsing and file JSON
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, inbox action commands, Settings
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, inbox action commands, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -84,12 +92,14 @@ apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
 Scripts/codegen.sh            Pinned schema download and Apollo codegen
 Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
+Scripts/github-access-check.sh
+                              Checks a GitHub token can read a PR, its files and review comments
 Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
-docs/                         API spike results
-Tests                         Swift Testing suites for models, decoders, PKCE, tokens, polling, and the GraphQL client
+docs/                         API spike results, GitHub auth decision (github-auth.md)
+Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, and the GraphQL client
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). The Keychain item is compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
 
 Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 

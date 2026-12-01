@@ -69,7 +69,7 @@ struct GeneralSettingsView: View {
     }
 }
 
-/// The Linear account with Sign Out, and a placeholder for GitHub.
+/// The Linear and GitHub accounts, each with its own Sign Out.
 struct AccountsSettingsView: View {
     let session: AuthSession
     @State private var confirmsSignOut = false
@@ -97,22 +97,7 @@ struct AccountsSettingsView: View {
                 }
             }
 
-            Section {
-                LabeledContent("Account") {
-                    Text("Not connected")
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Spacer()
-                    Button("Connect GitHub…") {}
-                        .disabled(true)
-                }
-            } header: {
-                Text("GitHub")
-            } footer: {
-                Text("Connecting GitHub for the pull request review pane comes in a later version.")
-                    .foregroundStyle(.secondary)
-            }
+            GitHubAccountSection()
         }
         .formStyle(.grouped)
         .confirmationDialog(
