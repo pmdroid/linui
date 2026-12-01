@@ -77,7 +77,7 @@
             case let .permission(request):
                 AgentPermissionRow(request: request)
             case let .plan(plan):
-                AgentPlanView(plan: plan)
+                LocalAgentPlanView(plan: plan)
             case let .notice(text):
                 Text(text)
                     .font(.caption)
@@ -222,7 +222,7 @@
         }
     }
 
-    struct AgentPlanView: View {
+    private struct LocalAgentPlanView: View {
         let plan: [AgentPlanEntry]
 
         var body: some View {
