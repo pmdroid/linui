@@ -121,9 +121,11 @@ The data protection keychain needs a code-signed app with a team ID. An ad-hoc b
 
 ## Settings
 
-**LinUI → Settings…** (⌘,) has two tabs. Choices are stored in `UserDefaults` and persist across launches.
+**LinUI → Settings…** (⌘,) has four tabs. Choices are stored in `UserDefaults` and persist across launches.
 
 - **General**: **Open LinUI at login** (see Menu bar), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
+- **Notifications**: local notifications (see Local notifications).
+- **Filters**: the inbox rules (see Inbox rules).
 - **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
 ## GitHub sign-in
@@ -348,6 +350,8 @@ The **Reviews** bucket comes from GitHub, not from Linear's inbox. It has two ta
 - **Review requested**: `GET /search/issues?q=is:pr is:open archived:false review-requested:@me`. A pull request leaves this tab once you submit a review. Its unread count is the sidebar badge.
 - **Authored**: the same search with `author:@me`.
 
+A third search, `user-review-requested:@me`, lists only the pull requests that ask you personally. A requested pull request in it is `direct`, one missing from it reached you only through a team (`teamOnly`). When that search fails, times out or passes 1,000 results, every request is `unknown`. The built-in inbox rule hides `teamOnly` rows (see Inbox rules and [docs/review-requests.md](docs/review-requests.md)).
+
 Each search pages 100 results at a time, up to GitHub's limit of 1,000 results. Linked issues come from one Linear query, `attachments(filter: { url: { in: [...] } })`, sent for every 50 pull requests when the GitHub results change. A row shows the issue identifier and its project, and opening a row goes straight to the review pane.
 
 GitHub search has no read state, so LinUI combines two sources:
@@ -359,12 +363,25 @@ A row is unread when the pull request was updated after you last opened it or re
 
 Polling follows GitHub's rate-limit guidance:
 
-- It polls every 2 minutes and never more often than once a minute. Each poll costs two search requests out of 30 a minute.
+- It polls every 2 minutes and never more often than once a minute. Each poll costs three search requests out of 30 a minute.
 - The first page of each search is sent with `If-None-Match`. A `304` reuses the last list and does not count against the primary limit.
 - When `x-ratelimit-remaining` can't pay for the next poll, LinUI waits until `x-ratelimit-reset`.
 - After a 403 or 429 rate-limit answer, it waits for `retry-after` or the reset time. With neither, it waits a minute and doubles the wait each time, up to 30 minutes.
 
 Signed in to Linear, `RootView` passes `ReviewQueueSync.live` to `MainWindow`. It sends the searches through `GitHubAuthorizedTransport`, so the GitHub token refreshes like every other GitHub call, and the link lookup through Linear's `AuthorizedTransport`. Without a GitHub account, the Reviews list shows the connect prompt, and connecting restarts the poller at once. Opening a row also marks its linked Linear review notifications read through `InboxController`. Seen marks are kept in `UserDefaults` (`reviews.seenMarks`), pruned when a pull request closes, and purged on sign-out. The sample workspace shows sample Northwind pull requests.
+
+## Inbox rules
+
+Local rules hide or archive notifications before LinUI shows them. **Settings › Filters** lists them in the order they apply: switch each on or off, drag to reorder (or Move Up / Move Down in the context menu), and add, edit or delete rules. The first enabled rule that matches a row decides what happens to it.
+
+A rule matches on any mix of Linear's notification `type` (such as `issueStatusChanged`), LinUI's kind, project, Linear team, actor, bot actors, labels and how a review request reached you. Each condition that is set must match, and a condition the row has no data for doesn't match, so the row stays visible. A rule without conditions matches nothing. The inbox query loads each issue's `team` and its first 10 `labels` for this.
+
+- **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications. Turning the rule off brings them back.
+- **Archive in Linear** sends `notificationArchive` once per row, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
+
+The built-in rule, **Team and CODEOWNERS review requests**, is on by default. It can be edited or turned off but not deleted. It hides Review requested rows that reached you only through a GitHub team. A request that also names you stays, and so does any request LinUI can't classify. Linear's own review-request notifications can't be classified through its public API, so they always stay. Linear › Settings › Account › Code & reviews › **GitHub team review requests** stops them at the source.
+
+`InboxRules` saves the rules with the Linear user id under `account.inboxRules` in `UserDefaults`. Sign-out deletes them with the other account data, and a different user starts from the defaults. The model and evaluator (`InboxRule`, `InboxRuleEngine`) are in `LinUICore/Filters` and tested on Linux.
 
 ## Diff syntax highlighting
 

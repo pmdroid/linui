@@ -271,7 +271,11 @@ public struct MainWindow: View {
                 await reviewSync?.run()
             }
             .onAppear {
+                reviewSync?.setRules(controller.rules)
                 reviewSync?.updateNotifications(controller.items)
+            }
+            .onChange(of: controller.rules) { (_: [InboxRule], rules: [InboxRule]) in
+                reviewSync?.setRules(rules)
             }
             .onChange(of: controller.items) { (_: [InboxItem], items: [InboxItem]) in
                 reviewSync?.updateNotifications(items)
@@ -290,8 +294,13 @@ public struct MainWindow: View {
             }
     }
 
+    /// The Reviews bucket after the inbox rules ran.
     private var reviewQueue: ReviewQueue {
-        reviewSync?.queue ?? SampleWorkspace.reviewQueue(seen: sampleReviewSeen)
+        if let reviewSync {
+            return reviewSync.queue
+        }
+        let sample: ReviewQueue = SampleWorkspace.reviewQueue(seen: sampleReviewSeen)
+        return InboxRuleEngine.filter(sample, rules: controller.rules).visible
     }
 
     private var selectedReviewRow: ReviewRow? {

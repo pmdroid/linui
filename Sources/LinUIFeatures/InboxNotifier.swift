@@ -75,8 +75,9 @@ public final class InboxNotifier {
     /// against the ledger, which also covers rows that arrived while the app
     /// was closed. Rows are recorded even while notifications are off or not
     /// allowed, so turning them on later does not replay the backlog.
-    public func didPoll(items: [InboxItem], diff: InboxDiff?) {
-        latestItems = items
+    /// `hiddenIDs` are the rows the inbox rules hide: they never alert.
+    public func didPoll(items: [InboxItem], diff: InboxDiff?, hiddenIDs: Set<String> = []) {
+        latestItems = items.filter { !hiddenIDs.contains($0.id) }
         if let diff, diff.isEmpty, !diff.isInitialLoad {
             return
         }
@@ -84,6 +85,7 @@ public final class InboxNotifier {
             items: items,
             ledger: state.loadLedger(),
             preferences: preferences,
+            hiddenIDs: hiddenIDs,
             now: Date()
         )
         state.saveLedger(plan.ledger)

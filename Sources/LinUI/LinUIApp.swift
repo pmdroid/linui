@@ -140,6 +140,7 @@ struct LinUIApp: App {
                 SettingsView(session: inbox.session)
                     .environment(github)
                     .environment(notifier)
+                    .environment(inbox)
             }
         #endif
     }

@@ -27,6 +27,10 @@ public final class AppInbox {
     /// The offline cache the signed-in inbox started from. The window seeds
     /// its issue store with the cached issues.
     public private(set) var snapshot: WorkspaceSnapshot?
+    /// The account's mute and archive rules. Every change reaches the
+    /// controller (lists, counts, menu bar), the Reviews bucket (through the
+    /// controller) and local notifications at once.
+    public let rules: InboxRules
 
     @ObservationIgnored private let notifier: InboxNotifier?
     @ObservationIgnored private let defaults: UserDefaults
@@ -47,6 +51,7 @@ public final class AppInbox {
         self.session = session
         self.notifier = notifier
         self.defaults = defaults
+        rules = InboxRules(store: InboxRuleStore(defaults: defaults))
         configuration = Self.configuration(from: defaults)
     }
 
@@ -60,6 +65,8 @@ public final class AppInbox {
         let session = session
         Task { await session.run() }
         followSession()
+        followAccount()
+        followRules()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
@@ -139,11 +146,47 @@ public final class AppInbox {
         follow(state)
     }
 
+    /// Scopes the rules to the signed-in Linear user once the account loads.
+    private func followAccount() {
+        let userID = withObservationTracking {
+            session.account?.userID
+        } onChange: { [weak self] in
+            guard let self else {
+                return
+            }
+            Task { @MainActor in
+                self.followAccount()
+            }
+        }
+        if let userID {
+            rules.claim(userID: userID)
+        }
+    }
+
+    /// Hands edited rules to the controller as soon as they change.
+    private func followRules() {
+        let current = withObservationTracking {
+            rules.rules
+        } onChange: { [weak self] in
+            guard let self else {
+                return
+            }
+            Task { @MainActor in
+                self.followRules()
+            }
+        }
+        controller?.setRules(current)
+    }
+
     private func follow(_ state: AuthSession.State) {
         guard state != followedState else {
             return
         }
         followedState = state
+        if state == .signedOut {
+            // Sign-out deleted the saved rules with the account data.
+            rules.reset()
+        }
         generation += 1
         sync?.stop()
         sync = nil
@@ -180,12 +223,17 @@ public final class AppInbox {
         let controller = InboxController(
             items: sync.items,
             actions: sync.actions,
+            rules: rules.rules,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
         let notifier = notifier
         sync.onSynced = { [weak controller] items, diff in
-            controller?.applyPoll(items)
-            notifier?.didPoll(items: items, diff: diff)
+            guard let controller else {
+                return
+            }
+            controller.applyPoll(items)
+            let hidden = InboxRuleEngine.evaluate(items, rules: controller.rules).hiddenIDs
+            notifier?.didPoll(items: items, diff: diff, hiddenIDs: hidden)
         }
         notifier?.connect(controller: controller, actions: sync.actions)
         self.sync = sync
