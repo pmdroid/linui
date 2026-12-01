@@ -103,6 +103,7 @@ public struct RootView: View {
                 triage: inbox.triage,
                 ruleSuggestions: inbox.ruleSuggestions
             )
+            .keychainSaveBanner(session: session, github: github)
         } else {
             MainWindow(
                 sync: sync,

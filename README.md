@@ -108,16 +108,25 @@ Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mis
 
 `TokenStore` (in `LinearAPI`) owns the Linear OAuth tokens:
 
-- The access token, refresh token, and expiry are one generic-password item in the data protection keychain (service `com.pmdroid.linui.linear-oauth`), rewritten in one call after each refresh. A relaunch reads it and skips sign-in.
+- The access token, refresh token, and expiry are one generic-password item (service `com.pmdroid.linui.linear-oauth`, account `linear`, named "LinUI Linear sign-in"), rewritten after each refresh. A relaunch reads it and skips sign-in. Where the item lives is described under Keychain below.
 - A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
 - A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
+- When the Keychain refuses to save a refreshed pair, Linear has already rotated the refresh token, so the store keeps the new pair in memory and the session keeps working. It doesn't pretend the pair is saved: `TokenStore.saveStatus` turns `.unsaved`, the main window and Settings › Accounts show a warning with **Try Again**, and the store tries the write again on the next request after a minute. A failed save during sign-in fails the sign-in and shows the Keychain error.
 - When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), the item is deleted and the app returns to the welcome screen.
 - **Sign Out** (app menu, or Settings → Accounts) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
 - Sign-out (and a refused refresh token) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
 
 Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
 
-The data protection keychain needs a code-signed app with a team ID. An ad-hoc build, such as `mise run build` or a SwiftPM build run from Xcode, gets `errSecMissingEntitlement` (-34018) there. On macOS, `KeychainItem` then uses the login keychain for the same item, so development builds can sign in. The login keychain ties the item to the app's signature, so after a rebuild macOS may ask once before LinUI reads it. Builds signed with the team never fall back.
+### Keychain
+
+`KeychainItem` (in `LinearAPI`) stores both sign-ins. `KeychainService` groups the items under one service name, one account each, so several Linear workspaces can each have an item under `com.pmdroid.linui.linear-oauth`.
+
+- **macOS: the login keychain.** The items show under **login** in Keychain Access as "LinUI Linear sign-in" and "LinUI GitHub sign-in". The data protection keychain isn't used on macOS: it needs a team-signed app, so `mise run build` and SwiftPM builds (signed ad hoc with `codesign --sign -`) can't use it.
+- **Access list that survives rebuilds.** An ad-hoc signature's only identity is the code hash, which every build changes, so an item trusted only by the app that wrote it would be locked after `mise run build`. Items written by an ad-hoc build let any app of this user read them without a prompt (like `security add-generic-password -A`). Team-signed builds trust their own designated requirement (bundle ID and team), which stays the same across builds, so other apps still need permission.
+- **Migration.** On launch, an item left in the data protection keychain by an earlier build is copied to the login keychain and then deleted there, so the two can't diverge. When both exist, the one modified last wins. A login item written before this layout (without the access list) is rewritten once; macOS may ask once before LinUI can read it. Every Linear account under the service is migrated, not only `linear`.
+- **iOS** uses the data protection keychain only, readable after first unlock on this device.
+- Keychain errors carry the `OSStatus` and its system message.
 
 ## Settings
 
@@ -134,7 +143,7 @@ The data protection keychain needs a code-signed app with a team ID. An ad-hoc b
 The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
 
 - GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt, and their diffs show the same prompt.
-- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item. It refreshes the 8-hour access token before it expires, with no client secret.
+- `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item in the same keychain (see Keychain). It refreshes the 8-hour access token before it expires, with no client secret. A refreshed token the Keychain refuses is kept in memory, reported and saved again, as for Linear.
 - **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
 
 ## Project structure
@@ -170,7 +179,7 @@ docs/                         API findings (api-findings.md), GitHub auth decisi
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 
-`LinUICore`, `LinUIAgent`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
+`LinUICore`, `LinUIAgent`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain item logic (`KeychainItem`, migration) is Foundation-only and tested on Linux against a fake backend; `SystemKeychain`, which calls the Security framework, is compiled only where it exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
 
 Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 

@@ -26,6 +26,9 @@ public final class AuthSession {
     public private(set) var account: LinearAccount?
     /// Why the account couldn't be loaded, for the Settings window.
     public private(set) var accountError: String?
+    /// Set while refreshed Linear tokens are only in memory because the
+    /// Keychain write failed: the session works until LinUI quits.
+    public private(set) var saveWarning: String?
     public private(set) var isLoadingAccount = false
     public private(set) var isSigningOut = false
     /// True while the Linear sign-in window is open or the code is being
@@ -65,8 +68,8 @@ public final class AuthSession {
         signInFlow = signIn.map { LinearSignInFlow(signIn: $0) }
     }
 
-    /// Restores the saved sign-in, then follows sign-outs until cancelled.
-    /// Run it from the root view's `.task`.
+    /// Restores the saved sign-in, then follows sign-outs and Keychain save
+    /// failures until cancelled. Run it from the root view's `.task`.
     public func run() async {
         do {
             let restored = try await tokenStore.restore()
@@ -81,16 +84,46 @@ public final class AuthSession {
         } catch {
             await cache?.wipe()
             state = .signedOut
-            notice = "LinUI couldn't read the saved sign-in from the Keychain."
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            notice = "LinUI couldn't read the saved sign-in from the Keychain. \(reason)"
         }
         if state == .signedIn {
             Task { await loadAccount() }
         }
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.followSignOuts() }
+            group.addTask { await self.followSaveStatus() }
+        }
+    }
+
+    /// Writes in-memory tokens to the Keychain again, for the Try Again
+    /// button next to `saveWarning`.
+    public func retrySave() async {
+        await apply(tokenStore.retrySave())
+    }
+
+    private func followSignOuts() async {
         for await reason in tokenStore.signOuts where reason == .refreshRejected {
             await cache?.wipe()
             purgeLocalData()
             state = .signedOut
             notice = "Your Linear session ended. Sign in again."
+        }
+    }
+
+    private func followSaveStatus() async {
+        for await status in tokenStore.saveStatuses {
+            apply(status)
+        }
+    }
+
+    private func apply(_ status: TokenSaveStatus) {
+        switch status {
+        case .saved:
+            saveWarning = nil
+        case let .unsaved(reason):
+            saveWarning = "LinUI couldn't save the refreshed Linear sign-in to the Keychain, so you'd have to "
+                + "sign in again after quitting. LinUI keeps trying. \(reason)"
         }
     }
 
@@ -197,6 +230,7 @@ public final class AuthSession {
     private func purgeLocalData() -> [URL] {
         account = nil
         accountError = nil
+        saveWarning = nil
         URLCache.shared.removeAllCachedResponses()
         return localData.purge(defaults: defaults)
     }

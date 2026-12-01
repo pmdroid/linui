@@ -204,6 +204,11 @@ struct AccountsSettingsView: View {
         Form {
             Section {
                 linearAccount
+                if let warning = session.saveWarning {
+                    KeychainSaveWarningRow(text: warning) {
+                        await session.retrySave()
+                    }
+                }
                 if session.state == .signedIn || session.state == .sampleWorkspace {
                     HStack {
                         Spacer()
