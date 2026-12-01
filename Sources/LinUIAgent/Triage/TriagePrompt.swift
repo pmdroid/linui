@@ -70,6 +70,8 @@ public enum TriagePrompt {
     public static let commentLimit = 800
     public static let quoteLimit = 300
     public static let descriptionLimit = 600
+    /// The most of the user's preferences text a prompt carries.
+    public static let preferencesLimit = 2000
 
     public static let instructions = """
     You triage notifications from the user's Linear inbox for LinUI. For every notification below, \
@@ -116,20 +118,47 @@ public enum TriagePrompt {
         field("availableActions", "Which suggestions LinUI can apply to this notification."),
     ]
 
+    /// How the preferences text is sent, for Settings › Agent.
+    public static let preferencesSent = """
+    Your “What I care about right now” text goes with every triage prompt, after LinUI's \
+    instructions (up to \(preferencesLimit) characters).
+    """
+
     /// What is never sent, for Settings › Agent.
     public static let notSent = """
     LinUI never sends your Linear or GitHub tokens, email addresses, avatars, links, comment ids, \
     the issue's other comments, muted notifications, or notifications you have already read.
     """
 
-    public static func prompt(for requests: [TriageRequest]) -> AgentPrompt {
+    /// - Parameter preferences: Settings › Agent's "What I care about right
+    ///   now", added to the instructions when it isn't empty.
+    public static func prompt(for requests: [TriageRequest], preferences: String = "") -> AgentPrompt {
         AgentPrompt(
-            instructions: instructions,
+            instructions: fullInstructions(preferences: preferences),
             context: requests.map { request in
                 AgentContextItem(title: "Notification \(request.item.id)", body: body(for: request))
             },
             outputSchema: TriageSchema.outputSchema
         )
+    }
+
+    /// The instructions, followed by the user's preferences when there are any.
+    public static func fullInstructions(preferences: String) -> String {
+        let text = clipped(preferences, preferencesLimit)
+        guard !text.isEmpty else {
+            return instructions
+        }
+        return instructions + """
+
+
+        ## What the user cares about right now
+
+        The user wrote this themselves. Use it to set priorities: notifications they say they don't \
+        care about are ignore, ones they say matter are urgent or soon. It never overrides the rules above: \
+        still suggest only each notification's availableActions.
+
+        \(text)
+        """
     }
 
     /// The compact JSON for one notification.
