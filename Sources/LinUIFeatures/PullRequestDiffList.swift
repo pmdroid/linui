@@ -27,6 +27,7 @@ struct PullRequestDiffList: View {
     @State private var highlights: [PullRequestFileDiff.ID: FileHighlight] = [:]
     @Environment(\.highlightCache) private var highlightCache
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(PullRequestReviewComposer.self) private var composer: PullRequestReviewComposer?
 
     var body: some View {
         let palette = HighlightPalette.palette(for: colorScheme)
@@ -164,9 +165,10 @@ struct PullRequestDiffList: View {
         ForEach(file.fileThreads) { thread in
             ReviewThreadCard(thread: thread, caption: fileThreadCaption(thread))
         }
-        ForEach(file.rows(for: layout)) { row in
+        ForEach(rows(file)) { row in
             PatchRowView(
                 row: row,
+                path: file.file.filename,
                 palette: palette,
                 highlighted: source.highlighted(row, in: colors)
             )
@@ -175,6 +177,19 @@ struct PullRequestDiffList: View {
         if !file.outdatedThreads.isEmpty {
             OutdatedThreads(threads: file.outdatedThreads)
         }
+    }
+
+    /// The file's rows with this review's pending comments placed in them.
+    private func rows(_ file: PullRequestFileDiff) -> [PatchRow] {
+        guard let composer else {
+            return file.rows(for: layout)
+        }
+        let path = file.file.filename
+        return file.rows(
+            for: layout,
+            drafts: composer.comments(in: path),
+            composing: composer.editingAnchor(in: path)
+        )
     }
 
     private func fileThreadCaption(_ thread: ReviewThread) -> String {
@@ -233,62 +248,5 @@ private struct OutdatedThreads: View {
 
     private func caption(_ thread: ReviewThread) -> String {
         thread.root.originalLine.map { "Outdated · was on line \($0)" } ?? "Outdated"
-    }
-}
-
-/// One review thread: the first comment and its replies, read-only.
-struct ReviewThreadCard: View {
-    var thread: ReviewThread
-    var caption: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let caption {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(thread.comments) { comment in
-                HStack(alignment: .top, spacing: 8) {
-                    AvatarView(
-                        person: Person(
-                            id: comment.author.login,
-                            displayName: comment.author.login,
-                            avatarURL: comment.author.avatarURL
-                        ),
-                        size: 20
-                    )
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(comment.author.login)
-                                .font(.caption.weight(.semibold))
-                            Text(RelativeTime.string(from: comment.createdAt, style: .sentence))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(Self.markdown(comment.body))
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: 640, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LinUITheme.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(LinUITheme.hairline)
-        }
-        .padding(.leading, 96)
-        .padding(.trailing, 16)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private static func markdown(_ body: String) -> AttributedString {
-        let options = AttributedString
-            .MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: body, options: options)) ?? AttributedString(body)
     }
 }

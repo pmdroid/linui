@@ -87,6 +87,10 @@ public struct PatchRow: Equatable, Sendable, Identifiable {
         /// right. A context line appears on both sides.
         case pair(left: PatchLine?, right: PatchLine?)
         case thread(ReviewThread)
+        /// A pending inline comment, under the line it is on.
+        case draft(DraftReviewComment)
+        /// The editor for a new comment on this line and side.
+        case composer(PatchAnchor)
     }
 
     public var id: String
@@ -110,6 +114,8 @@ public struct PullRequestFileDiff: Equatable, Sendable, Identifiable {
     public var fileThreads: [ReviewThread]
     /// Threads on code that changed since they were written.
     public var outdatedThreads: [ReviewThread]
+    /// The patch line each commentable line and side is on.
+    var lineIDs: [PatchAnchor: Int]
 
     public var id: String {
         file.filename
@@ -150,6 +156,7 @@ public struct PullRequestFileDiff: Equatable, Sendable, Identifiable {
                 fileThreads.append(thread)
             }
         }
+        self.lineIDs = lineIDs
         lineThreadCount = byLine.values.reduce(0) { $0 + $1.count }
         self.fileThreads = fileThreads
         outdatedThreads = outdated

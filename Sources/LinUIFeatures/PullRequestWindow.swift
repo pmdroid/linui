@@ -62,30 +62,42 @@ private struct PullRequestReviewScreen: View {
     let request: PullRequestWindowRequest
     let github: GitHubConnection?
     @State private var model: PullRequestReviewModel
+    /// Pending review drafts. They are saved per pull request, so a reopened
+    /// window, or a restarted app, picks them up again.
+    @State private var composer: PullRequestReviewComposer
 
     init(request: PullRequestWindowRequest, github: GitHubConnection?) {
         self.request = request
         self.github = github
-        let model = if request.usesSampleData {
-            PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
+        let model: PullRequestReviewModel
+        let submitter: any PullRequestReviewSubmitting
+        if request.usesSampleData {
+            model = PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
+            submitter = SampleReviewSubmitter()
         } else if let github {
-            PullRequestReviewModel(
-                ref: request.ref,
-                client: PullRequestDiffClient(transport: GitHubAuthorizedTransport(
-                    tokenStore: github.tokenStore,
-                    base: URLSessionTransport()
-                ))
+            let transport = GitHubAuthorizedTransport(
+                tokenStore: github.tokenStore,
+                base: URLSessionTransport()
             )
+            model = PullRequestReviewModel(
+                ref: request.ref,
+                client: PullRequestDiffClient(transport: transport)
+            )
+            submitter = PullRequestReviewClient(transport: transport)
         } else {
             // Previews only: the app always provides the connection.
-            PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
+            model = PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
+            submitter = SampleReviewSubmitter()
         }
         _model = State(initialValue: model)
+        _composer = State(initialValue: PullRequestReviewComposer(ref: request.ref, submitter: submitter))
     }
 
     var body: some View {
         PullRequestDiffPane(
             model: model,
+            composer: composer,
+            isSample: request.usesSampleData,
             github: request.usesSampleData ? nil : github,
             issueURL: request.issueURL,
             issueIdentifier: request.issueIdentifier

@@ -4,7 +4,7 @@ LinUI is a native macOS, iPhone and iPad client for [Linear](https://linear.app)
 
 Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The iOS app shares the SwiftUI feature module and the app entry point (see iPhone and iPad).
 
-This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Review submission arrives in a later issue.
+This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Reviews are submitted to GitHub from the pull request pane (see Submitting reviews).
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
@@ -140,7 +140,7 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
 Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
-Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers, diff loading and patch parsing, review drafts and the review submit client
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
@@ -399,7 +399,7 @@ Select your team under Signing & Capabilities to run it on a device. The menu ba
 
 ## Pull request diff
 
-The issue's **Review** tab lists its linked pull requests, each with **Review changes**. The review pane of a **Reviews** row has the same button. On macOS it opens the pull request in its own window; on iOS it opens a sheet. The pane is read-only. Submitting reviews is PAS-3032.
+The issue's **Review** tab lists its linked pull requests, each with **Review changes**. The review pane of a **Reviews** row has the same button. On macOS it opens the pull request in its own window; on iOS it opens a sheet. The pane also writes reviews (see Submitting reviews).
 
 - **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestRef(linked:)` reads owner, repo and number from that URL, or from the attachment's `repository` metadata and number when the URL has another shape.
 - **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests go through `GitHubAuthorizedTransport`, like the Reviews bucket, so they carry the connected account's token and refresh it.
@@ -413,6 +413,19 @@ The issue's **Review** tab lists its linked pull requests, each with **Review ch
 - **Open in Linear.** Opens the issue in Linear for features that only Linear has, such as Guided Reviews. **Open on GitHub** opens the pull request.
 
 In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network or a GitHub account: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides. The other sample pull requests have no diff.
+
+## Submitting reviews
+
+The bar under the diff holds the review: a summary field, the pending count, and **Comment**, **Request changes** and **Approve**. It says "Submits to GitHub · syncs to Linear": LinUI writes only to GitHub, and Linear's GitHub integration shows the review in Linear's Reviews view. **Open in Linear** stays in the toolbar.
+
+- **Inline comments.** Hover a diff line and click its **+** (always visible on iOS) to open an editor under the line. **Add review comment** keeps it as a pending draft; nothing is sent yet. Drafts can be edited or deleted in place.
+- **Line and side.** `PatchLine.commentAnchor(in:)` maps the click to GitHub's `line` and `side`. In the unified view an added or context line comments on the head version (`RIGHT`, new line number) and a deleted line on the base (`LEFT`, old line number). In the split view the half decides: the left half is `LEFT` with the old line number, the right half `RIGHT` with the new one, so a context line can be commented on either side. Tests check both layouts.
+- **Replies.** Every thread has **Reply…**. A reply is a pending draft too, shown in the thread.
+- **Drafts survive restarts.** The summary, comments and replies are saved on every change in `UserDefaults` (`account.github.reviewDrafts.<owner>/<repo>#<n>`), until they are submitted or discarded with **Discard…**. Like the viewed marks, they are cleared when you sign out of Linear.
+- **Submitting.** `PullRequestReviewComposer` first reads the pull request's head commit. If commits were pushed since the diff loaded, nothing is sent. Then each reply goes to `POST /repos/{o}/{r}/pulls/{n}/comments/{id}/replies`, because the reviews endpoint can't reply to a thread. Last, `POST /repos/{o}/{r}/pulls/{n}/reviews` sends `event`, `body`, `commit_id` (the loaded head) and `comments[{ path, line, side, body }]`. **Comment** with only replies posts just the replies. Each step that succeeds removes its drafts, and the pane reloads to show the submitted review.
+- **Errors keep the drafts.** A failure stops the submit and keeps every draft not yet sent, with the reason under the summary: new commits or a comment on a line GitHub can't place (422 "must be part of the diff"), no permission (403/404; the GitHub App needs **Pull requests: Read and write**, and GitHub's `X-Accepted-GitHub-Permissions` is shown), approving your own pull request, SSO, rate limits, an expired sign-in, or no network. Before sending, LinUI checks that Request changes has a summary and that every comment is on a line in the current diff. Comments whose line left the diff after a reload are listed in the bar to copy or delete. Approve and Request changes are disabled on your own pull request.
+
+In the sample workspace, `SampleReviewSubmitter` accepts the review without sending anything.
 
 ## Continuous integration
 
