@@ -43,7 +43,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want 
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
 | Codegen | `mise run codegen` | Downloads the pinned Linear schema and regenerates `Sources/LinearGraphQL/Generated`. |
 
-Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a placeholder three-pane inbox filled with the fictional Northwind workspace.
+Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a three-pane inbox filled with the fictional Northwind workspace. Its issues load after a short fake delay, so the loading and cached paths are visible.
 
 ## Tokens
 
@@ -197,6 +197,16 @@ Tomorrow and next week end at 9:00 local time. Next week means the coming Monday
 Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the window asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
 
 **Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
+
+## Issue detail
+
+Selecting a notification loads its issue in the detail column, from Linear when signed in and from the sample workspace otherwise. `IssueDetailQuery` fetches the fields, the first 100 comments, relations in both directions, and attachments in one request. Linear rejects any single query whose complexity estimate is over 10,000. Finear, the local Linear mock, scores this one at 1,235. `LinearIssueDetailFetcher` is hand-written like `LinearInboxClient` and sends through the same `AuthorizedTransport`.
+
+Comments come back as a flat list with `parentId`, and `CommentThreading` rebuilds the threads (the same grouping replies use). A nested `children` connection inside `comments` would multiply the cost by the page size twice. `LinearIssueDetailFetcher` follows the comment cursor 100 at a time, up to 20 pages, so the comment a notification points to is loaded even on long issues. A comment notification opens on the Activity tab, which scrolls to that comment and highlights it. Resolved threads start collapsed unless they hold it.
+
+An attachment counts as a linked pull request when its `sourceType` is `github` and it has a PR number, either in `metadata.number` or in a `/owner/repo/pull/N` URL. The Review tab is enabled only when the issue has one.
+
+`IssueDetailStore` keeps up to 200 issues in memory. Reopening an issue draws the cached copy on the first frame and swaps in the fresh copy when the refresh returns. If the refresh fails, the cached copy stays on screen with the error. The cache does not persist across launches yet.
 
 ## Continuous integration
 

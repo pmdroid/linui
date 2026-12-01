@@ -158,22 +158,29 @@ struct InboxNotificationsDecoderTests {
 
 struct IssueDetailDecoderTests {
     @Test func decodesIssueDetailCommentsAndLabels() throws {
-        let issue = try IssueDetailDecoder.decode(fixture("issue.json"))
+        let response = try IssueDetailDecoder.decodeResponse(fixture("issue.json"))
+        let issue = response.detail
         #expect(issue.identifier == "ARC-482")
         #expect(issue.url.absoluteString == "https://linear.app/northwind/issue/ARC-482")
-        #expect(issue.descriptionText == "Offline edits collide.")
+        #expect(issue.descriptionText == "Offline edits collide.\n\n## Expected\n- merged")
+        #expect(issue.priority == 1)
         #expect(issue.priorityLabel == "Urgent")
         #expect(issue.dueDate == "2026-12-04")
+        #expect(issue.branchName == "pascal/arc-482-sync-conflicts")
         #expect(issue.stateName == "In Progress")
         #expect(issue.stateType == "started")
         #expect(issue.assignee?.displayName == "Pascal M.")
         #expect(issue.labels.map(\.name) == ["Bug", "Sync engine"])
         #expect(issue.projectName == "Atlas Sync")
+        #expect(issue.cycle?.displayName == "Cycle 24")
+        #expect(issue.cycle?.endsAt != nil)
         #expect(issue.teamKey == "ARC")
-        #expect(issue.comments.count == 2)
-        #expect(issue.comments[1].parentID == "c-parent")
+        #expect(issue.updatedAt?.timeIntervalSince1970 == 1_796_061_600)
+        #expect(issue.comments.count == 4)
         #expect(issue.comments[0].author.displayName == "Priya Raman")
+        #expect(issue.comments[0].author.avatarURL?.absoluteString == "https://avatars.example/priya.png")
         #expect(issue.comments[0].createdAt.timeIntervalSince1970 == 1_796_061_600 - (2 * 86400))
+        #expect(response.comments == CommentPageInfo(hasNextPage: true, endCursor: "comments-cursor-1"))
     }
 
     @Test func nullIssueThrows() {

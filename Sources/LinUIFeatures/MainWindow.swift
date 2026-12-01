@@ -8,7 +8,9 @@ public struct MainWindow: View {
     /// Reply drafts live as long as the window, so they survive switching
     /// notifications.
     @State private var replies: ReplyComposer
-    private let details: [String: IssueDetail]
+    /// Issue details, loaded when a notification is selected and cached for
+    /// the life of the window.
+    @State private var issues: IssueDetailStore
     private let isAppActive: Bool
 
     @Environment(\.scenePhase) private var scenePhase
@@ -30,11 +32,13 @@ public struct MainWindow: View {
     ///     `actions` send read, snooze, and archive changes.
     ///   - replies: kept for the life of the window like `sync`. Nil uses
     ///     the sample composer, which sends nothing.
+    ///   - issues: kept for the life of the window like `sync`. Nil serves
+    ///     the sample workspace's issues.
     ///   - isAppActive: false while another app is frontmost.
     public init(
         sync: InboxSync,
         replies: ReplyComposer? = nil,
-        details: [String: IssueDetail] = SampleWorkspace.details,
+        issues: IssueDetailStore? = nil,
         isAppActive: Bool = true
     ) {
         let controller = InboxController(
@@ -45,7 +49,7 @@ public struct MainWindow: View {
         _sync = State(initialValue: sync)
         _controller = State(initialValue: controller)
         _replies = State(initialValue: replies ?? .sample())
-        self.details = details
+        _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
         self.isAppActive = isAppActive
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
@@ -87,9 +91,7 @@ public struct MainWindow: View {
     }
 
     private var detailView: some View {
-        let item: InboxItem? = selectedItem
-        let detail: IssueDetail? = item?.issueID.flatMap { details[$0] }
-        return IssueDetailView(item: item, detail: detail, replies: replies)
+        IssueDetailView(item: selectedItem, store: issues, replies: replies)
     }
 
     /// Toolbar, undo and error banners, the custom snooze sheet, and menu commands.

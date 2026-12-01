@@ -1,17 +1,40 @@
 import LinUICore
 import SwiftUI
 
+/// A person's avatar image, or their initials on a stable color while the
+/// image loads, fails, or does not exist.
 struct AvatarView: View {
     var person: Person
     var size: CGFloat = 28
 
     var body: some View {
+        Group {
+            if let url = person.avatarURL {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        initials
+                    }
+                }
+            } else {
+                initials
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(person.displayName)
+    }
+
+    private var initials: some View {
         Text(person.initials)
             .font(.system(size: size * 0.36, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(tint))
-            .accessibilityLabel(person.displayName)
     }
 
     private var tint: Color {
