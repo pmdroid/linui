@@ -16,10 +16,14 @@ public enum ReviewSyncStatus: Equatable, Sendable {
 /// Each poll runs both searches, looks up linked Linear issues when the
 /// results changed, and rebuilds the queue with the local seen marks and the
 /// latest Linear inbox. `ReviewPollPlanner` picks when the next poll goes out.
+/// The inbox rules run last: `queue` holds what they leave visible, so the
+/// list and the sidebar badge skip muted rows.
 @MainActor
 @Observable
 public final class ReviewQueueSync {
     public private(set) var queue: ReviewQueue = .empty
+    /// Review requested rows the rules hide.
+    public private(set) var mutedRows: [ReviewRow] = []
     public private(set) var status: ReviewSyncStatus = .idle
     public private(set) var nextPollAt: Date?
 
@@ -35,6 +39,7 @@ public final class ReviewQueueSync {
     @ObservationIgnored private var links: [PullRequestLink] = []
     @ObservationIgnored private var notifications: [InboxItem] = []
     @ObservationIgnored private var seen: ReviewSeenMarks
+    @ObservationIgnored private var rules: [InboxRule] = []
 
     public init(
         fetcher: any ReviewFetching,
@@ -105,6 +110,15 @@ public final class ReviewQueueSync {
         rebuild()
     }
 
+    /// Applies new inbox rules at once, without waiting for a poll.
+    public func setRules(_ rules: [InboxRule]) {
+        guard rules != self.rules else {
+            return
+        }
+        self.rules = rules
+        rebuild()
+    }
+
     /// Marks the row's pull request seen. Returns the unread Linear
     /// notification ids on its linked issues, for the caller to mark read.
     @discardableResult
@@ -137,6 +151,7 @@ public final class ReviewQueueSync {
             latest = nil
             links = []
             queue = .empty
+            mutedRows = []
             status = .notConnected
         case .unauthorized:
             status = .failed("GitHub rejected the token. Connect GitHub again.")
@@ -169,12 +184,16 @@ public final class ReviewQueueSync {
         guard let latest else {
             return
         }
-        queue = ReviewQueueBuilder.queue(
+        let built = ReviewQueueBuilder.queue(
             reviewRequested: latest.reviewRequested,
             authored: latest.authored,
             links: links,
             notifications: notifications,
-            seen: seen
+            seen: seen,
+            directReviewRequested: latest.directReviewRequested
         )
+        let filtered = InboxRuleEngine.filter(built, rules: rules)
+        queue = filtered.visible
+        mutedRows = filtered.muted
     }
 }

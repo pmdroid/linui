@@ -41,6 +41,10 @@ public struct GitHubRateBudget: Equatable, Sendable {
 public struct ReviewFetchResult: Equatable, Sendable {
     public var reviewRequested: [ReviewPullRequest]
     public var authored: [ReviewPullRequest]
+    /// Pull requests that ask me personally (`user-review-requested:@me`),
+    /// to tell them from team requests. Nil when that search failed or may
+    /// have missed results, so no request is called team-only.
+    public var directReviewRequested: Set<PullRequestKey>?
     /// Budget reported by the last response of the poll.
     public var budget: GitHubRateBudget?
     /// Requests the poll sent, including `304 Not Modified` answers. The
@@ -53,12 +57,14 @@ public struct ReviewFetchResult: Equatable, Sendable {
     public init(
         reviewRequested: [ReviewPullRequest],
         authored: [ReviewPullRequest],
+        directReviewRequested: Set<PullRequestKey>? = nil,
         budget: GitHubRateBudget? = nil,
-        requestCount: Int = 2,
+        requestCount: Int = 3,
         changed: Bool = true
     ) {
         self.reviewRequested = reviewRequested
         self.authored = authored
+        self.directReviewRequested = directReviewRequested
         self.budget = budget
         self.requestCount = requestCount
         self.changed = changed
@@ -91,8 +97,8 @@ public protocol PullRequestLinking: Sendable {
 }
 
 public struct ReviewPollConfiguration: Equatable, Sendable {
-    /// Seconds between polls. Each poll costs at least two search requests,
-    /// so 120 s spends 1 of GitHub's 30 search requests a minute.
+    /// Seconds between polls. Each poll costs at least three search
+    /// requests, so 120 s spends 1.5 of GitHub's 30 search requests a minute.
     public var interval: TimeInterval
     /// First wait after a rate-limit answer without `Retry-After`. GitHub
     /// asks for at least a minute. Each answer in a row doubles it.

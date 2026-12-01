@@ -50,8 +50,9 @@ public struct NotificationPlan: Equatable, Sendable {
 /// The first poll after install records what is there and alerts nothing.
 /// After that a row is alerted once: when its ID is new, it is unread and not
 /// snoozed, it is not older than the watermark minus `grace`, and its
-/// category is switched on. Rows filtered out are still recorded, so switching a category
-/// on later does not replay old rows.
+/// category is switched on, and no inbox rule hides it. Rows filtered out are still
+/// recorded, so switching a category on or a rule off later does not replay old rows.
+/// A banner whose row a rule now hides is withdrawn.
 public enum NotificationPlanner {
     /// Covers rows that reach the API slightly out of `createdAt` order.
     public static let grace: TimeInterval = 10 * 60
@@ -63,6 +64,7 @@ public enum NotificationPlanner {
         items: [InboxItem],
         ledger: NotificationLedger,
         preferences: NotificationPreferences,
+        hiddenIDs: Set<String> = [],
         now: Date
     ) -> NotificationPlan {
         var next = ledger
@@ -83,7 +85,7 @@ public enum NotificationPlanner {
         var fresh: [InboxItem] = []
         for item in items.sorted(by: oldestFirst) where ledger.seen[item.id] == nil {
             next.seen[item.id] = item.createdAt
-            guard item.createdAt >= floor, isAlertable(item, now: now) else {
+            guard item.createdAt >= floor, isAlertable(item, now: now), !hiddenIDs.contains(item.id) else {
                 continue
             }
             if preferences.allows(AlertCategory.classify(item)) {
@@ -97,7 +99,9 @@ public enum NotificationPlanner {
         }
 
         var withdrawn: [String] = []
-        for item in items where next.alerted[item.id] != nil && !isAlertable(item, now: now) {
+        for item in items where next.alerted[item.id] != nil
+            && (!isAlertable(item, now: now) || hiddenIDs.contains(item.id))
+        {
             withdrawn.append(item.id)
             next.alerted[item.id] = nil
         }

@@ -6,7 +6,7 @@ import Foundation
 /// strings over time, so resolution never fails. A known type uses its own entry.
 /// An unknown type falls back to Linear's notification `category`, then to
 /// words in the type, then to the entity the notification points at.
-public enum NotificationKind: String, Equatable, Sendable, CaseIterable {
+public enum NotificationKind: String, Equatable, Sendable, Codable, CaseIterable {
     case mention
     case comment
     case reply

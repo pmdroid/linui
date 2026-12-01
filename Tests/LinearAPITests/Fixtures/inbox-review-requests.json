@@ -1,0 +1,56 @@
+{
+  "data": {
+    "inboxNotifications": {
+      "pageInfo": { "hasNextPage": false, "endCursor": null },
+      "nodes": [
+        {
+          "__typename": "PullRequestNotification",
+          "id": "n-review-person",
+          "type": "pullRequestReviewRequested",
+          "category": "reviews",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T00:00:00.000Z",
+          "actor": { "id": "user-maya", "displayName": "Maya Chen", "avatarUrl": null },
+          "botActor": null,
+          "pullRequestId": "pr-opaque-1"
+        },
+        {
+          "__typename": "PullRequestNotification",
+          "id": "n-review-rerequest",
+          "type": "pullRequestReviewRerequested",
+          "category": "reviews",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T00:05:00.000Z",
+          "actor": null,
+          "botActor": { "id": "bot-github", "name": "GitHub", "avatarUrl": null },
+          "pullRequestId": "pr-opaque-2"
+        },
+        {
+          "__typename": "IssueNotification",
+          "id": "n-status",
+          "type": "issueStatusChanged",
+          "category": "statusChanges",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T00:10:00.000Z",
+          "actor": { "id": "user-maya", "displayName": "Maya Chen", "avatarUrl": null },
+          "botActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "parentComment": null,
+          "issue": {
+            "id": "issue-1",
+            "identifier": "ENG-12",
+            "title": "Refresh tokens early",
+            "url": "https://linear.app/acme/issue/ENG-12",
+            "project": { "id": "project-inbox", "name": "Inbox", "url": null, "color": "#5E6AD2", "icon": null },
+            "team": { "id": "team-eng", "key": "ENG", "name": "Engineering" },
+            "labels": { "nodes": [{ "name": "Review", "color": "#EB5757" }] }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -20,7 +20,8 @@ public enum ReviewQueueBuilder {
         authored: [ReviewPullRequest],
         links: [PullRequestLink],
         notifications: [InboxItem],
-        seen: ReviewSeenMarks
+        seen: ReviewSeenMarks,
+        directReviewRequested: Set<PullRequestKey>? = nil
     ) -> ReviewQueue {
         let issuesByKey = issuesByPullRequest(links)
         let activityByIssue = Dictionary(grouping: notifications.filter(\.isPullRequestActivity)) {
@@ -32,7 +33,14 @@ public enum ReviewQueueBuilder {
                 .map { pull in
                     let issues = issuesByKey[pull.key] ?? []
                     let activity = issues.flatMap { activityByIssue[$0.id] ?? [] }
-                    return row(pull, tab: tab, issues: issues, activity: activity, seen: seen)
+                    var row = row(pull, tab: tab, issues: issues, activity: activity, seen: seen)
+                    if tab == .reviewRequested {
+                        row.route = ReviewRequestClassifier.route(
+                            for: pull.key,
+                            direct: directReviewRequested
+                        )
+                    }
+                    return row
                 }
         }
         return ReviewQueue(
@@ -93,6 +101,23 @@ public enum ReviewQueueBuilder {
             return lhs.updatedAt > rhs.updatedAt
         }
         return lhs.id < rhs.id
+    }
+}
+
+/// Tells a review request that names me from one that reached me only
+/// through a GitHub team (docs/review-requests.md, rule 1).
+///
+/// `review-requested:@me` includes my teams' requests and
+/// `user-review-requested:@me` only mine, so a pull request in the first
+/// search and not in the second was asked of a team. When the second search
+/// is missing (failed, incomplete or capped) nothing can be told: `.unknown`,
+/// and the row stays visible.
+public enum ReviewRequestClassifier {
+    public static func route(for key: PullRequestKey, direct: Set<PullRequestKey>?) -> ReviewRequestRoute {
+        guard let direct else {
+            return .unknown
+        }
+        return direct.contains(key) ? .direct : .teamOnly
     }
 }
 

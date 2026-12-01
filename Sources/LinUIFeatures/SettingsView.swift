@@ -8,6 +8,7 @@ public struct SettingsView: View {
     enum Tab: String {
         case general
         case notifications
+        case filters
         case accounts
     }
 
@@ -27,6 +28,9 @@ public struct SettingsView: View {
                 NotificationsSettingsTab()
                     .tabItem { Label("Notifications", systemImage: "bell.badge") }
                     .tag(Tab.notifications)
+                FiltersSettingsTab()
+                    .tabItem { Label("Filters", systemImage: "line.3.horizontal.decrease.circle") }
+                    .tag(Tab.filters)
                 AccountsSettingsView(session: session)
                     .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                     .tag(Tab.accounts)
@@ -60,6 +64,12 @@ public struct SettingsView: View {
                             .navigationTitle("Notifications")
                     } label: {
                         Label("Notifications", systemImage: "bell.badge")
+                    }
+                    NavigationLink {
+                        FiltersSettingsTab()
+                            .navigationTitle("Filters")
+                    } label: {
+                        Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
                     }
                     NavigationLink {
                         AccountsSettingsView(session: session)

@@ -46,6 +46,7 @@ public struct RootView: View {
             .onOpenSettings { showsSettings = true }
             .sheet(isPresented: $showsSettings) {
                 SettingsView(session: inbox.session)
+                    .environment(inbox)
             }
             .onChange(of: inbox.session.state) { (_: AuthSession.State, state: AuthSession.State) in
                 if state == .signedOut {

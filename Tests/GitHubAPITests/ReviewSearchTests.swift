@@ -124,6 +124,9 @@ struct GitHubReviewClientTests {
         let transport = FakeGitHubTransport { request in
             let query = request.queryValue("q") ?? ""
             let page = Int(request.queryValue("page") ?? "1") ?? 1
+            if query.contains("user-review-requested") {
+                return .json(searchBody(total: 1, numbers: [3]), remaining: 25)
+            }
             if query.contains("review-requested") {
                 let numbers = page == 1 ? Array(1 ... 100) : [100, 101, 102]
                 return .json(searchBody(total: 102, numbers: numbers), remaining: 29 - page)
@@ -135,10 +138,17 @@ struct GitHubReviewClientTests {
         #expect(result.reviewRequested.count == 102)
         #expect(Set(result.reviewRequested.map(\.key)).count == 102)
         #expect(result.authored.map(\.key.number) == [500])
-        #expect(result.requestCount == 3)
-        #expect(result.budget?.remaining == 26)
+        #expect(result.directReviewRequested == [PullRequestKey(
+            owner: "northwind",
+            repo: "atlas-sync",
+            number: 3
+        )])
+        #expect(result.requestCount == 4)
+        #expect(result.budget?.remaining == 25)
         #expect(result.changed)
-        #expect(await transport.requests.map { $0.queryValue("page") } == ["1", "2", "1"])
+        #expect(await transport.requests.map { $0.queryValue("page") } == ["1", "2", "1", "1"])
+        #expect(await transport.requests.last?.queryValue("q")
+            == "is:pr is:open archived:false user-review-requested:@me")
     }
 
     @Test func aSecondPollSendsTheETagAndReusesTheListOn304() async throws {
@@ -154,13 +164,14 @@ struct GitHubReviewClientTests {
         #expect(!second.changed)
         #expect(second.reviewRequested.map(\.key.number) == [7])
         #expect(second.authored.map(\.key.number) == [7])
-        #expect(second.requestCount == 2)
+        #expect(second.directReviewRequested?.map(\.number) == [7])
+        #expect(second.requestCount == 3)
         let sent = await transport.requests.map { $0.value(forHTTPHeaderField: "If-None-Match") }
-        #expect(sent == [nil, nil, "\"etag-1\"", "\"etag-1\""])
+        #expect(sent == [nil, nil, nil, "\"etag-1\"", "\"etag-1\"", "\"etag-1\""])
 
         await client.resetCache()
         _ = try await client.fetchReviews()
-        #expect(await transport.requests.suffix(2)
+        #expect(await transport.requests.suffix(3)
             .allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") == nil })
     }
 
@@ -209,6 +220,61 @@ struct GitHubReviewClientTests {
         for (response, expected) in cases {
             let transport = FakeGitHubTransport { _ in response }
             await expectFetch(GitHubReviewClient(transport: transport), throws: expected)
+        }
+    }
+
+    /// The built-in team review rule's inputs, in the shape GitHub's search
+    /// returns them: northwind/atlas-sync#1287 asks me directly (it is in
+    /// both searches), northwind/billing#442 only one of my teams.
+    @Test func directSearchTellsTeamRequestsApart() async throws {
+        let transport = FakeGitHubTransport { request in
+            let query = request.queryValue("q") ?? ""
+            let name = if query.contains("user-review-requested:@me") {
+                "search-user-review-requested.json"
+            } else if query.contains("review-requested:@me") {
+                "search-review-requested.json"
+            } else {
+                "search-authored.json"
+            }
+            return .json((try? githubFixture(name)) ?? Data(), remaining: 20)
+        }
+        let result = try await GitHubReviewClient(transport: transport).fetchReviews()
+        let direct = PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287)
+        let team = PullRequestKey(owner: "northwind", repo: "billing", number: 442)
+        #expect(result.reviewRequested.map(\.key) == [direct, team])
+        #expect(result.directReviewRequested == [direct])
+
+        let queue = ReviewQueueBuilder.queue(
+            reviewRequested: result.reviewRequested,
+            authored: result.authored,
+            links: [],
+            notifications: [],
+            seen: ReviewSeenMarks(),
+            directReviewRequested: result.directReviewRequested
+        )
+        #expect(queue.reviewRequested.map(\.route) == [.direct, .teamOnly])
+        let filtered = InboxRuleEngine.filter(queue, rules: InboxRule.defaults)
+        #expect(filtered.visible.reviewRequested.map(\.pullRequest.key) == [direct])
+        #expect(filtered.muted.map(\.pullRequest.key) == [team])
+        #expect(filtered.visible.unreadCount == 1)
+    }
+
+    @Test func aFailedOrPartialDirectSearchLeavesRequestsUnclassified() async throws {
+        let answers: [FakeResponse] = [
+            FakeResponse(status: 422, body: Data(#"{"message":"Validation Failed"}"#.utf8), headers: [:]),
+            .json(searchBody(total: 1, numbers: [7], incomplete: true), remaining: 20),
+            .json(searchBody(total: 1500, numbers: [7]), remaining: 20),
+        ]
+        for answer in answers {
+            let transport = FakeGitHubTransport { request in
+                if request.queryValue("q")?.contains("user-review-requested") == true {
+                    return answer
+                }
+                return .json(searchBody(total: 1, numbers: [7]), remaining: 20)
+            }
+            let result = try await GitHubReviewClient(transport: transport).fetchReviews()
+            #expect(result.reviewRequested.map(\.key.number) == [7])
+            #expect(result.directReviewRequested == nil)
         }
     }
 

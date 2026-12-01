@@ -1,0 +1,36 @@
+{
+  "total_count": 1,
+  "incomplete_results": false,
+  "items": [
+    {
+      "url": "https://api.github.com/repos/northwind/atlas-sync/issues/1287",
+      "repository_url": "https://api.github.com/repos/northwind/atlas-sync",
+      "html_url": "https://github.com/northwind/atlas-sync/pull/1287",
+      "id": 9001,
+      "number": 1287,
+      "title": "fix: resolve conflicts with vector clocks",
+      "user": {
+        "login": "maya-chen",
+        "id": 101,
+        "avatar_url": "https://avatars.githubusercontent.com/u/101?v=4"
+      },
+      "labels": [
+        {
+          "id": 1,
+          "name": "sync",
+          "color": "5e6ad2"
+        }
+      ],
+      "state": "open",
+      "comments": 4,
+      "created_at": "2026-11-29T09:00:00Z",
+      "updated_at": "2026-11-30T17:34:00Z",
+      "draft": false,
+      "pull_request": {
+        "url": "https://api.github.com/repos/northwind/atlas-sync/pulls/1287",
+        "html_url": "https://github.com/northwind/atlas-sync/pull/1287",
+        "merged_at": null
+      }
+    }
+  ]
+}

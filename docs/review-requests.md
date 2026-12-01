@@ -1,6 +1,6 @@
 # Team review requests vs direct review requests
 
-Spike for PAS-3046. The first mute rule (PAS-3047) hides review requests that reached the signed-in user only through a GitHub team, usually a CODEOWNERS team, and keeps the ones addressed to the user personally. This page records whether each source can tell the two apart, what the filter engine should match on, and what it does when it can't tell.
+Spike for PAS-3046. The first mute rule (PAS-3047, built as `InboxRule.teamReviewRequests` with `ReviewRequestClassifier` implementing rule 1 below) hides review requests that reached the signed-in user only through a GitHub team, usually a CODEOWNERS team, and keeps the ones addressed to the user personally. This page records whether each source can tell the two apart, what the filter engine should match on, and what it does when it can't tell.
 
 All checks ran on 2026-12-01. `Scripts/review-request-spike.sh` reproduces them (see [Reproducing](#reproducing)).
 

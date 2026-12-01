@@ -8,8 +8,10 @@ import LinUICore
 ///
 /// `review-requested:@me` matches open pull requests that still wait for my
 /// review, whether I or one of my teams was asked. GitHub drops a pull
-/// request from it once I submit a review. Results are sorted by last update
-/// so that any change to a listed pull request changes the first page.
+/// request from it once I submit a review. `user-review-requested:@me`
+/// matches only the ones that name me, which tells team requests apart
+/// (docs/review-requests.md). Results are sorted by last update so that any
+/// change to a listed pull request changes the first page.
 public enum PullRequestSearch {
     /// Largest page GitHub's search allows.
     public static let pageSize = 100
@@ -25,13 +27,20 @@ public enum PullRequestSearch {
         }
     }
 
+    /// Open pull requests that ask me personally, not only one of my teams.
+    public static let directReviewQuery = "is:pr is:open archived:false user-review-requested:@me"
+
     public static func url(for tab: ReviewTab, page: Int, base: URL = GitHubEndpoint.apiBase) -> URL? {
+        url(query: query(for: tab), page: page, base: base)
+    }
+
+    public static func url(query: String, page: Int, base: URL = GitHubEndpoint.apiBase) -> URL? {
         var components = URLComponents(
             url: base.appendingPathComponent("search/issues"),
             resolvingAgainstBaseURL: false
         )
         components?.queryItems = [
-            URLQueryItem(name: "q", value: query(for: tab)),
+            URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "sort", value: "updated"),
             URLQueryItem(name: "order", value: "desc"),
             URLQueryItem(name: "per_page", value: String(pageSize)),
@@ -48,7 +57,16 @@ public enum PullRequestSearch {
         etag: String? = nil,
         base: URL = GitHubEndpoint.apiBase
     ) -> URLRequest? {
-        guard let url = url(for: tab, page: page, base: base) else {
+        request(query: query(for: tab), page: page, etag: etag, base: base)
+    }
+
+    public static func request(
+        query: String,
+        page: Int,
+        etag: String? = nil,
+        base: URL = GitHubEndpoint.apiBase
+    ) -> URLRequest? {
+        guard let url = url(query: query, page: page, base: base) else {
             return nil
         }
         var request = URLRequest(url: url)

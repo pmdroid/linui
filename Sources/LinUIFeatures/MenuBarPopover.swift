@@ -93,9 +93,10 @@
         }
 
         /// The shared controller's rows, so read changes show here, in the badge
-        /// and in the window at the same moment.
+        /// and in the window at the same moment. Rows the inbox rules mute are
+        /// left out, like in the sidebar.
         private var items: [InboxItem] {
-            inbox.controller?.items ?? []
+            inbox.controller?.visibleItems ?? []
         }
 
         private var unreadInFilter: Int {
@@ -283,7 +284,7 @@
             guard let controller = inbox.controller else {
                 return
             }
-            _ = controller.markRead(ids: MenuBarFeed.unreadIDs(controller.items, filter: filter))
+            _ = controller.markRead(ids: MenuBarFeed.unreadIDs(controller.visibleItems, filter: filter))
         }
 
         /// Linear's project color, as the sidebar's project dot uses it.

@@ -77,14 +77,23 @@ public extension SampleWorkspace {
         ),
     ]
 
-    /// The sample Reviews bucket, merged with the sample inbox.
+    /// Review requests that name the sample user personally. The telemetry
+    /// draft reached them only through a team, so the built-in rule hides it.
+    static let directReviewRequestedKeys: Set<PullRequestKey> = [
+        PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287),
+        PullRequestKey(owner: "northwind", repo: "billing", number: 442),
+    ]
+
+    /// The sample Reviews bucket, merged with the sample inbox, before the
+    /// inbox rules run.
     static func reviewQueue(seen: ReviewSeenMarks = ReviewSeenMarks()) -> ReviewQueue {
         ReviewQueueBuilder.queue(
             reviewRequested: reviewRequestedPullRequests,
             authored: authoredPullRequests,
             links: reviewLinks,
             notifications: items,
-            seen: seen
+            seen: seen,
+            directReviewRequested: directReviewRequestedKeys
         )
     }
 

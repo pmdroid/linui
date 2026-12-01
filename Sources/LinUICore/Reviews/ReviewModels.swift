@@ -172,19 +172,24 @@ public struct ReviewRow: Equatable, Sendable, Identifiable {
     /// Unread Linear notifications about this pull request's issues, for
     /// marking them read in Linear when the row is opened.
     public var unreadNotificationIDs: [String]
+    /// Whether I was asked personally or only through a team. Always
+    /// `.unknown` on the Authored tab.
+    public var route: ReviewRequestRoute
 
     public init(
         pullRequest: ReviewPullRequest,
         tab: ReviewTab,
         linkedIssues: [LinkedIssue] = [],
         isUnread: Bool = true,
-        unreadNotificationIDs: [String] = []
+        unreadNotificationIDs: [String] = [],
+        route: ReviewRequestRoute = .unknown
     ) {
         self.pullRequest = pullRequest
         self.tab = tab
         self.linkedIssues = linkedIssues
         self.isUnread = isUnread
         self.unreadNotificationIDs = unreadNotificationIDs
+        self.route = route
     }
 
     /// Unique across tabs, because one pull request can sit in both.
