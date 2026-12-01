@@ -44,7 +44,7 @@ The welcome screen's **Sign in with Linear** button starts an OAuth 2.0 authoriz
    - **http://localhost** (development, the current `OAuthClientConfig.bundled`): `LoopbackRedirectServer` listens on `127.0.0.1` and `::1`, port 8787, for the length of the sign-in. It answers `GET /oauth/callback` with a 302 to `com.pmdroid.linui://oauth/callback`, passing on only `code`, `state`, `error` and `error_description`. The session captures that URL. If another app holds the port, the welcome screen says so before the browser opens.
 3. The reply's `state` is compared with the one sent before anything else in it is used. A reply with a different or missing `state` is dropped, and nothing is sent to Linear. `error=access_denied`, other OAuth errors, a closed window and a busy port each show their own line on the welcome screen (`LinearSignInError`).
 4. `OAuthTokenClient.exchange` posts the code as a form to `https://api.linear.app/oauth/token`: `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id` and `code_verifier`. No client secret is sent.
-5. `TokenStore` saves the tokens, the app switches to the inbox, and `AuthSession` loads the `viewer` for Settings and the offline cache.
+5. `LinearWorkspaceGrants` asks Linear's `viewer` with the new access token which workspace the grant is for, and saves the tokens in that workspace's own `TokenStore` and Keychain item. The app switches to that workspace's inbox. A grant whose workspace can't be loaded is revoked and the sign-in fails.
 
 `LinearSignInFlow` runs these steps, and `Tests/LinearAPITests/SignInTests.swift` and `SignInFlowTests.swift` cover them, including the localhost redirect over a real socket.
 
@@ -104,17 +104,30 @@ To change the Apple team or bundle ID, update `AppIdentity` in the same Swift fi
 
 Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a three-pane inbox filled with the fictional Northwind workspace. Its issues load after a short fake delay, so the loading and cached paths are visible.
 
+## Workspaces
+
+LinUI can be signed in to several Linear workspaces at once and shows one at a time.
+
+- **Switching.** The sidebar header names the shown workspace and opens a menu of every signed-in workspace, the sample workspace, **Add Linear Workspace…** and **Manage Accounts…**. Choosing a workspace stops the poller and starts one with that workspace's token store, offline cache and inbox controller, so the inbox, projects, issue detail, replies and triage only ever see that workspace's rows. The last shown workspace is shown again at the next launch.
+- **Adding.** **Add Linear Workspace…** (header menu, or Settings › Accounts) runs the same OAuth sign-in. Linear's authorize page chooses the workspace. Signing in to a workspace that is already signed in replaces only its tokens.
+- **Signing out.** Settings › Accounts signs out of one workspace (**Sign Out…** on its row) or all of them. Signing out of one revokes its grant, deletes its Keychain item and its cached inbox, and leaves the others signed in. Signing out of the last one, or **Sign Out of All…**, is the full sign-out below and returns to the welcome screen.
+- **Per-workspace settings.** Inbox rules, agent settings and learned mute suggestions belong to the Linear user of each workspace. Switching stashes the shown user's copy (`account.<key>.<user id>` in `UserDefaults`) and brings back the other's (`AccountStash`).
+- **Sample workspace.** **Browse the sample workspace** is a separate mode without tokens. It is in the header menu too, and browsing it leaves the signed-in workspaces signed in.
+- **Model.** `LinearWorkspaces` (in `LinearAPI`, tested on Linux) holds the list, the selection and each workspace's store and cache; `AuthSession` (in `LinUIFeatures`) maps it to the screens. `Tests/LinearAPITests/LinearWorkspacesTests.swift` covers two grants, switching, the legacy migration and sign-out of one vs all. `FinearWorkspacesTests` signs in to both of finear's fixture organizations through its consent page when `LINUI_FINEAR_URL` is set.
+
 ## Tokens
 
-`TokenStore` (in `LinearAPI`) owns the Linear OAuth tokens:
+`TokenStore` (in `LinearAPI`) owns one workspace's Linear OAuth tokens. `LinearWorkspaceGrants` keeps one per signed-in workspace:
 
-- The access token, refresh token, and expiry are one generic-password item (service `com.pmdroid.linui.linear-oauth`, account `linear`, named "LinUI Linear sign-in"), rewritten after each refresh. A relaunch reads it and skips sign-in. Where the item lives is described under Keychain below.
+- The access token, refresh token, and expiry are one generic-password item (service `com.pmdroid.linui.linear-oauth`, account = the workspace id, named "LinUI Linear sign-in"), rewritten after each refresh. A relaunch reads every item and skips sign-in. Where the items live is described under Keychain below.
+- Builds before multi-workspace sign-in kept their one grant under account `linear`. On the first launch after the upgrade the app asks Linear which workspace it belongs to, writes it under that workspace's id and deletes the `linear` item. Offline, the grant keeps working from the old item until the move succeeds.
+- Refresh, revoke and expiry of one workspace's tokens never touch another workspace's item.
 - A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
 - A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
 - When the Keychain refuses to save a refreshed pair, Linear has already rotated the refresh token, so the store keeps the new pair in memory and the session keeps working. It doesn't pretend the pair is saved: `TokenStore.saveStatus` turns `.unsaved`, the main window and Settings › Accounts show a warning with **Try Again**, and the store tries the write again on the next request after a minute. A failed save during sign-in fails the sign-in and shows the Keychain error.
-- When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), the item is deleted and the app returns to the welcome screen.
-- **Sign Out** (app menu, or Settings → Accounts) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
-- Sign-out (and a refused refresh token) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
+- When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), that workspace's item and cache are deleted. The other workspaces stay signed in and Settings › Accounts says which one ended; without another one the app returns to the welcome screen.
+- **Sign Out** (app menu, or Settings → Accounts) posts each refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+- Signing out of every workspace (and a refused refresh token of the last one) also deletes cached account data listed in `LocalAccountData`: the app's Caches folder, `Application Support/com.pmdroid.linui/Account`, and `UserDefaults` keys that start with `account.` (plus a few named keys). Features that cache account data must write there. Preferences such as poll intervals stay.
 
 Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
 
@@ -136,7 +149,7 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
 - **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
-- **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
+- **Accounts**: every signed-in Linear workspace with its user and email, loaded with the `viewer` query by `LinearViewerClient`, **Show** to switch to it and **Sign Out…** for that workspace alone; **Add Workspace…**; and **Sign Out of All…** (see Workspaces and Tokens). Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
 ## GitHub sign-in
 
@@ -224,7 +237,7 @@ Linear's schema also has `notificationCreated` / `notificationUpdated` / `notifi
 
 ## Offline cache
 
-Signed in, the window draws the last synced inbox and the issues you opened before the first poll returns, so a launch without network still shows them. `SwiftDataWorkspaceCache` (in `LinUIFeatures`) keeps them in a SwiftData store under `~/Library/Application Support/<bundle id>/Account/WorkspaceCache/`:
+Signed in, the window draws the last synced inbox and the issues you opened before the first poll returns, so a launch without network still shows them. `SwiftDataWorkspaceCache` (in `LinUIFeatures`) keeps them in a SwiftData store per workspace, under `~/Library/Application Support/<bundle id>/Account/WorkspaceCaches/<workspace id>/` (`SwiftDataWorkspaceCaches`). The single store older builds wrote (`Account/WorkspaceCache/`) is read until its grant moves to its workspace, then deleted:
 
 | Model | Holds |
 | --- | --- |
@@ -245,7 +258,7 @@ After every successful poll, `WorkspaceReconciler` (in `LinUICore`) works out th
 
 `IssueDetailStore` writes each issue it fetches and starts with the cached ones, so an opened issue draws offline and refreshes when the network answers.
 
-The cache belongs to one Linear user. When `AuthSession` loads the account, it tells the cache the user ID; a cache written for another user is deleted. **Sign Out**, a refused refresh token, and a launch that finds no saved sign-in all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
+Each cache belongs to one workspace and its Linear user. When the account loads, the cache is told both (`workspace id/user id`, since the same person has a different user id in every workspace); a cache written for anyone else is deleted. Signing out of the workspace, a refused refresh token, and a launch that finds no saved sign-in for it all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
 
 ## Menu bar
 

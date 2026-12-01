@@ -15,7 +15,9 @@ public enum SignOutReason: Equatable, Sendable {
     case refreshRejected
 }
 
-/// Owns the Linear OAuth tokens for the running app.
+/// Owns one Linear workspace's OAuth tokens. `LinearWorkspaceGrants` keeps
+/// one store per signed-in workspace, so refreshing, revoking or losing one
+/// grant never touches another.
 ///
 /// - The access token, refresh token and expiry live in one persisted item
 ///   that is rewritten after every refresh.
@@ -33,8 +35,8 @@ public actor TokenStore {
     public static let defaultRefreshLeeway: TimeInterval = 5 * 60
     public static let saveRetryInterval: TimeInterval = 60
 
-    /// Sign-out events, for the one observer that switches the UI back to the
-    /// welcome screen.
+    /// Sign-out events, for the one observer (`LinearWorkspaceGrants`) that
+    /// drops the workspace.
     public nonisolated let signOuts: AsyncStream<SignOutReason>
     /// Changes of `saveStatus`, for the one observer that shows a warning
     /// while the latest tokens are only in memory.
@@ -43,7 +45,7 @@ public actor TokenStore {
     /// Whether the tokens in use are also in the Keychain.
     public private(set) var saveStatus: TokenSaveStatus = .saved
 
-    private let persistence: any TokenPersistence
+    private var persistence: any TokenPersistence
     private let client: OAuthTokenClient
     private let now: @Sendable () -> Date
     private let refreshLeeway: TimeInterval
@@ -97,6 +99,22 @@ public actor TokenStore {
     public func signIn(with newTokens: OAuthTokens) throws {
         try persistence.save(newTokens)
         replace(with: newTokens)
+        updateSaveStatus(.saved)
+    }
+
+    /// Saves the tokens to `destination`, then deletes the item they were in,
+    /// and keeps using `destination`. `LinearWorkspaceGrants` uses it to move
+    /// a grant from the legacy Keychain account to its workspace's account.
+    /// Throws `TokenStoreError.signedOut` without tokens, or the save error,
+    /// in which case nothing changes.
+    public func moveTokens(to destination: any TokenPersistence) throws {
+        guard let tokens else {
+            throw TokenStoreError.signedOut
+        }
+        try destination.save(tokens)
+        // A copy left behind is dropped as a duplicate on a later launch.
+        try? persistence.delete()
+        persistence = destination
         updateSaveStatus(.saved)
     }
 

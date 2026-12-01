@@ -41,6 +41,11 @@ public struct MuteRuleSuggestionStore {
         }
         defaults.set(data, forKey: Self.key)
     }
+
+    /// What was learned for other users while their workspace isn't selected.
+    public var stash: AccountStash<Snapshot> {
+        AccountStash(defaults: defaults, key: Self.key)
+    }
 }
 
 /// Learns from what the user archives or ignores and offers a mute rule for
@@ -96,14 +101,22 @@ public final class MuteRuleSuggester {
 
     // MARK: Account
 
-    /// Ties what was learned to `newUserID`. Anything learned for someone
-    /// else, or before the account was known (the sample workspace), is dropped.
+    /// Ties what was learned to `newUserID`. Anything learned before the
+    /// account was known is dropped. What was learned for another user
+    /// (another workspace) is stashed, and `newUserID`'s comes back.
     public func claim(userID newUserID: String) {
         guard userID != newUserID else {
             return
         }
-        signals = []
-        settled = []
+        if let previous = userID {
+            store.stash.put(
+                MuteRuleSuggestionStore.Snapshot(userID: previous, signals: signals, settled: settled),
+                for: previous
+            )
+        }
+        let stashed = store.stash.take(for: newUserID)
+        signals = stashed?.signals ?? []
+        settled = stashed?.settled ?? []
         offer = nil
         userID = newUserID
         save()

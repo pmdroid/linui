@@ -267,7 +267,11 @@ struct KeychainTokenPersistenceTests {
 
     @Test func savesUnderTheLinearServiceInTheLoginKeychain() throws {
         let keychain = FakeKeychain()
-        let persistence = KeychainTokenPersistence(backend: keychain, layout: .macOS)
+        let persistence = KeychainTokenPersistence(
+            account: KeychainTokenPersistence.legacyAccount,
+            backend: keychain,
+            layout: .macOS
+        )
 
         try persistence.save(tokens)
 
@@ -286,7 +290,11 @@ struct KeychainTokenPersistenceTests {
             service: "com.pmdroid.linui.github-oauth",
             in: .dataProtection
         )
-        let persistence = KeychainTokenPersistence(backend: keychain, layout: .macOS)
+        let persistence = KeychainTokenPersistence(
+            account: KeychainTokenPersistence.legacyAccount,
+            backend: keychain,
+            layout: .macOS
+        )
 
         #expect(try persistence.load() == tokens)
 

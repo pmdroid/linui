@@ -66,6 +66,31 @@ struct WorkspaceCacheSyncTests {
         #expect(await disk.snapshot?.ownerID == "u-2")
     }
 
+    /// The same person is a different user in each workspace, and a user id
+    /// alone doesn't name the workspace: the owner records both.
+    @Test func theOwnerIncludesTheWorkspace() async {
+        let disk = InMemoryWorkspaceCache(snapshot: WorkspaceSnapshot(
+            ownerID: "u-1",
+            items: [cacheItem("legacy")]
+        ))
+        let sync = WorkspaceCacheSync(cache: disk, now: { [now] in now })
+        _ = await sync.restore()
+
+        // A cache owned by the bare user id (before workspaces) is reset.
+        await sync.setOwner(workspaceID: "org-1", userID: "u-1")
+        #expect(await disk.snapshot?.ownerID == "org-1/u-1")
+        #expect(await disk.snapshot?.items.isEmpty == true)
+
+        await sync.record(items: [cacheItem("mine")])
+        await sync.setOwner(workspaceID: "org-1", userID: "u-1")
+        #expect(await disk.snapshot?.items.map(\.id) == ["mine"])
+
+        // Same user id, other workspace: not this cache's rows.
+        await sync.setOwner(workspaceID: "org-2", userID: "u-1")
+        #expect(await disk.snapshot?.ownerID == "org-2/u-1")
+        #expect(await disk.snapshot?.items.isEmpty == true)
+    }
+
     @Test func writesWaitForRestore() async {
         let disk = InMemoryWorkspaceCache()
         let sync = WorkspaceCacheSync(cache: disk)

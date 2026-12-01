@@ -1,7 +1,7 @@
 import Foundation
 
 /// The signed-in Linear user and the workspace the OAuth grant belongs to.
-public struct LinearAccount: Equatable, Sendable {
+public struct LinearAccount: Equatable, Sendable, Codable {
     public var userID: String
     /// Full name, for example "Pascal Matthiesen".
     public var name: String

@@ -7,9 +7,12 @@ import Observation
 /// The inbox for the whole app, shared by the main window, the menu bar and
 /// local notifications.
 ///
-/// It follows `AuthSession`:
-/// - signed in, it restores the offline cache, then polls Linear through the
-///   token store, so token refresh keeps running too
+/// It follows `AuthSession.inboxScope`:
+/// - signed in, it restores the selected workspace's offline cache, then
+///   polls Linear through that workspace's token store, so token refresh
+///   keeps running too. Switching workspaces stops that poller and starts
+///   one for the other workspace, with its own cache and controller, so no
+///   row of one workspace shows in another.
 /// - in the sample workspace, it polls the sample inbox
 /// - signed out, it polls nothing
 ///
@@ -26,6 +29,10 @@ public final class AppInbox {
     /// The rows as shown everywhere: the latest poll with read, snooze and
     /// archive changes on top. Nil exactly when `sync` is.
     public private(set) var controller: InboxController?
+    /// The Linear workspace `sync` polls. Nil in the sample workspace and
+    /// when `sync` is nil. The window takes its token store and cache from
+    /// here, so they always belong to the rows it shows.
+    public private(set) var workspace: LinearWorkspaces.Workspace?
     /// The offline cache the signed-in inbox started from. The window seeds
     /// its issue store with the cached issues.
     public private(set) var snapshot: WorkspaceSnapshot?
@@ -48,8 +55,9 @@ public final class AppInbox {
     @ObservationIgnored private let notifier: InboxNotifier?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var followedState: AuthSession.State?
-    /// Bumped on every state change, so a slow cache restore for an old
-    /// sign-in doesn't install its inbox.
+    @ObservationIgnored private var followedScope: AuthSession.InboxScope?
+    /// Bumped on every scope change, so a slow cache restore for an old
+    /// sign-in or workspace doesn't install its inbox.
     @ObservationIgnored private var generation = 0
     /// False until the app reports that it is frontmost; a login launch
     /// may never be.
@@ -151,8 +159,8 @@ public final class AppInbox {
 
     /// Re-registers after every change, because observation tracking fires once.
     private func followSession() {
-        let state = withObservationTracking {
-            session.state
+        let (state, scope) = withObservationTracking {
+            (session.state, session.inboxScope)
         } onChange: { [weak self] in
             guard let self else {
                 return
@@ -161,11 +169,12 @@ public final class AppInbox {
                 self.followSession()
             }
         }
-        follow(state)
+        follow(state, scope: scope)
     }
 
-    /// Scopes the rules and agent settings to the signed-in Linear user once
-    /// the account loads.
+    /// Scopes the rules and agent settings to the selected workspace's Linear
+    /// user once the account loads. Another workspace's user gets its own
+    /// (`claim(userID:)` stashes the previous user's).
     private func followAccount() {
         let userID = withObservationTracking {
             session.account?.userID
@@ -230,53 +239,64 @@ public final class AppInbox {
         triage?.inboxDidChange()
     }
 
-    private func follow(_ state: AuthSession.State) {
-        guard state != followedState else {
+    private func follow(_ state: AuthSession.State, scope: AuthSession.InboxScope) {
+        if state != followedState {
+            followedState = state
+            if state == .signedOut {
+                // Sign-out deleted the saved rules and agent settings with the account data.
+                rules.reset()
+                agent.reset()
+                ruleSuggestions.reset()
+            }
+        }
+        guard scope != followedScope else {
             return
         }
-        followedState = state
-        if state == .signedOut {
-            // Sign-out deleted the saved rules and agent settings with the account data.
-            rules.reset()
-            agent.reset()
-            ruleSuggestions.reset()
-        }
+        followedScope = scope
         generation += 1
         sync?.stop()
         sync = nil
+        workspace = nil
         triage?.shutdown()
         triage = nil
         triageSettings = nil
         controller = nil
         snapshot = nil
-        switch state {
-        case .signedIn:
-            restoreThenPoll(generation: generation)
-        case .sampleWorkspace:
-            install(.sample(), sample: true)
-        case .restoring, .signedOut:
+        switch scope {
+        case let .workspace(id):
+            if let workspace = session.workspaces.workspace(id) {
+                restoreThenPoll(workspace, generation: generation)
+            }
+        case .sample:
+            install(.sample(), for: nil)
+        case .none:
             break
         }
     }
 
     /// Reading the cache is local and quick; the first poll then reconciles it.
-    private func restoreThenPoll(generation: Int) {
-        let session = session
+    private func restoreThenPoll(_ workspace: LinearWorkspaces.Workspace, generation: Int) {
         Task {
-            let restored = await session.cache?.restore()
+            let restored = await workspace.cache?.restore()
             guard generation == self.generation else {
                 return
             }
             snapshot = restored
-            install(.linear(
-                tokenStore: session.tokenStore,
-                initialItems: restored?.items ?? [],
-                cache: session.cache
-            ))
+            install(
+                .linear(
+                    tokenStore: workspace.tokenStore,
+                    initialItems: restored?.items ?? [],
+                    cache: workspace.cache
+                ),
+                for: workspace
+            )
         }
     }
 
-    private func install(_ sync: InboxSync, sample: Bool = false) {
+    /// - Parameter workspace: the Linear workspace `sync` polls; nil for the
+    ///   sample workspace.
+    private func install(_ sync: InboxSync, for workspace: LinearWorkspaces.Workspace?) {
+        let sample = workspace == nil
         let controller = InboxController(
             items: sync.items,
             actions: sync.actions,
@@ -284,7 +304,8 @@ public final class AppInbox {
             exceptions: rules.exceptions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
-        let triage = sample ? Self.sampleTriage(for: controller) : liveTriage(for: controller)
+        let triage = workspace.map { liveTriage(for: controller, tokenStore: $0.tokenStore) }
+            ?? Self.sampleTriage(for: controller)
         let notifier = notifier
         sync.onSynced = { [weak controller, weak triage] items, diff in
             guard let controller else {
@@ -302,6 +323,7 @@ public final class AppInbox {
         notifier?.connect(controller: controller, actions: sync.actions)
         learn(from: controller, triage: triage)
         self.sync = sync
+        self.workspace = workspace
         self.controller = controller
         self.triage = triage
         if !sample {
@@ -332,8 +354,8 @@ public final class AppInbox {
 
     /// Triage for the signed-in inbox. The backend comes from the agent
     /// settings (`applyAgentSettings`); it starts once the account loads.
-    private func liveTriage(for controller: InboxController) -> TriageCoordinator {
-        let authorized = AuthorizedTransport(tokenStore: session.tokenStore, base: URLSessionTransport())
+    private func liveTriage(for controller: InboxController, tokenStore: TokenStore) -> TriageCoordinator {
+        let authorized = AuthorizedTransport(tokenStore: tokenStore, base: URLSessionTransport())
         let triage = TriageCoordinator(
             inbox: controller,
             backend: nil,

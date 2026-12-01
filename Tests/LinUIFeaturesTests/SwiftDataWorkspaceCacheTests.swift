@@ -128,6 +128,35 @@ struct SwiftDataWorkspaceCacheTests {
         #expect(try await other.load()?.items.map(\.id) == ["b"])
     }
 
+    /// Each workspace gets its own store, so one workspace's rows never
+    /// show in another's inbox, and removing one leaves the others. A store
+    /// is locked while open, so each one is written and closed first.
+    @Test func eachWorkspaceHasItsOwnStore() async throws {
+        let account = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: account) }
+        let caches = SwiftDataWorkspaceCaches(accountDirectory: account)
+        let root = account.appending(path: "WorkspaceCaches")
+        // Left by a build from before multi-workspace sign-in.
+        let legacy = account.appending(path: "WorkspaceCache")
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        for (workspaceID, rowID) in [("org-1", "w1-a"), ("org-2", "w2-a")] {
+            let cache = SwiftDataWorkspaceCache(directory: root.appending(path: workspaceID))
+            let sync = WorkspaceCacheSync(cache: cache, now: { [now] in now })
+            _ = await sync.restore()
+            await sync.record(items: [row(rowID)])
+            await cache.close()
+        }
+
+        #expect(await caches.cache(for: "org-1").restore()?.items.map(\.id) == ["w1-a"])
+        #expect(await caches.cache(for: "org-2").restore()?.items.map(\.id) == ["w2-a"])
+
+        caches.removeCaches(keeping: ["org-2"])
+        let exists = { (url: URL) in FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) }
+        #expect(!exists(root.appending(path: "org-1")))
+        #expect(exists(root.appending(path: "org-2")))
+        #expect(!exists(legacy))
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory
             .appending(path: "LinUIWorkspaceCacheTests-\(UUID().uuidString)", directoryHint: .isDirectory)

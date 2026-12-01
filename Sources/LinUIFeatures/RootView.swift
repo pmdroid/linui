@@ -30,8 +30,10 @@ public struct RootView: View {
                 // Nil while the offline cache is read, which is local and quick.
                 if let sync = inbox.sync, let controller = inbox.controller {
                     mainWindow(sync: sync, controller: controller)
-                        // A new sign-in or the sample workspace starts a fresh window state.
+                        // A new sign-in, another workspace or the sample
+                        // workspace starts a fresh window state.
                         .id(ObjectIdentifier(sync))
+                        .environment(\.workspaceSwitcher, switcher)
                 } else {
                     loading
                 }
@@ -81,23 +83,41 @@ public struct RootView: View {
             .background(LinUITheme.window)
     }
 
+    /// The sidebar header's workspace menu.
+    private var switcher: WorkspaceSwitcher {
+        let session = inbox.session
+        return WorkspaceSwitcher(
+            state: session.switcher,
+            canAddWorkspace: session.canSignIn,
+            isAddingWorkspace: session.isSigningIn,
+            select: { session.select(workspaceID: $0) },
+            browseSampleWorkspace: { session.browseSampleWorkspace() },
+            addWorkspace: { authenticate in
+                Task { await session.signIn(authenticate: authenticate) }
+            }
+        )
+    }
+
+    /// Signed in, everything Linear goes through the token store and cache
+    /// of the workspace `inbox` polls, so the window never pairs one
+    /// workspace's rows with another's token.
     @ViewBuilder
     private func mainWindow(sync: InboxSync, controller: InboxController) -> some View {
         let session = inbox.session
-        if session.state == .signedIn {
+        if let workspace = inbox.workspace {
             MainWindow(
                 sync: sync,
                 identity: session.sidebarIdentity,
                 controller: controller,
-                replies: .linear(tokenStore: session.tokenStore),
+                replies: .linear(tokenStore: workspace.tokenStore),
                 issues: .linear(
-                    tokenStore: session.tokenStore,
+                    tokenStore: workspace.tokenStore,
                     restored: inbox.snapshot.map { Array($0.issues.values) } ?? [],
-                    cache: session.cache
+                    cache: workspace.cache
                 ),
                 reviews: github.map { ReviewQueueSync.live(
                     github: $0.tokenStore,
-                    linear: session.tokenStore
+                    linear: workspace.tokenStore
                 ) },
                 rules: inbox.rules,
                 triage: inbox.triage,
