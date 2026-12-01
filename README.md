@@ -70,6 +70,8 @@ Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
+docs/                         API spike results
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, and polling
 ```
 
@@ -97,6 +99,8 @@ Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) po
 Change both intervals under **Settings → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. `InboxDiff.newUnread` lists the rows a local notification should announce later. It stays empty on the first load. The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
+
+Linear's schema also has `notificationCreated` / `notificationUpdated` / `notificationArchived` subscriptions over `wss://api.linear.app/graphql`. They are undocumented and unverified with an OAuth token, so LinUI does not use them. [docs/realtime-subscriptions.md](docs/realtime-subscriptions.md) has the evidence, the probe script to run with a real token, and the question for Linear.
 
 ## Replies
 
