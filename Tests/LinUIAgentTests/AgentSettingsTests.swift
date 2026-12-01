@@ -151,7 +151,10 @@ struct AgentSettingsTests {
 
     @Test func thePrivacyNoteNamesWhatIsSent() {
         let note = AgentPrivacyNote.text
-        for phrase in ["notification text", "issue titles", "comments", "pull request metadata", "OpenAI"] {
+        for phrase in [
+            "notification text", "issue titles", "comments", "pull request metadata", "commit messages",
+            "diff (the changed code)", "OpenAI",
+        ] {
             #expect(note.contains(phrase))
         }
     }

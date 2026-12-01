@@ -93,13 +93,15 @@ public enum AgentBackendKind: String, CaseIterable, Codable, Sendable, Identifia
 public enum AgentPrivacyNote {
     /// Bump when the note changes in a way users must read again; an older
     /// acknowledgement then no longer enables the agent.
-    public static let version = 1
+    /// Version 2 (guided review): pull request diffs and commit messages are sent too.
+    public static let version = 2
 
     public static let text = """
     When the agent is on, triage sends notification text, issue titles, descriptions and comments, \
-    and, when you review, pull request metadata to the selected agent. It never gets your Linear or \
-    GitHub tokens, and it can't change anything in Linear or GitHub: you apply or dismiss each \
-    suggestion yourself. Codex via ACP runs on this Mac, but Codex usually sends that text on to \
-    OpenAI through your existing Codex, ChatGPT or API login.
+    and linked pull request metadata to the selected agent. Guided review sends the pull request's \
+    title, description, commit messages and diff (the changed code), and the linked issue's title and \
+    description. The agent never gets your Linear or GitHub tokens, and it can't change anything in \
+    Linear or GitHub: you apply or dismiss each suggestion yourself. Codex via ACP runs on this Mac, \
+    but Codex usually sends that text on to OpenAI through your existing Codex, ChatGPT or API login.
     """
 }
