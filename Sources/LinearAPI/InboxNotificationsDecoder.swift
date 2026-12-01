@@ -136,6 +136,23 @@ private struct WireIssue: Decodable {
     var title: String
     var url: String?
     var project: WireProject?
+    var team: WireTeam?
+    var labels: WireLabelConnection?
+}
+
+private struct WireTeam: Decodable {
+    var id: String?
+    var key: String?
+    var name: String?
+}
+
+private struct WireLabelConnection: Decodable {
+    var nodes: [WireLabel]
+}
+
+private struct WireLabel: Decodable {
+    var name: String
+    var color: String?
 }
 
 private struct WireProject: Decodable {
@@ -182,7 +199,14 @@ extension InboxItem {
             pullRequestID: node.pullRequestId,
             commentID: node.comment?.id,
             commentParentID: node.comment?.parent?.id ?? node.parentComment?.id,
-            url: Self.url(for: node)
+            url: Self.url(for: node),
+            teamID: node.issue?.team?.id,
+            teamKey: node.issue?.team?.key,
+            teamName: node.issue?.team?.name,
+            issueLabels: node.issue?.labels.map { connection in
+                connection.nodes.map { IssueLabel(name: $0.name, color: $0.color ?? "#8A8F98") }
+            },
+            actorIsBot: node.actor == nil && node.botActor != nil
         )
     }
 

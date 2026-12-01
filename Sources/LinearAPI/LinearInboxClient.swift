@@ -51,7 +51,8 @@ public struct LinearInboxClient: InboxFetching {
     /// sidebar bucket. `category` is Linear's notification reason (mentions,
     /// reviews, …) and only picks the row icon. Project `color` and `icon`
     /// draw the sidebar marker. The issue comment's `id` and `parent` let the
-    /// detail pane reply in its thread.
+    /// detail pane reply in its thread. The issue's `team`, its first 10
+    /// `labels` and `botActor` feed the local inbox rules.
     public static let inboxQuery = """
     query LinUIInbox($first: Int!, $after: String) {
       inboxNotifications(first: $first, after: $after) {
@@ -70,7 +71,12 @@ public struct LinearInboxClient: InboxFetching {
             reactionEmoji
             comment { ...LinUIComment parent { ...LinUIComment } }
             parentComment { ...LinUIComment }
-            issue { id identifier title url project { ...LinUIProject } }
+            issue {
+              id identifier title url
+              project { ...LinUIProject }
+              team { id key name }
+              labels(first: 10) { nodes { name color } }
+            }
           }
           ... on ProjectNotification {
             reactionEmoji
