@@ -128,6 +128,13 @@ public final class AuthSession {
         signInFlow?.receive(url) ?? false
     }
 
+    /// What the sidebar names: Northwind in the sample workspace, otherwise
+    /// the loaded account (the one Settings › Accounts shows) or a
+    /// placeholder until it loads.
+    public var sidebarIdentity: SidebarIdentity {
+        SidebarIdentity(isSampleWorkspace: state == .sampleWorkspace, account: account)
+    }
+
     /// Sign Out also leaves the sample workspace.
     public var canSignOut: Bool {
         (state == .signedIn || state == .sampleWorkspace) && !isSigningOut

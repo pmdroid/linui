@@ -7,6 +7,8 @@ public struct MainWindow: View {
     /// The polled inbox. `AppInbox` owns, starts and tunes it, so closing the
     /// window doesn't stop polling.
     private let sync: InboxSync
+    /// The workspace and person the sidebar names.
+    let identity: SidebarIdentity
     /// Rows as shown: the latest poll with read, snooze, and archive changes on
     /// top. Shared with the menu bar through `AppInbox`.
     @State var controller: InboxController
@@ -58,6 +60,8 @@ public struct MainWindow: View {
     /// - Parameters:
     ///   - sync: the polled inbox. `AppInbox` starts and stops it; the window
     ///     only reads it and asks for refreshes.
+    ///   - identity: the sidebar's workspace and person, from
+    ///     `AuthSession.sidebarIdentity`.
     ///   - controller: the shared rows and actions from `AppInbox`, kept for
     ///     the life of the window. Nil builds one over `sync.actions`, for
     ///     previews.
@@ -75,6 +79,7 @@ public struct MainWindow: View {
     ///   - ruleSuggestions: the mute rule offers to show. Nil shows none.
     public init(
         sync: InboxSync,
+        identity: SidebarIdentity,
         controller: InboxController? = nil,
         replies: ReplyComposer? = nil,
         issues: IssueDetailStore? = nil,
@@ -89,6 +94,7 @@ public struct MainWindow: View {
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
         self.sync = sync
+        self.identity = identity
         _controller = State(initialValue: controller)
         _replies = State(initialValue: replies ?? .sample())
         _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
@@ -121,6 +127,7 @@ public struct MainWindow: View {
         let outline: InboxOutline = controller.outline
         return NavigationSplitView(preferredCompactColumn: $compactColumn) {
             SidebarView(
+                identity: identity,
                 outline: outline,
                 status: sync.status,
                 reviewsUnreadCount: reviewQueue.unreadCount,
@@ -420,5 +427,5 @@ public struct MainWindow: View {
 }
 
 #Preview("Main window") {
-    MainWindow(sync: .sample())
+    MainWindow(sync: .sample(), identity: .sample)
 }
