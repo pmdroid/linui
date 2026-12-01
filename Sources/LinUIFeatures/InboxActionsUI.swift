@@ -8,11 +8,18 @@ struct InboxActionHandlers {
     var snoozeCustom: @MainActor (InboxItem.ID) -> Void
     var archive: @MainActor (InboxItem.ID) -> Void
     var archiveAllForIssue: @MainActor (InboxItem.ID) -> Void
+    /// Marks several selected rows read (`true`) or unread in one change.
+    var setRead: @MainActor ([InboxItem.ID], Bool) -> Void
+    /// Archives several selected rows with one undo.
+    var archiveSelection: @MainActor ([InboxItem.ID]) -> Void
 }
 
 /// The focused window's selection and actions, read by `InboxActionCommands`.
 struct InboxFocusedActions {
+    /// The open row.
     var selection: InboxItem?
+    /// Every selected row, in list order. More than one makes the menu act on all of them.
+    var selectedItems: [InboxItem] = []
     var handlers: InboxActionHandlers
     var canUndoArchive: Bool
     var undoArchive: @MainActor () -> Void
@@ -70,11 +77,7 @@ public struct InboxActionCommands: Commands {
 
     public var body: some Commands {
         CommandMenu("Notification") {
-            Button(actions?.selection?.isUnread == false ? "Mark as Unread" : "Mark as Read") {
-                perform { $0.handlers.toggleRead($1.id) }
-            }
-            .keyboardShortcut(InboxShortcut.toggleRead)
-            .disabled(actions?.selection == nil)
+            readButtons
 
             Menu("Snooze") {
                 ForEach(SnoozePreset.allCases) { preset in
@@ -88,27 +91,60 @@ public struct InboxActionCommands: Commands {
                 }
                 .keyboardShortcut(InboxShortcut.snoozeCustom)
             }
-            .disabled(actions?.selection == nil)
+            .disabled(actions?.selection == nil || bulk != nil)
 
             Divider()
 
-            Button("Archive") {
-                perform { $0.handlers.archive($1.id) }
+            Button(bulk.map { "Archive \($0.items.count) Notifications" } ?? "Archive") {
+                if let actions, let bulk {
+                    actions.handlers.archiveSelection(bulk.ids)
+                } else {
+                    perform { $0.handlers.archive($1.id) }
+                }
             }
             .keyboardShortcut(InboxShortcut.archive)
-            .disabled(actions?.selection == nil)
+            .disabled(actions?.selection == nil && bulk == nil)
 
             Button("Archive All for Issue") {
                 perform { $0.handlers.archiveAllForIssue($1.id) }
             }
             .keyboardShortcut(InboxShortcut.archiveAllForIssue)
-            .disabled(actions?.selection?.issueID == nil)
+            .disabled(actions?.selection?.issueID == nil || bulk != nil)
 
             Button("Undo Archive") {
                 actions?.undoArchive()
             }
             .keyboardShortcut(InboxShortcut.undoArchive)
             .disabled(actions?.canUndoArchive != true)
+        }
+    }
+
+    /// The selection when more than one row is selected.
+    private var bulk: InboxBulkSelection? {
+        InboxBulkSelection(actions?.selectedItems ?? [])
+    }
+
+    /// ⇧⌘U toggles the open row. With several rows it marks them all read
+    /// while any is unread, else all unread; the other direction is listed too.
+    @ViewBuilder
+    private var readButtons: some View {
+        if let actions, let bulk {
+            Button("Mark \(bulk.items.count) as Read") {
+                actions.handlers.setRead(bulk.ids, true)
+            }
+            .keyboardShortcut(bulk.hasUnread ? InboxShortcut.toggleRead : nil)
+            .disabled(!bulk.hasUnread)
+            Button("Mark \(bulk.items.count) as Unread") {
+                actions.handlers.setRead(bulk.ids, false)
+            }
+            .keyboardShortcut(bulk.hasUnread ? nil : InboxShortcut.toggleRead)
+            .disabled(!bulk.hasRead)
+        } else {
+            Button(actions?.selection?.isUnread == false ? "Mark as Unread" : "Mark as Read") {
+                perform { $0.handlers.toggleRead($1.id) }
+            }
+            .keyboardShortcut(InboxShortcut.toggleRead)
+            .disabled(actions?.selection == nil)
         }
     }
 
@@ -155,9 +191,20 @@ struct InboxRowMenu: View {
 /// Toolbar buttons for the selected row.
 struct InboxToolbarButtons: View {
     var selection: InboxItem?
+    /// Every selected row. With more than one, read and archive act on all of them.
+    var selectedItems: [InboxItem] = []
     var handlers: InboxActionHandlers
 
     var body: some View {
+        if let bulk = InboxBulkSelection(selectedItems) {
+            InboxBulkButtons(bulk: bulk, handlers: handlers, iconsOnly: true)
+        } else {
+            singleRowButtons
+        }
+    }
+
+    @ViewBuilder
+    private var singleRowButtons: some View {
         Button {
             if let selection {
                 handlers.toggleRead(selection.id)

@@ -7,7 +7,8 @@ import SwiftUI
 ///
 /// The Muted list shares `itemID` with the other lists. A Linear row's id is
 /// its notification id, so the toolbar, menu commands and auto-mark-read
-/// work on it as anywhere else.
+/// work on it as anywhere else. Selecting several Linear rows enables the
+/// same bulk actions as the inbox list.
 extension MainWindow {
     /// The Reviews bucket split by the rules: what Reviews lists, and what
     /// Muted lists.
@@ -42,7 +43,8 @@ extension MainWindow {
         MutedListView(
             muted: mutedInbox,
             mode: $mutedMode,
-            entryID: $itemID.showingSelection(.detail, in: $compactColumn),
+            selection: selectionBinding,
+            openID: itemID,
             actions: mutedActions
         )
     }

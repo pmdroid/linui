@@ -37,7 +37,10 @@ public struct MainWindow: View {
     @State var bucketID: InboxBucketID
     /// The open row: a notification id, or in Muted a `MutedEntry.ID`.
     @State var itemID: InboxItem.ID?
-    @State private var filters = InboxFilters()
+    /// The rows selected with it, for bulk actions. Only counts while its
+    /// latest pick is `itemID`; see `MainWindow+Selection`.
+    @State var picks = InboxMultiSelection()
+    @State var filters = InboxFilters()
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
     @State private var pendingReveal: InboxItem.ID?
@@ -153,9 +156,12 @@ public struct MainWindow: View {
             InboxListView(
                 bucket: outline.bucket(id: bucketID),
                 items: visibleItems(in: bucketID),
-                itemID: $itemID.showingSelection(.detail, in: $compactColumn),
+                selection: selectionBinding,
+                openID: itemID,
                 filter: filterBinding,
                 handlers: handlers,
+                markAllCount: markAllReadTargets.count,
+                onMarkAllRead: markAllRead,
                 triage: triageControls
             )
         }
@@ -181,7 +187,7 @@ public struct MainWindow: View {
     private func actionToolbar(_ content: some View) -> some View {
         content.toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                InboxToolbarButtons(selection: selectedItem, handlers: handlers)
+                InboxToolbarButtons(selection: selectedItem, selectedItems: selectedItems, handlers: handlers)
             }
         }
     }
@@ -255,7 +261,10 @@ public struct MainWindow: View {
                 keepSelectionVisible()
             }
             .onChange(of: itemID) { (_: InboxItem.ID?, newID: InboxItem.ID?) in
-                _ = controller.didOpen(id: newID, autoMarkRead: autoMarkRead)
+                // Picking rows for a bulk action doesn't read them.
+                if selectedIDs.count <= 1 {
+                    _ = controller.didOpen(id: newID, autoMarkRead: autoMarkRead)
+                }
                 openMutedReview(newID)
             }
     }
@@ -368,7 +377,9 @@ public struct MainWindow: View {
                 let ids = controller.items.filter { $0.issueID == issueID }.map(\.id)
                 moveSelection(awayFrom: Set(ids))
                 controller.archiveAllForIssue(of: id)
-            }
+            },
+            setRead: { ids, read in _ = controller.setRead(read, ids: ids) },
+            archiveSelection: { ids in archiveSelection(ids) }
         )
     }
 
@@ -376,6 +387,7 @@ public struct MainWindow: View {
         // While the custom snooze sheet is open, menu shortcuts must not act on the row behind it.
         InboxFocusedActions(
             selection: customSnooze == nil ? selectedItem : nil,
+            selectedItems: customSnooze == nil ? selectedItems : [],
             handlers: handlers,
             canUndoArchive: customSnooze == nil && controller.undoableArchive != nil,
             undoArchive: { _ = controller.undoArchive() }
@@ -407,7 +419,7 @@ public struct MainWindow: View {
 
     /// With Unread on, the open row stays listed after it is marked read, so opening it
     /// does not make it jump away.
-    private func visibleItems(in bucket: InboxBucketID) -> [InboxItem] {
+    func visibleItems(in bucket: InboxBucketID) -> [InboxItem] {
         let items = controller.outline.bucket(id: bucket)?.items ?? []
         let visible = filters[bucket].apply(to: items)
         guard let itemID, !visible.contains(where: { $0.id == itemID }),
