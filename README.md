@@ -251,7 +251,7 @@ Clicking a row opens the main window on that notification through the same `linu
 
 Closing the last window leaves LinUI running in the menu bar, and it leaves the Dock and the app switcher until a window opens again. `AppInbox` owns the poller and the optimistic `InboxController`, so polling, token refresh, the offline cache and local notifications keep working with no window, and the badge, the popover and the sidebar always show the same rows. To quit, use **Quit LinUI** in the popover's ⋯ menu, or ⌘Q while the window is open. **Settings → General → Open LinUI at login** registers the app with `SMAppService`. If macOS asks for approval, Settings links to Login Items. The setting is stored by macOS, so a change made in System Settings shows up in LinUI too.
 
-Linear has no mutation that marks the whole inbox read (`notificationMarkReadAll` is scoped to one issue or project). `LinearInboxActions.markRead` sends one request with an aliased `inboxNotificationUpdate(id:, input: { read: true })` per row, in batches of 50. Each call marks a whole notification stack read, the way the inbox groups it. `InboxController.markRead(ids:)` changes the rows at once. If Linear refuses, they turn unread again and the popover and window show the error.
+Linear has no mutation that marks the whole inbox read (`notificationMarkReadAll` is scoped to one issue or project). `LinearInboxActions.markRead` sends one request with an aliased `inboxNotificationUpdate(id:, input: { read: true })` per row, in batches of 50. Each call marks a whole notification stack read, the way the inbox groups it. `InboxController.markRead(ids:)` changes the rows at once; the main window's Mark all as read uses the same call. If Linear refuses, they turn unread again and the popover and window show the error.
 
 ## Replies
 
@@ -323,7 +323,23 @@ Tomorrow and next week end at 9:00 local time. Next week means the coming Monday
 
 Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the controller asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
 
-**Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
+**Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read. Rows picked into a multi-selection are not marked read.
+
+### Mark all as read and multi-select
+
+The check-mark button in the list header is **Mark all as read** for the inbox on screen: All, one project, No project or Other. It marks the unread rows that inbox lists with its All / Unread filter, and is disabled when there are none. Muted rows are only in Muted, so it never marks them. The menu bar popover keeps its own **Mark all read**, scoped to its own filter.
+
+The inbox and Muted lists multi-select: ⌘-click adds or drops a row, ⇧-click selects a range, and ⌘A (Edit › Select All) selects every listed row. The detail pane shows the row picked last (`InboxMultiSelection` in `LinUICore`). With two or more rows selected, a bar above the list, the context menu, the toolbar and the **Notification** menu offer **Mark as read**, **Mark as unread** and **Archive** for all of them. ⇧⌘U marks them all read while any is unread, else all unread, and ⌘⌫ archives them. Snooze and Archive all for issue stay single-row. In Muted, bulk actions apply to the Linear rows of the selection, not to review rows.
+
+| Bulk action | Linear mutation |
+| --- | --- |
+| Mark as read / unread | one aliased `inboxNotificationUpdate(id:, input: { read })` per row, 50 per request (`LinUIMarkRead`, `LinUIMarkUnread`) |
+| Archive | one aliased `notificationArchive(id:)` per row, 50 per request (`LinUIArchive`) |
+| Undo archive | `notificationUnarchive(id)` for each archived notification |
+
+A bulk change is one optimistic change: every row changes at once, and a failed request puts all of them back and shows the error banner. A bulk archive has one undo, "Archived N notifications", for the usual 5 seconds or ⌃⌘Z. There is no Delete: Linear's API has no mutation that deletes a notification (`notificationSubscriptionDelete` is about subscriptions), so Archive is the way to remove rows. The sample workspace's `SampleInbox` handles the same batched calls in memory.
+
+`FinearBulkInboxTests` runs the same paths against [finear](https://github.com/pmdroid/finear): it marks all read in one project, archives rows from several inboxes together, undoes, and marks a selection unread, checking finear's inbox after each step. It is skipped unless `LINUI_FINEAR_URL` points at a freshly seeded finear's GraphQL endpoint (for example `LINUI_FINEAR_URL=http://127.0.0.1:4471/graphql swift test --filter FinearBulkInboxTests`), and it needs a finear with `inboxNotificationUpdate`.
 
 ## Local notifications
 

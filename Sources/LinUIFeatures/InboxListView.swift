@@ -9,12 +9,23 @@ import SwiftUI
 /// notification in Linear. Return is handled explicitly, because Apple documents
 /// `primaryAction` only for double-click; `open` drops a repeat within half a
 /// second in case both fire for one key press.
+///
+/// Selection: ⌘-click adds or drops a row, ⇧-click selects a range, and ⌘A
+/// (Edit › Select All) selects every row listed, all through the `List`'s
+/// own `Set` selection. The window opens the latest pick in the detail pane.
+/// With more than one row selected a bar above the list, the context menu
+/// and the Notification menu act on all of them.
 struct InboxListView: View {
     var bucket: InboxBucket?
     var items: [InboxItem]
-    @Binding var itemID: InboxItem.ID?
+    @Binding var selection: Set<InboxItem.ID>
+    /// The row the detail pane shows. Return opens it in Linear.
+    var openID: InboxItem.ID?
     @Binding var filter: InboxFilter
     var handlers: InboxActionHandlers
+    /// Unread rows "Mark all as read" would mark in this inbox.
+    var markAllCount: Int
+    var onMarkAllRead: () -> Void
     /// Agent suggestions on the rows. Nil while the agent is off.
     var triage: TriageControls?
 
@@ -31,6 +42,12 @@ struct InboxListView: View {
                 TriageStatusBanner(coordinator: triage.coordinator)
             }
             Divider().overlay(LinUITheme.hairline)
+            if let bulk = InboxBulkSelection(selectedItems) {
+                InboxBulkBar(bulk: bulk, handlers: handlers) {
+                    selection = openID.map { Set([$0]) } ?? []
+                }
+                Divider().overlay(LinUITheme.hairline)
+            }
             if items.isEmpty {
                 ContentUnavailableView(
                     filter == .unread ? "All caught up" : "Nothing in this inbox",
@@ -45,10 +62,10 @@ struct InboxListView: View {
             } else {
                 rowMenu(list)
                     .onKeyPress(.return) {
-                        guard let itemID, url(for: [itemID]) != nil else {
+                        guard selection.count == 1, let openID, url(for: [openID]) != nil else {
                             return .ignored
                         }
-                        open([itemID])
+                        open([openID])
                         return .handled
                     }
                     .confirmationDialog(
@@ -67,7 +84,7 @@ struct InboxListView: View {
     }
 
     private var list: some View {
-        List(items, selection: $itemID) { item in
+        List(items, selection: $selection) { item in
             row(item)
                 .tag(item.id)
                 .inboxSwipeActions(for: item, handlers: handlers) {
@@ -116,7 +133,10 @@ struct InboxListView: View {
             open(ids)
         }
         .disabled(url(for: ids) == nil)
-        if let item = item(for: ids) {
+        if let bulk = InboxBulkSelection(items.filter { ids.contains($0.id) }) {
+            Divider()
+            InboxBulkMenu(bulk: bulk, handlers: handlers)
+        } else if let item = item(for: ids) {
             Divider()
             InboxRowMenu(item: item, handlers: handlers)
         }
@@ -143,6 +163,7 @@ struct InboxListView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            MarkAllReadButton(unread: markAllCount, action: onMarkAllRead)
             Picker("Filter", selection: $filter) {
                 ForEach(InboxFilter.allCases, id: \.self) { option in
                     Text(option.title).tag(option)
@@ -156,7 +177,12 @@ struct InboxListView: View {
         .padding(.vertical, 10)
     }
 
-    /// The row a context menu acts on: read, snooze, and archive take one row at a time.
+    /// The selected rows in list order.
+    private var selectedItems: [InboxItem] {
+        items.filter { selection.contains($0.id) }
+    }
+
+    /// The row a single-row context menu acts on.
     private func item(for ids: Set<InboxItem.ID>) -> InboxItem? {
         guard let id = ids.first, ids.count == 1 else {
             return nil

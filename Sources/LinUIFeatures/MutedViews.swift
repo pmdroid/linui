@@ -18,10 +18,16 @@ struct MutedActions {
 ///
 /// Keyboard: ↑/↓ move the selection, as in the other lists. With nothing
 /// muted, Return opens Settings › Filters, and the sidebar keeps its focus.
+///
+/// Rows multi-select like the inbox list. With two or more Linear rows
+/// selected, read, unread and archive act on all of them; review rows are
+/// left out of bulk actions.
 struct MutedListView: View {
     var muted: MutedInbox
     @Binding var mode: MutedListMode
-    @Binding var entryID: MutedEntry.ID?
+    @Binding var selection: Set<MutedEntry.ID>
+    /// The row the detail pane shows.
+    var openID: MutedEntry.ID?
     var actions: MutedActions
 
     @FocusState private var listFocused: Bool
@@ -30,6 +36,12 @@ struct MutedListView: View {
         VStack(spacing: 0) {
             header
             Divider().overlay(LinUITheme.hairline)
+            if let bulk = InboxBulkSelection(notifications(in: selection)) {
+                InboxBulkBar(bulk: bulk, handlers: actions.inbox) {
+                    selection = openID.map { Set([$0]) } ?? []
+                }
+                Divider().overlay(LinUITheme.hairline)
+            }
             if muted.isEmpty {
                 emptyState
             } else {
@@ -81,7 +93,7 @@ struct MutedListView: View {
     }
 
     private var list: some View {
-        List(selection: $entryID) {
+        List(selection: $selection) {
             switch mode {
             case .byRule:
                 ForEach(muted.groups) { (group: MutedGroup) in
@@ -106,7 +118,16 @@ struct MutedListView: View {
         .contextMenu(forSelectionType: MutedEntry.ID.self) { (ids: Set<MutedEntry.ID>) in
             if let id = ids.first, ids.count == 1, let entry = muted.entry(id: id) {
                 MutedRowMenu(entry: entry, actions: actions)
+            } else if let bulk = InboxBulkSelection(notifications(in: ids)) {
+                InboxBulkMenu(bulk: bulk, handlers: actions.inbox)
             }
+        }
+    }
+
+    /// The selected Linear rows, in list order.
+    private func notifications(in ids: Set<MutedEntry.ID>) -> [InboxItem] {
+        muted.orderedEntries(mode).compactMap { (entry: MutedEntry) in
+            ids.contains(entry.id) ? entry.notification : nil
         }
     }
 
@@ -130,7 +151,7 @@ struct MutedListView: View {
             case let .review(row):
                 ReviewRowView(row: row)
             }
-            if entry.id == entryID, actions.canChangeRules {
+            if entry.id == openID, selection.count <= 1, actions.canChangeRules {
                 HStack(spacing: 8) {
                     Button {
                         actions.showAnyway(entry.id)

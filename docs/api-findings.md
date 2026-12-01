@@ -74,6 +74,7 @@ On 2026-12-01 every document the app builds was printed from the `LinearAPI` mod
 | `LinearCommentClient.commentCreateMutation` | reply | valid |
 | `PullRequestLinksQuery.document` | Reviews bucket (PR to issue) | valid |
 | `InboxMutation.setRead`, `.snooze`, `.archive`, `.archiveAll`, `.unarchive`, `.markRead` | inbox actions | valid |
+| `InboxMutation.markUnread`, `.archive(notificationIDs:)` | bulk unread and archive (PAS-3060) | same fields and arguments as `.markRead` and `.archive`, aliased |
 | `GraphQL/Operations/*.graphql` | Apollo codegen (not used by the app yet) | valid |
 | `Scripts/api-spike/*.graphql` | spike only | valid |
 
@@ -109,6 +110,8 @@ From the schema descriptions:
 - `inboxNotificationUpdate` changes read or snooze state for the **whole group**. The payload has the requested `notification` and every changed notification in `updatedNotifications`. `snoozedUntilAt: null` unsnoozes.
 - `notificationArchive` archives **one** notification. The rest of its group stays active. `notificationArchiveAll` archives a group, and `notificationUnarchive` undoes a single archive.
 - There is no inbox-wide mark-read. `notificationMarkReadAll` takes a `NotificationEntityInput` (one entity), so `InboxMutation.markRead` sends one aliased `inboxNotificationUpdate` per row.
+- There is no notification delete. The pinned schema (`LINEAR_SCHEMA_COMMIT` in `Scripts/codegen.sh`) has no `notificationDelete` and no `notificationsMarkAsRead`; the similar names are `notificationSubscriptionDelete` (subscriptions) and `Subscription.notificationDeleted` (a subscription, not a mutation). LinUI offers Archive instead and shows no Delete control. Document live evidence here before adding one.
+- Bulk unread and archive (PAS-3060) use the same aliasing as mark-read: `inboxNotificationUpdate(id:, input: { read: false })` and `notificationArchive(id:)` per row, 50 rows per request.
 
 Not verified yet: whether a group stays in `inboxNotifications` after only its representative notification is archived. If it does, archiving from the inbox row needs `notificationArchiveAll`. `api-spike.sh mutate` checks whether the notification is still listed afterwards.
 
