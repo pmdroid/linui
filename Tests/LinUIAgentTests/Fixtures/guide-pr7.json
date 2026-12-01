@@ -1,0 +1,162 @@
+{
+  "overview": "Adds an optional push relay so iOS can get Linear inbox notifications: a Bun and TypeScript server that holds its own read-only Linear grant, polls the inbox and sends APNs pushes, plus a Swift client for it. Nothing in the app uses the client yet.",
+  "sections": [
+    {
+      "id": "relay-server",
+      "kind": "core",
+      "title": "Relay polls Linear and pushes through APNs",
+      "explanation": "The relay exchanges its own PKCE grant, seals tokens at rest, polls each session's inbox every 30 seconds and sends one push per poll with new notifications. Sign-out deletes the session's rows and revokes the grant.",
+      "collapsedByDefault": false,
+      "files": [
+        {
+          "path": "relay/src/server.ts"
+        },
+        {
+          "path": "relay/src/poller.ts"
+        },
+        {
+          "path": "relay/src/store.ts"
+        },
+        {
+          "path": "relay/src/crypto.ts"
+        },
+        {
+          "path": "relay/src/apns.ts"
+        },
+        {
+          "path": "relay/src/linear.ts"
+        },
+        {
+          "path": "relay/src/notifications.ts"
+        },
+        {
+          "path": "relay/src/webhooks.ts"
+        },
+        {
+          "path": "relay/src/config.ts"
+        },
+        {
+          "path": "relay/src/main.ts"
+        }
+      ]
+    },
+    {
+      "id": "swift-client",
+      "kind": "supporting",
+      "title": "Swift client for the relay",
+      "explanation": "PushRelay is a Foundation-only client for registering, adding devices and signing out. It is opt-in: no other target imports it.",
+      "collapsedByDefault": false,
+      "files": [
+        {
+          "path": "Sources/PushRelay/PushRelayClient.swift"
+        },
+        {
+          "path": "Sources/PushRelay/PushRelayModels.swift"
+        }
+      ]
+    },
+    {
+      "id": "relay-docs",
+      "kind": "supporting",
+      "title": "Threat model and setup docs",
+      "explanation": "The threat model lists what the relay stores and how each risk is handled; the READMEs cover configuration and the app flow.",
+      "collapsedByDefault": true,
+      "files": [
+        {
+          "path": "relay/THREAT_MODEL.md"
+        },
+        {
+          "path": "relay/README.md"
+        },
+        {
+          "path": "README.md"
+        }
+      ]
+    },
+    {
+      "id": "tests",
+      "kind": "tests",
+      "title": "Relay and client tests",
+      "explanation": "The relay tests run against a fake Linear that rotates and revokes refresh tokens; the Swift tests cover the client's requests.",
+      "collapsedByDefault": true,
+      "files": [
+        {
+          "path": "relay/test/relay.test.ts"
+        },
+        {
+          "path": "relay/test/units.test.ts"
+        },
+        {
+          "path": "relay/test/http2.test.ts"
+        },
+        {
+          "path": "relay/test/fakes.ts"
+        },
+        {
+          "path": "Tests/PushRelayTests/PushRelayTests.swift"
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "kind": "config",
+      "title": "CI job, package target and tooling",
+      "explanation": "CI gets a relay job, Package.swift adds the PushRelay target, mise pins bun, and the relay gets its package and TypeScript settings.",
+      "collapsedByDefault": true,
+      "files": [
+        {
+          "path": ".github/workflows/ci.yml"
+        },
+        {
+          "path": "Package.swift"
+        },
+        {
+          "path": "mise.toml"
+        },
+        {
+          "path": "relay/package.json"
+        },
+        {
+          "path": "relay/tsconfig.json"
+        },
+        {
+          "path": "relay/.gitignore"
+        }
+      ]
+    },
+    {
+      "id": "lockfile",
+      "kind": "generated",
+      "title": "Relay lockfile",
+      "explanation": "bun's lockfile for the relay's dependencies.",
+      "collapsedByDefault": true,
+      "files": [
+        {
+          "path": "relay/bun.lock"
+        }
+      ]
+    }
+  ],
+  "risks": [
+    {
+      "note": "Token sealing and session secrets are security-critical; check the associated data binds each row.",
+      "refs": [
+        {
+          "path": "relay/src/crypto.ts",
+          "hunk": 0
+        },
+        {
+          "path": "relay/src/store.ts"
+        }
+      ]
+    }
+  ],
+  "readingOrder": [
+    "relay-server",
+    "swift-client",
+    "tests",
+    "relay-docs",
+    "build",
+    "lockfile"
+  ]
+}

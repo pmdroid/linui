@@ -33,15 +33,17 @@ var targets: [Target] = [
     // GitHubAPI reuses LinearAPI's HTTP transport and Keychain item helpers,
     // and LinUICore's review models.
     .target(name: "GitHubAPI", dependencies: ["LinearAPI", "LinUICore"]),
-    // LinUIAgent runs AI agents for triage: the AgentBackend protocol and the
-    // Agent Client Protocol (ACP) client for Codex. Foundation-only, so Linux
-    // tests cover it; spawning the agent process works on macOS and Linux.
-    .target(name: "LinUIAgent", dependencies: ["LinUICore"]),
+    // LinUIAgent runs AI agents for triage and guided review: the AgentBackend
+    // protocol and the Agent Client Protocol (ACP) client for Codex. Guides
+    // reference GitHubAPI's parsed diff. Foundation-only, so Linux tests cover
+    // it; spawning the agent process works on macOS and Linux.
+    .target(name: "LinUIAgent", dependencies: ["LinUICore", "GitHubAPI"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
-    // LinearAPI decodes the recorded finear fixtures the triage tests start from.
+    // LinearAPI decodes the recorded finear fixtures the triage tests start
+    // from; GitHubAPI the recorded pull request the Guide tests start from.
     .testTarget(
         name: "LinUIAgentTests",
-        dependencies: ["LinUIAgent", "LinUICore", "LinearAPI"],
+        dependencies: ["LinUIAgent", "LinUICore", "LinearAPI", "GitHubAPI"],
         exclude: ["Fixtures"]
     ),
     .testTarget(
