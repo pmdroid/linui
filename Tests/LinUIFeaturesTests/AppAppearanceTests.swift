@@ -58,9 +58,16 @@ struct AppAppearanceTests {
         #expect(await appearanceBecomes(nil))
     }
 
+    /// Stores the choice as the picker does, so the snapshot shows it
+    /// selected, then puts back what was stored.
     @Test(arguments: [AppearancePreference.light, .dark])
     func settingsGeneralFollowsThePreference(preference: AppearancePreference) throws {
-        let image = try withAppAppearance(preference) {
+        let defaults = UserDefaults.standard
+        let key = AppearancePreference.storageKey
+        let stored = defaults.object(forKey: key)
+        defer { defaults.set(stored, forKey: key) }
+        defaults.set(preference.rawValue, forKey: key)
+        let image = try withAppAppearance(AppearancePreference.stored(in: defaults)) {
             try Snapshot.render(
                 GeneralSettingsView().frame(width: 480, height: 520),
                 appearance: nil,
@@ -79,7 +86,12 @@ struct AppAppearanceTests {
                 name: "appearance-\(preference)-inbox-window"
             )
         }
-        expectDrawn(image, preference)
+        // Offscreen, the sidebar's material and the space past the split
+        // view draw white in both appearances, so check the list column:
+        // its empty space below the rows is the list background.
+        let palette = try ThemePalette.palette(for: #require(preference.forcedAppearance))
+        #expect(Resolve.matches(image.color(atPoint: CGPoint(x: 420, y: 660)), palette.list))
+        expectDrawn(image, preference, in: CGRect(x: 250, y: 0, width: 350, height: 700))
     }
 
     @Test(arguments: [AppearancePreference.light, .dark])
@@ -127,8 +139,12 @@ struct AppAppearanceTests {
     }
 
     /// Light windows are mostly near-white, Dark ones near-black.
-    private func expectDrawn(_ image: RenderedImage, _ preference: AppearancePreference) {
-        let luminance = image.medianLuminance()
+    private func expectDrawn(
+        _ image: RenderedImage,
+        _ preference: AppearancePreference,
+        in area: CGRect? = nil
+    ) {
+        let luminance = image.medianLuminance(in: area)
         if preference == .dark {
             #expect(luminance < 0.2, "\(preference): median luminance \(luminance)")
         } else {

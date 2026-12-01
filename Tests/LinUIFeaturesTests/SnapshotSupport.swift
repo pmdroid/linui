@@ -134,17 +134,19 @@ struct RenderedImage {
         )
     }
 
-    /// The median WCAG luminance of a 16 × 16 grid of points: near 1 for a
-    /// view drawn Light, near 0 for Dark, whatever text sits on it.
-    func medianLuminance() -> Double {
+    /// The median WCAG luminance of a 16 × 16 grid of points in `area`
+    /// (points; the whole image when nil): near 1 for a view drawn Light,
+    /// near 0 for Dark, whatever text sits on it.
+    func medianLuminance(in area: CGRect? = nil) -> Double {
         let steps = 16
         let pointHeight = pointWidth * CGFloat(rep.pixelsHigh) / CGFloat(rep.pixelsWide)
+        let area = area ?? CGRect(x: 0, y: 0, width: pointWidth, height: pointHeight)
         var values: [Double] = []
         for row in 0 ..< steps {
             for column in 0 ..< steps {
                 let point = CGPoint(
-                    x: (CGFloat(column) + 0.5) * pointWidth / CGFloat(steps),
-                    y: (CGFloat(row) + 0.5) * pointHeight / CGFloat(steps)
+                    x: area.minX + (CGFloat(column) + 0.5) * area.width / CGFloat(steps),
+                    y: area.minY + (CGFloat(row) + 0.5) * area.height / CGFloat(steps)
                 )
                 if let color = color(atPoint: point) {
                     values.append(color.luminance)
