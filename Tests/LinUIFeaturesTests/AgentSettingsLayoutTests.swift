@@ -46,7 +46,7 @@ struct AgentSettingsLayoutTests {
         var atTop: Scrolled?
         let top = try Snapshot
             .render(view, appearance: appearance, name: "settings-agent-\(appearance)") { host in
-                atTop = try Scrolled(scrollView: formScrollView(in: host))
+                atTop = try scrolled(formScrollView(in: host))
             }
         #expect(top.rep.pixelsHigh == Int(Self.size.height * CGFloat(top.rep.pixelsWide) / Self.size.width))
         let start = try #require(atTop)
@@ -58,7 +58,7 @@ struct AgentSettingsLayoutTests {
             .render(view, appearance: appearance, name: "settings-agent-\(appearance)-scrolled") { host in
                 let scrollView = try formScrollView(in: host)
                 scrollToBottom(scrollView)
-                atBottom = Scrolled(scrollView: scrollView)
+                atBottom = scrolled(scrollView)
             }
         let end = try #require(atBottom)
         #expect(end.isAtBottom, "the last section should be reachable: \(end)")
@@ -71,15 +71,6 @@ struct AgentSettingsLayoutTests {
         var documentHeight: CGFloat
         var visible: CGRect
         var isFlipped: Bool
-
-        init?(scrollView: NSScrollView) {
-            guard let document = scrollView.documentView else {
-                return nil
-            }
-            documentHeight = document.bounds.height
-            visible = scrollView.documentVisibleRect
-            isFlipped = document.isFlipped
-        }
 
         var visibleHeight: CGFloat {
             visible.height
@@ -95,6 +86,16 @@ struct AgentSettingsLayoutTests {
 
         var description: String {
             "document \(documentHeight), visible \(visible), flipped \(isFlipped)"
+        }
+    }
+
+    private func scrolled(_ scrollView: NSScrollView) -> Scrolled? {
+        scrollView.documentView.map { (document: NSView) in
+            Scrolled(
+                documentHeight: document.bounds.height,
+                visible: scrollView.documentVisibleRect,
+                isFlipped: document.isFlipped
+            )
         }
     }
 
