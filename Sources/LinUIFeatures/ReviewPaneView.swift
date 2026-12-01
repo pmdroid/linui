@@ -1,3 +1,4 @@
+import GitHubAPI
 import LinUICore
 import SwiftUI
 
@@ -5,6 +6,8 @@ import SwiftUI
 /// issues, and the space where the diff is shown.
 struct ReviewPaneView: View {
     var row: ReviewRow?
+
+    @Environment(\.reviewsUseSampleData) private var usesSampleData
 
     var body: some View {
         Group {
@@ -15,7 +18,7 @@ struct ReviewPaneView: View {
                         if !row.linkedIssues.isEmpty {
                             linkedIssues(row.linkedIssues)
                         }
-                        files
+                        files(row)
                     }
                     .padding(22)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,15 +93,22 @@ struct ReviewPaneView: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinUITheme.card))
     }
 
-    private var files: some View {
+    private func files(_ row: ReviewRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Files changed")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            // The connect prompt or the signed-in state; the diff view lands
-            // here with the read-only diff pane.
-            GitHubReviewStatus()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ReviewChangesButton(request: PullRequestWindowRequest(
+                ref: PullRequestRef(key: row.pullRequest.key),
+                issueURL: row.linkedIssues.first?.url,
+                issueIdentifier: row.linkedIssues.first?.identifier,
+                usesSampleData: usesSampleData
+            ))
+            if !usesSampleData {
+                // The connect prompt or the signed-in account.
+                GitHubReviewStatus()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

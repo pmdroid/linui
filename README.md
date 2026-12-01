@@ -116,7 +116,7 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 
 The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
 
-- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt.
+- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt, and their diffs show the same prompt.
 - `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item. It refreshes the 8-hour access token before it expires, with no client secret.
 - **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
 
@@ -126,9 +126,9 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
-Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
+Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing, review search client, rate-limit headers, pull request diff loading, patch parser, review threads, sample PR
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window, SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
 App/LinUI.entitlements        Associated domain for the https sign-in callback
@@ -385,19 +385,19 @@ Select your team under Signing & Capabilities to run it on a device. The menu ba
 
 ## Pull request diff
 
-An issue with a linked GitHub pull request lists it under **Pull requests** in the detail pane. **Review changes** opens the pull request in its own window. The pane is read-only. Submitting reviews is PAS-3032.
+The issue's **Review** tab lists its linked pull requests, each with **Review changes**. The review pane of a **Reviews** row has the same button. On macOS it opens the pull request in its own window; on iOS it opens a sheet. The pane is read-only. Submitting reviews is PAS-3032.
 
-- **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestURLParser.pullRequests(in:)` turns the issue's attachment URLs into `PullRequestRef`s.
-- **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests use an ephemeral `URLSession` with no cache.
+- **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestRef(linked:)` reads owner, repo and number from that URL, or from the attachment's `repository` metadata and number when the URL has another shape.
+- **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests go through `GitHubAuthorizedTransport`, like the Reviews bucket, so they carry the connected account's token and refresh it.
 - **Parsing.** `PatchParser` turns each file's `patch` into hunks with base and head line numbers. It handles `\ No newline at end of file`, CRLF line endings and missing hunk counts. A file without a patch is shown as renamed without changes, binary or empty, or too large for the API, based on its status and line counts.
 - **Threads.** Replies are grouped under their first comment. A thread is placed under the line its `side` (`LEFT` = base, `RIGHT` = head) and `line` point to, in both layouts. Whole-file comments and comments on lines the patch doesn't show sit at the top of the file. Outdated comments (`line: null`) sit behind a disclosure at the end of the file.
-- **Layout.** Choose **Unified** or **Split** in the toolbar. The choice is remembered. In split view, each run of deletions is paired line by line with the additions that follow it.
+- **Layout.** Choose **Unified** or **Split** in the toolbar. The choice is remembered. In split view, each run of deletions is paired line by line with the additions that follow it. On iOS the file list is behind the **Files** button.
 - **Big pull requests.** Patches are parsed and laid out off the main thread. The diff is one lazy stack where every line and thread is its own row, and the file list is a `List`, so only the rows on screen are built. A test builds 3,000 files of 120 lines each.
-- **Viewed.** The checkbox next to each file is stored on this Mac (`UserDefaults`, keys `account.github.viewedFiles.*`, cleared on sign-out). It is keyed by the file's blob SHA, so a file that changes after you viewed it is unchecked again, as on GitHub. Viewed files collapse to their header.
-- **Errors.** 404, and 403 without a rate limit, mean the token can't read the repository, and the pane explains what access the GitHub App needs. A 401 asks you to connect GitHub again. A 403 with `X-GitHub-SSO` offers the SAML authorization link. A rate limit shows when to retry.
+- **Viewed.** The checkbox next to each file is stored on this device (`UserDefaults`, keys `account.github.viewedFiles.*`, cleared on sign-out). It is keyed by the file's blob SHA, so a file that changes after you viewed it is unchecked again, as on GitHub. Viewed files collapse to their header.
+- **Errors.** Without a GitHub account the pane shows the connect prompt and loads once you connect. A 401 after the token refresh asks you to connect again. 404, and 403 without a rate limit, mean the account can't read the repository, and the pane explains what access the GitHub App needs. A 403 with `X-GitHub-SSO` offers the SAML authorization link. A rate limit shows when to retry.
 - **Open in Linear.** Opens the issue in Linear for features that only Linear has, such as Guided Reviews. **Open on GitHub** opens the pull request.
 
-GitHub sign-in (PAS-3028) isn't in the app yet. Until it is, public repositories load anonymously (60 requests an hour; one pull request takes 4 or more), and `LINUI_GITHUB_TOKEN` in the run scheme's environment supplies a token for private ones. In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides.
+In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network or a GitHub account: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides. The other sample pull requests have no diff.
 
 ## Continuous integration
 

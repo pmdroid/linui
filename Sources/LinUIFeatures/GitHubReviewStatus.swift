@@ -1,7 +1,8 @@
 import GitHubAPI
 import SwiftUI
 
-/// The GitHub part of the Review tab, under the linked pull requests.
+/// The GitHub part of the Review tab and the review pane, under the
+/// Review changes buttons.
 ///
 /// Without a GitHub connection it shows the connect prompt; the rest of the
 /// app keeps working. The `GitHubConnection` comes from the environment and
@@ -13,7 +14,7 @@ struct GitHubReviewStatus: View {
         if let github {
             if let account = github.account {
                 Label(
-                    "Signed in to GitHub as @\(account.login). The diff view isn't built yet.",
+                    "Reading pull requests as @\(account.login) on GitHub.",
                     systemImage: "checkmark.circle"
                 )
                 .font(.caption)
@@ -25,7 +26,7 @@ struct GitHubReviewStatus: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.card))
             }
         } else {
-            Label("Diffs and review comments load here after GitHub sign-in.", systemImage: "info.circle")
+            Label("Diffs and review comments load after GitHub sign-in.", systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

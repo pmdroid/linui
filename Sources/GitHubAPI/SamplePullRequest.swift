@@ -19,7 +19,7 @@ public enum SamplePullRequest {
     public static func load(_ ref: PullRequestRef) async throws -> PullRequestSnapshot {
         try await Task.sleep(for: .milliseconds(250))
         guard ref == Self.ref else {
-            throw PullRequestLoadError.noAccess(signedIn: false, message: "Not Found")
+            throw PullRequestLoadError.notInSample
         }
         return snapshot()
     }

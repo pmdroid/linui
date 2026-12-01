@@ -1,12 +1,14 @@
 import Foundation
 @testable import GitHubAPI
+import LinearAPI
+import LinUICore
 import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
 
 /// Answers GitHub requests from canned routes and records what was sent.
-private actor FakeGitHub {
+private actor FakeGitHub: HTTPTransport {
     struct Reply {
         var status: Int
         var body: Data
@@ -20,7 +22,7 @@ private actor FakeGitHub {
         routes[pathAndQuery] = reply
     }
 
-    func handle(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         requests.append(request)
         guard let url = request.url else {
             throw URLError(.badURL)
@@ -49,12 +51,8 @@ struct PullRequestDiffClientTests {
     private let ref = SamplePullRequest.ref
     private let pulls = "/repos/northwind/atlas-sync/pulls/1287"
 
-    private func client(_ fake: FakeGitHub, token: String? = "ghu_test") -> PullRequestDiffClient {
-        PullRequestDiffClient(
-            token: { token },
-            send: { try await fake.handle($0) },
-            now: { Date(timeIntervalSince1970: 1000) }
-        )
+    private func client(_ transport: any HTTPTransport) -> PullRequestDiffClient {
+        PullRequestDiffClient(transport: transport, now: { Date(timeIntervalSince1970: 1000) })
     }
 
     private func json(_ text: String) -> FakeGitHub.Reply {
@@ -101,22 +99,15 @@ struct PullRequestDiffClientTests {
         #expect(paths.count == 5)
     }
 
-    @Test func sendsTheTokenAndGitHubHeaders() async throws {
+    @Test func sendsGitHubHeadersAndLeavesTheTokenToTheTransport() async throws {
         let fake = FakeGitHub()
         try await routeHappyPath(fake)
         _ = try await client(fake).load(ref)
         let request = try #require(await fake.requests.first)
-        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer ghu_test")
+        // GitHubAuthorizedTransport adds and refreshes the token.
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json")
         #expect(request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2022-11-28")
-    }
-
-    @Test func loadsAnonymouslyWithoutAToken() async throws {
-        let fake = FakeGitHub()
-        try await routeHappyPath(fake)
-        _ = try await client(fake, token: nil).load(ref)
-        let request = try #require(await fake.requests.first)
-        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
     @Test func stopsAtThePageCapAndSaysSo() async throws {
@@ -140,18 +131,32 @@ struct PullRequestDiffClientTests {
         let error = await #expect(throws: PullRequestLoadError.self) {
             try await client(fake).load(ref)
         }
-        #expect(error == .noAccess(signedIn: true, message: "Not Found"))
+        #expect(error == .noAccess(message: "Not Found"))
         #expect(error?.title == "No access to this repository")
         #expect(error?.isAccessProblem == true)
         #expect(await fake.paths == [pulls])
     }
 
-    @Test func notFoundWithoutATokenAsksToConnectGitHub() async throws {
+    @Test func withoutAGitHubAccountItAsksToConnect() async throws {
         let error = await #expect(throws: PullRequestLoadError.self) {
-            try await client(FakeGitHub(), token: nil).load(ref)
+            try await client(DisconnectedTransport()).load(ref)
         }
-        #expect(error == .noAccess(signedIn: false, message: "Not Found"))
+        #expect(error == .notConnected)
         #expect(error?.title == "Connect GitHub to see this pull request")
+        #expect(error?.needsGitHubConnection == true)
+    }
+
+    @Test func aRejectedTokenAsksToConnectAgain() async throws {
+        let fake = FakeGitHub()
+        await fake.route(
+            pulls,
+            FakeGitHub.Reply(status: 401, body: Data(#"{"message":"Bad credentials"}"#.utf8))
+        )
+        let error = await #expect(throws: PullRequestLoadError.self) {
+            try await client(fake).load(ref)
+        }
+        #expect(error == .unauthorized)
+        #expect(error?.needsGitHubConnection == true)
     }
 
     @Test func integrationWithoutPermissionIsNoAccess() async throws {
@@ -164,7 +169,8 @@ struct PullRequestDiffClientTests {
         let error = await #expect(throws: PullRequestLoadError.self) {
             try await client(fake).load(ref)
         }
-        #expect(error == .noAccess(signedIn: true, message: "Resource not accessible by integration"))
+        #expect(error == .noAccess(message: "Resource not accessible by integration"))
+        #expect(error?.needsGitHubConnection == false)
         #expect(error?.message.contains("Resource not accessible by integration") == true)
     }
 
@@ -178,7 +184,6 @@ struct PullRequestDiffClientTests {
                 status: status,
                 headers: { name in headers.first { $0.key.lowercased() == name.lowercased() }?.value },
                 body: Data(body.utf8),
-                signedIn: true,
                 now: Date(timeIntervalSince1970: 1000)
             )
         }
@@ -199,7 +204,7 @@ struct PullRequestDiffClientTests {
     }
 
     @Test func transportFailuresBecomeNetworkErrors() async {
-        let failing = PullRequestDiffClient(send: { _ in throw URLError(.notConnectedToInternet) })
+        let failing = PullRequestDiffClient(transport: OfflineTransport())
         let error = await #expect(throws: PullRequestLoadError.self) {
             try await failing.load(SamplePullRequest.ref)
         }
@@ -217,18 +222,48 @@ struct PullRequestDiffClientTests {
     }
 }
 
+private struct OfflineTransport: HTTPTransport {
+    func send(_: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
 struct LinkedPullRequestTests {
-    @Test func resolvesDistinctPullRequestsFromAttachmentURLs() throws {
-        let urls = try [
-            "https://github.com/northwind/atlas-sync/pull/1287",
-            "https://www.figma.com/file/abc",
-            "https://github.com/northwind/atlas-sync/pull/1287/files",
-            "https://github.com/northwind/billing/pull/442",
-            "https://github.com/northwind/atlas-sync/issues/3",
-        ].map { try #require(URL(string: $0)) }
-        let refs = PullRequestURLParser.pullRequests(in: urls)
-        #expect(refs.map(\.number) == [1287, 442])
-        #expect(refs.first == SamplePullRequest.ref)
+    private func linked(url: String, repository: String?, number: Int?) throws -> LinkedPullRequest {
+        let attachment = try IssueAttachment(
+            id: "att",
+            title: "PR",
+            subtitle: nil,
+            url: #require(URL(string: url)),
+            sourceType: "github",
+            metadata: IssueAttachment.Metadata(number: number, repository: repository)
+        )
+        return try #require(LinkedPullRequest(attachment: attachment))
+    }
+
+    @Test func resolvesTheRefFromTheAttachmentURL() throws {
+        let pullRequest = try linked(
+            url: "https://github.com/northwind/atlas-sync/pull/1287/files",
+            repository: nil,
+            number: nil
+        )
+        #expect(PullRequestRef(linked: pullRequest) == SamplePullRequest.ref)
+    }
+
+    @Test func fallsBackToTheRepositoryMetadata() throws {
+        let pullRequest = try linked(
+            url: "https://github.com/northwind/billing/pulls?q=442",
+            repository: "northwind/billing",
+            number: 442
+        )
+        let ref = try #require(PullRequestRef(linked: pullRequest))
+        #expect(ref.key == PullRequestKey(owner: "northwind", repo: "billing", number: 442))
+        #expect(ref.url.absoluteString == "https://github.com/northwind/billing/pull/442")
+    }
+
+    @Test func needsARepository() throws {
+        let pullRequest = try linked(url: "https://github.com/pulls", repository: nil, number: 7)
+        #expect(PullRequestRef(linked: pullRequest) == nil)
     }
 }
 
@@ -264,10 +299,25 @@ struct PullRequestReviewModelTests {
 
     @Test func showsTheLoadError() async {
         let model = PullRequestReviewModel(ref: SamplePullRequest.ref, store: store()) { _ in
-            throw PullRequestLoadError.noAccess(signedIn: true, message: nil)
+            throw PullRequestLoadError.noAccess(message: nil)
         }
         await model.load()
-        #expect(model.phase == .failed(.noAccess(signedIn: true, message: nil)))
+        #expect(model.phase == .failed(.noAccess(message: nil)))
         #expect(model.diff == nil)
+    }
+
+    @Test func aMissingGitHubAccountShowsTheConnectState() async {
+        let model = PullRequestReviewModel(ref: SamplePullRequest.ref, store: store()) { _ in
+            throw GitHubTokenStoreError.notConnected
+        }
+        await model.load()
+        #expect(model.phase == .failed(.notConnected))
+    }
+
+    @Test func theSampleHasOnePullRequest() async {
+        let other = PullRequestRef(key: PullRequestKey(owner: "northwind", repo: "billing", number: 442))
+        await #expect(throws: PullRequestLoadError.notInSample) {
+            try await SamplePullRequest.load(other)
+        }
     }
 }

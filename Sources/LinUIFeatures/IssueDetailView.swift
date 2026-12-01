@@ -269,7 +269,7 @@ struct IssueDetailContent: View {
         case .overview:
             IssueOverviewView(detail: detail)
         case .review:
-            IssueReviewView(pullRequests: detail.linkedPullRequests)
+            IssueReviewView(detail: detail)
         case .activity:
             activity(detail)
         }

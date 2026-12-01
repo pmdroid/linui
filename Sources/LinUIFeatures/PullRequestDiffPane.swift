@@ -3,13 +3,20 @@ import SwiftUI
 
 /// The read-only review pane: changed files on the left, their diffs on the
 /// right, and existing GitHub review threads under the lines they are on.
+/// On iOS the diffs fill the sheet and the file list is a Files button.
 struct PullRequestDiffPane: View {
     var model: PullRequestReviewModel
+    /// Shows the connect prompt when loading needs a GitHub account. Nil in
+    /// the sample workspace.
+    var github: GitHubConnection?
     var issueURL: URL?
     var issueIdentifier: String?
 
     @AppStorage("review.diffLayout") private var layout: DiffLayout = .unified
     @State private var selectedFileID: PullRequestFileDiff.ID?
+    #if os(iOS)
+        @State private var showsFiles = false
+    #endif
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -68,31 +75,75 @@ struct PullRequestDiffPane: View {
     }
 
     private func loaded(_ diff: PullRequestDiff) -> some View {
-        NavigationSplitView {
-            PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 480)
-        } detail: {
-            VStack(spacing: 0) {
-                PullRequestSummaryBar(
-                    diff: diff,
-                    viewedCount: model.viewedCount,
-                    issueIdentifier: issueIdentifier
-                )
-                Divider()
-                if diff.files.isEmpty {
-                    ContentUnavailableView(
-                        "No changed files",
-                        systemImage: "doc.text.magnifyingglass",
-                        description: Text("This pull request doesn't change any files.")
-                    )
-                } else {
-                    PullRequestDiffList(diff: diff, model: model, layout: layout, selection: $selectedFileID)
+        #if os(macOS)
+            NavigationSplitView {
+                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 480)
+            } detail: {
+                diffColumn(diff)
+            }
+        #else
+            diffColumn(diff)
+                .toolbar {
+                    ToolbarItem {
+                        Button {
+                            showsFiles = true
+                        } label: {
+                            Label("Files", systemImage: "list.bullet")
+                        }
+                    }
                 }
+                .sheet(isPresented: $showsFiles) {
+                    NavigationStack {
+                        PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
+                            .navigationTitle("Files")
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+                .onChange(of: selectedFileID) {
+                    showsFiles = false
+                }
+        #endif
+    }
+
+    private func diffColumn(_ diff: PullRequestDiff) -> some View {
+        VStack(spacing: 0) {
+            PullRequestSummaryBar(
+                diff: diff,
+                viewedCount: model.viewedCount,
+                issueIdentifier: issueIdentifier
+            )
+            Divider()
+            if diff.files.isEmpty {
+                ContentUnavailableView(
+                    "No changed files",
+                    systemImage: "doc.text.magnifyingglass",
+                    description: Text("This pull request doesn't change any files.")
+                )
+            } else {
+                PullRequestDiffList(diff: diff, model: model, layout: layout, selection: $selectedFileID)
             }
         }
     }
 
+    @ViewBuilder
     private func failure(_ error: PullRequestLoadError) -> some View {
+        if error.needsGitHubConnection, let github, github.account == nil {
+            // The prompt explains why GitHub is needed and runs the device flow.
+            ScrollView {
+                GitHubConnectView(connection: github)
+                    .frame(maxWidth: 520)
+                    .padding(20)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.card))
+                    .padding(32)
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            failureMessage(error)
+        }
+    }
+
+    private func failureMessage(_ error: PullRequestLoadError) -> some View {
         ContentUnavailableView {
             Label(error.title, systemImage: error.isAccessProblem ? "lock" : "exclamationmark.triangle")
         } description: {

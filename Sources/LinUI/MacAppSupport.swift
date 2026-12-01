@@ -12,9 +12,9 @@
         }
     }
 
-    /// The main window's Dock presence. With every inbox window closed, LinUI
-    /// leaves the Dock and the app switcher and lives in the menu bar; opening a
-    /// window brings both back.
+    /// The main window's Dock presence. With every inbox and pull request
+    /// window closed, LinUI leaves the Dock and the app switcher and lives in
+    /// the menu bar; opening a window brings both back.
     @MainActor
     enum MainWindowScene {
         private static var openCount = 0

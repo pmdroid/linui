@@ -1,4 +1,5 @@
 import Foundation
+import LinearAPI
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
@@ -37,44 +38,31 @@ public struct PullRequestSnapshot: Equatable, Sendable {
 /// fails after one request. Files, review comments and reviews then load in
 /// parallel, 100 per page, following the `Link: rel="next"` header.
 ///
-/// The token is optional: public repositories load without one (GitHub
-/// allows 60 anonymous requests an hour). Requests carry no cookies and
-/// nothing is cached on disk.
+/// The transport adds the token: in the app it is `GitHubAuthorizedTransport`,
+/// which refreshes an expiring token, retries a 401 once, and throws
+/// `GitHubTokenStoreError.notConnected` without an account. That error
+/// becomes `PullRequestLoadError.notConnected`.
 public struct PullRequestDiffClient: Sendable {
-    public typealias Send = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-    /// Returns the GitHub token, or nil to load anonymously.
-    public typealias TokenProvider = @Sendable () async throws -> String?
-
-    public static let apiVersion = "2022-11-28"
     public static let pageSize = 100
     /// GitHub's files endpoint stops at 3,000 files, which is 30 pages.
     public static let maxPages = 30
 
+    private let transport: any HTTPTransport
     private let base: URL
-    private let token: TokenProvider
-    private let send: Send
     private let now: @Sendable () -> Date
 
     public init(
+        transport: any HTTPTransport,
         base: URL = GitHubEndpoint.apiBase,
-        token: @escaping TokenProvider = { nil },
-        send: @escaping Send = PullRequestDiffClient.ephemeralSend(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.transport = transport
         self.base = base
-        self.token = token
-        self.send = send
         self.now = now
     }
 
     public func load(_ ref: PullRequestRef) async throws(PullRequestLoadError) -> PullRequestSnapshot {
-        let token: String?
-        do {
-            token = try await self.token().flatMap { $0.isEmpty ? nil : $0 }
-        } catch {
-            throw .unauthorized
-        }
-        let context = RequestContext(base: base, token: token, send: send, now: now)
+        let context = RequestContext(base: base, transport: transport, now: now)
         let pull = try await context.get(ref.pullsPath)
         let metadata: PullRequestMetadata
         do {
@@ -107,24 +95,6 @@ public struct PullRequestDiffClient: Sendable {
             throw .network(error.localizedDescription)
         }
     }
-
-    /// Sends through an ephemeral `URLSession` with caching and cookies off,
-    /// because requests carry the GitHub token.
-    public static func ephemeralSend() -> Send {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        let session = URLSession(configuration: configuration)
-        return { request in
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw URLError(.badServerResponse)
-            }
-            return (data, http)
-        }
-    }
 }
 
 private struct PagedResult<Item: Sendable>: Sendable {
@@ -134,12 +104,11 @@ private struct PagedResult<Item: Sendable>: Sendable {
 
 private struct RequestContext: Sendable {
     var base: URL
-    var token: String?
-    var send: PullRequestDiffClient.Send
+    var transport: any HTTPTransport
     var now: @Sendable () -> Date
 
     func get(_ path: String) async throws(PullRequestLoadError) -> Data {
-        try await get(url(path, query: []))
+        try await fetch(url(path, query: [])).0
     }
 
     func pages<Item: Sendable>(
@@ -165,21 +134,16 @@ private struct RequestContext: Sendable {
         return PagedResult(items: items, truncated: next != nil)
     }
 
-    private func get(_ url: URL) async throws(PullRequestLoadError) -> Data {
-        try await fetch(url).0
-    }
-
     private func fetch(_ url: URL) async throws(PullRequestLoadError) -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
         request.setValue(GitHubEndpoint.jsonAccept, forHTTPHeaderField: "Accept")
-        request.setValue(PullRequestDiffClient.apiVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
-        if let token {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        request.setValue(GitHubAuthEndpoint.apiVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await send(request)
+            (data, response) = try await transport.send(request)
+        } catch GitHubTokenStoreError.notConnected {
+            throw .notConnected
         } catch {
             throw .network(error.localizedDescription)
         }
@@ -187,7 +151,6 @@ private struct RequestContext: Sendable {
             status: response.statusCode,
             headers: { response.value(forHTTPHeaderField: $0) },
             body: data,
-            signedIn: token != nil,
             now: now()
         ) {
             throw failure

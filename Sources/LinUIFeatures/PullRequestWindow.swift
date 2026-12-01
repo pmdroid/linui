@@ -1,5 +1,6 @@
 import Foundation
 import GitHubAPI
+import LinearAPI
 import LinUICore
 import SwiftUI
 
@@ -15,35 +16,21 @@ public struct PullRequestWindowRequest: Codable, Hashable, Sendable {
     /// Load the fictional sample pull request instead of calling GitHub.
     public var usesSampleData: Bool
 
-    public init(ref: PullRequestRef, issue: IssueDetail?, usesSampleData: Bool) {
+    public init(ref: PullRequestRef, issueURL: URL?, issueIdentifier: String?, usesSampleData: Bool) {
         owner = ref.owner
         repo = ref.repo
         number = ref.number
-        issueURL = issue?.url
-        issueIdentifier = issue?.identifier
+        self.issueURL = issueURL
+        self.issueIdentifier = issueIdentifier
         self.usesSampleData = usesSampleData
     }
 
     public var ref: PullRequestRef {
-        PullRequestURLParser.parse("https://github.com/\(owner)/\(repo)/pull/\(number)")
-            ?? SamplePullRequest.ref
+        PullRequestRef(key: PullRequestKey(owner: owner, repo: repo, number: number))
     }
 
     var title: String {
         "\(owner)/\(repo)#\(number)"
-    }
-}
-
-/// Where the diff pane gets a GitHub token.
-///
-/// GitHub sign-in (PAS-3028) isn't in the app yet. Until it is, public
-/// repositories load anonymously, and a developer can set
-/// `LINUI_GITHUB_TOKEN` in the scheme's environment to read private ones.
-public enum GitHubTokenSource {
-    public static let environmentKey = "LINUI_GITHUB_TOKEN"
-
-    public static let environment: PullRequestDiffClient.TokenProvider = {
-        ProcessInfo.processInfo.environment[environmentKey]
     }
 }
 
@@ -53,88 +40,112 @@ extension EnvironmentValues {
     @Entry var reviewsUseSampleData = false
 }
 
-/// The window for one pull request: owns the model and starts the load.
+/// The diff for one pull request: a window of its own on macOS, a sheet on
+/// iOS. It reads with the GitHub account from the environment, and shows
+/// the connect prompt when there is none.
 public struct PullRequestWindow: View {
     private let request: PullRequestWindowRequest
+    @Environment(GitHubConnection.self) private var github: GitHubConnection?
+
+    public init(request: PullRequestWindowRequest) {
+        self.request = request
+    }
+
+    public var body: some View {
+        PullRequestReviewScreen(request: request, github: github)
+    }
+}
+
+/// Owns the model, so it is created once per window with the connection it
+/// reads through.
+private struct PullRequestReviewScreen: View {
+    let request: PullRequestWindowRequest
+    let github: GitHubConnection?
     @State private var model: PullRequestReviewModel
 
-    public init(
-        request: PullRequestWindowRequest,
-        token: @escaping PullRequestDiffClient.TokenProvider = GitHubTokenSource.environment
-    ) {
+    init(request: PullRequestWindowRequest, github: GitHubConnection?) {
         self.request = request
+        self.github = github
         let model = if request.usesSampleData {
             PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
+        } else if let github {
+            PullRequestReviewModel(
+                ref: request.ref,
+                client: PullRequestDiffClient(transport: GitHubAuthorizedTransport(
+                    tokenStore: github.tokenStore,
+                    base: URLSessionTransport()
+                ))
+            )
         } else {
-            PullRequestReviewModel(ref: request.ref, client: PullRequestDiffClient(token: token))
+            // Previews only: the app always provides the connection.
+            PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
         }
         _model = State(initialValue: model)
     }
 
-    public var body: some View {
+    var body: some View {
         PullRequestDiffPane(
             model: model,
+            github: request.usesSampleData ? nil : github,
             issueURL: request.issueURL,
             issueIdentifier: request.issueIdentifier
         )
         .navigationTitle(model.diff?.metadata.title ?? request.title)
         .preferredColorScheme(.dark)
-        .frame(minWidth: 900, minHeight: 560)
         .task {
             await model.load()
         }
+        // Connecting GitHub from the prompt loads the pull request.
+        .onChange(of: github?.account) { (_: GitHubAccount?, account: GitHubAccount?) in
+            guard account != nil, case let .failed(error) = model.phase, error.needsGitHubConnection else {
+                return
+            }
+            Task {
+                await model.load()
+            }
+        }
         #if os(macOS)
         .navigationSubtitle(request.title)
+        .frame(minWidth: 900, minHeight: 560)
         #endif
     }
 }
 
-/// The linked pull requests on an issue, each with a button that opens the
-/// diff window.
-struct LinkedPullRequestsSection: View {
-    var detail: IssueDetail
+/// Opens a pull request's diff: in its own window on macOS, in a sheet on
+/// iOS.
+struct ReviewChangesButton: View {
+    var request: PullRequestWindowRequest
 
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.reviewsUseSampleData) private var usesSampleData
+    #if os(macOS)
+        @Environment(\.openWindow) private var openWindow
+    #else
+        @State private var isPresented = false
+    #endif
 
     var body: some View {
-        let refs = PullRequestURLParser.pullRequests(in: detail.attachments.map(\.url))
-        if !refs.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Pull requests")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(refs, id: \.self) { ref in
-                    row(ref)
+        Button {
+            #if os(macOS)
+                openWindow(value: request)
+            #else
+                isPresented = true
+            #endif
+        } label: {
+            Label("Review changes", systemImage: "doc.text.magnifyingglass")
+        }
+        .help("Show the files changed in \(request.title) with their review comments")
+        #if os(iOS)
+            .sheet(isPresented: $isPresented) {
+                NavigationStack {
+                    PullRequestWindow(request: request)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") {
+                                    isPresented = false
+                                }
+                            }
+                        }
                 }
             }
-        }
-    }
-
-    private func row(_ ref: PullRequestRef) -> some View {
-        let attachment = detail.attachments.first { PullRequestURLParser.parse($0.url) == ref }
-        return HStack(spacing: 10) {
-            Image(systemName: "arrow.triangle.pull")
-                .foregroundStyle(LinUITheme.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(attachment?.title ?? "Pull request")
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                Text("\(ref.owner)/\(ref.repo)#\(ref.number)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Review changes") {
-                openWindow(value: PullRequestWindowRequest(
-                    ref: ref,
-                    issue: detail,
-                    usesSampleData: usesSampleData
-                ))
-            }
-            .controlSize(.small)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.card))
+        #endif
     }
 }

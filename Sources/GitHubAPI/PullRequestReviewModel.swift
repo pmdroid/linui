@@ -87,16 +87,27 @@ public final class PullRequestReviewModel {
             let snapshot = try await loader(ref)
             // Parsing a few thousand patches is quick, but not quick enough
             // for the main thread.
-            phase = await .loaded(Task.detached(priority: .userInitiated) {
+            let diff = await Task.detached(priority: .userInitiated) {
                 PullRequestDiff(snapshot)
-            }.value)
-        } catch is CancellationError {
-            return
-        } catch let error as PullRequestLoadError {
-            phase = .failed(error)
+            }.value
+            phase = .loaded(diff)
         } catch {
-            phase = .failed(.network(error.localizedDescription))
+            // A closed window cancels its load; there is nothing to show.
+            guard !Task.isCancelled, !(error is CancellationError) else {
+                return
+            }
+            phase = .failed(Self.loadError(error))
         }
+    }
+
+    private static func loadError(_ error: any Error) -> PullRequestLoadError {
+        if let error = error as? PullRequestLoadError {
+            return error
+        }
+        if let error = error as? GitHubTokenStoreError, error == .notConnected {
+            return .notConnected
+        }
+        return .network(error.localizedDescription)
     }
 
     public func isViewed(_ file: PullRequestFileDiff) -> Bool {
