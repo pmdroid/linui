@@ -51,6 +51,7 @@
     /// The popover's contents, with the window and AppKit actions it needs.
     struct MenuBarContent: View {
         let inbox: AppInbox
+        let agentSessions: AgentSessionsCenter
         @Environment(\.openSettings) private var openSettings
 
         var body: some View {
@@ -69,8 +70,12 @@
                     },
                     quit: {
                         NSApp.terminate(nil)
+                    },
+                    toggleAgentSessions: {
+                        agentSessions.togglePanel()
                     }
-                )
+                ),
+                agentSessions: agentSessions
             )
         }
     }
@@ -111,6 +116,22 @@
                     }
                 },
             ]
+        }
+    }
+
+    /// Keeps the Agent sessions panel's controller alive for the app's
+    /// lifetime; the center holds it weakly.
+    @MainActor
+    enum AgentSessionsPanelHost {
+        private static var controller: AgentSessionsPanelController?
+
+        static func install(center: AgentSessionsCenter, linkOpener: LinkOpener) {
+            guard controller == nil else {
+                return
+            }
+            controller = AgentSessionsPanelController(center: center) { view in
+                AnyView(view.environment(center).linkOpener(linkOpener))
+            }
         }
     }
 #endif

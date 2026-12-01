@@ -14,17 +14,21 @@
         public var openApp: @MainActor () -> Void
         public var openSettings: @MainActor () -> Void
         public var quit: @MainActor () -> Void
+        /// Opens or closes the Agent sessions panel (⌥⌘A). Nil hides the entry.
+        public var toggleAgentSessions: (@MainActor () -> Void)?
 
         public init(
             openItem: @escaping @MainActor (InboxItem.ID) -> Void,
             openApp: @escaping @MainActor () -> Void,
             openSettings: @escaping @MainActor () -> Void,
-            quit: @escaping @MainActor () -> Void
+            quit: @escaping @MainActor () -> Void,
+            toggleAgentSessions: (@MainActor () -> Void)? = nil
         ) {
             self.openItem = openItem
             self.openApp = openApp
             self.openSettings = openSettings
             self.quit = quit
+            self.toggleAgentSessions = toggleAgentSessions
         }
     }
 
@@ -57,11 +61,14 @@
     public struct MenuBarPopover: View {
         private let inbox: AppInbox
         private let actions: MenuBarActions
+        /// The running Linear agent sessions next to the Agent sessions entry.
+        private let agentSessions: AgentSessionsCenter?
         @AppStorage("menuBar.filter") private var filter = MenuBarFilter.all
 
-        public init(inbox: AppInbox, actions: MenuBarActions) {
+        public init(inbox: AppInbox, actions: MenuBarActions, agentSessions: AgentSessionsCenter? = nil) {
             self.inbox = inbox
             self.actions = actions
+            self.agentSessions = agentSessions
         }
 
         public var body: some View {
@@ -73,7 +80,8 @@
                 status: inbox.sync?.status,
                 onMarkAllRead: markAllRead,
                 onRefresh: inbox.sync == nil ? nil : refresh,
-                actions: actions
+                actions: actions,
+                runningAgentSessions: agentSessions?.runningCount ?? 0
             ) {
                 content
             }

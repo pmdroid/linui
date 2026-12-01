@@ -14,6 +14,9 @@ struct LinUIApp: App {
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
+    /// Linear agent sessions for the Agent sessions panel (⌥⌘A), the
+    /// toolbar indicator, the menu bar and the issue chip.
+    @State private var agentSessions: AgentSessionsCenter
     @State private var inbox: AppInbox
     @State private var github: GitHubConnection
     @State private var notifier: InboxNotifier
@@ -43,6 +46,10 @@ struct LinUIApp: App {
         // under it next to the others.
         let signIn = LinearSignIn(config: config, tokenClient: client, grants: grants)
         let session = AuthSession(workspaces: workspaces, signIn: signIn)
+        // Linear agent sessions follow the sign-in, like the inbox.
+        let agentSessions = AgentSessionsCenter(session: session)
+        agentSessions.start()
+        _agentSessions = State(initialValue: agentSessions)
 
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(
@@ -72,7 +79,9 @@ struct LinUIApp: App {
             let liveWindows = LiveWindowsController(backend: ScreenCaptureBackend(frames: frames))
             _liveFrames = State(initialValue: frames)
             _liveWindows = State(initialValue: liveWindows)
-            _linkOpener = State(initialValue: LinkOpener(liveWindows: liveWindows))
+            let linkOpener = LinkOpener(liveWindows: liveWindows)
+            _linkOpener = State(initialValue: linkOpener)
+            AgentSessionsPanelHost.install(center: agentSessions, linkOpener: linkOpener)
             AppActivityObserver.shared.observe(inbox, liveWindows: liveWindows)
         #endif
         _inbox = State(initialValue: inbox)
@@ -81,6 +90,7 @@ struct LinUIApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(inbox: inbox)
+                .environment(agentSessions)
                 .environment(github)
                 .environment(notifier)
             #if os(macOS)
@@ -107,6 +117,7 @@ struct LinUIApp: App {
             }
             InboxCommands()
             InboxActionCommands()
+            AgentSessionsCommands(center: agentSessions)
             CommandGroup(after: .help) {
                 Button("Export Debug Bundle…") {
                     DebugExportPanel.export(inbox: inbox, itemIDs: nil)
@@ -160,7 +171,7 @@ struct LinUIApp: App {
             .handlesExternalEvents(matching: [])
 
             MenuBarExtra {
-                MenuBarContent(inbox: inbox)
+                MenuBarContent(inbox: inbox, agentSessions: agentSessions)
                     .linkOpener(linkOpener)
             } label: {
                 MenuBarLabel(inbox: inbox)
