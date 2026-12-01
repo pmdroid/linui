@@ -17,6 +17,8 @@ struct InboxListView: View {
 
     @FocusState private var listFocused: Bool
     @State private var lastOpen: (id: InboxItem.ID, at: Date)?
+    /// The row whose Snooze swipe action is asking for a time (iOS).
+    @State private var snoozeTarget: InboxItem?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -35,37 +37,81 @@ struct InboxListView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(items, selection: $itemID) { item in
-                    InboxRow(item: item)
-                        .tag(item.id)
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .focused($listFocused)
-                .defaultFocus($listFocused, true)
-                .contextMenu(forSelectionType: InboxItem.ID.self) { ids in
-                    Button("Open in Linear") {
-                        open(ids)
+                rowMenu(list)
+                    .onKeyPress(.return) {
+                        guard let itemID, url(for: [itemID]) != nil else {
+                            return .ignored
+                        }
+                        open([itemID])
+                        return .handled
                     }
-                    .disabled(url(for: ids) == nil)
-                    if let item = item(for: ids) {
-                        Divider()
-                        InboxRowMenu(item: item, handlers: handlers)
+                    .confirmationDialog(
+                        "Snooze",
+                        isPresented: snoozeDialogShown,
+                        titleVisibility: .visible,
+                        presenting: snoozeTarget
+                    ) { (item: InboxItem) in
+                        SnoozeChoices(item: item, handlers: handlers)
                     }
-                } primaryAction: { ids in
-                    open(ids)
-                }
-                .onKeyPress(.return) {
-                    guard let itemID, url(for: [itemID]) != nil else {
-                        return .ignored
-                    }
-                    open([itemID])
-                    return .handled
-                }
             }
         }
         .background(LinUITheme.list)
         .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+        .compactNavigationTitle(bucket?.name ?? "Inbox")
+    }
+
+    private var list: some View {
+        List(items, selection: $itemID) { item in
+            InboxRow(item: item)
+                .tag(item.id)
+                .inboxSwipeActions(for: item, handlers: handlers) {
+                    snoozeTarget = item
+                }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .focused($listFocused)
+        .defaultFocus($listFocused, true)
+    }
+
+    /// Right-click (Mac) or long-press (iOS) menu. Double-click or Return
+    /// opens the row in Linear on the Mac. iOS gets no primary action,
+    /// because it would replace the tap that opens the row.
+    private func rowMenu(_ list: some View) -> some View {
+        #if os(macOS)
+            list.contextMenu(forSelectionType: InboxItem.ID.self) { ids in
+                menu(for: ids)
+            } primaryAction: { ids in
+                open(ids)
+            }
+        #else
+            list.contextMenu(forSelectionType: InboxItem.ID.self) { ids in
+                menu(for: ids)
+            }
+        #endif
+    }
+
+    @ViewBuilder
+    private func menu(for ids: Set<InboxItem.ID>) -> some View {
+        Button("Open in Linear") {
+            open(ids)
+        }
+        .disabled(url(for: ids) == nil)
+        if let item = item(for: ids) {
+            Divider()
+            InboxRowMenu(item: item, handlers: handlers)
+        }
+    }
+
+    private var snoozeDialogShown: Binding<Bool> {
+        Binding(
+            get: { snoozeTarget != nil },
+            set: { (shown: Bool) in
+                if !shown {
+                    snoozeTarget = nil
+                }
+            }
+        )
     }
 
     private var header: some View {

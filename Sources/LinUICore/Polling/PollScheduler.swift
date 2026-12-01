@@ -142,6 +142,34 @@ public actor PollScheduler {
         }
     }
 
+    /// No request goes out before this moment because of a rate-limit
+    /// response or a spent budget. Nil when nothing blocks.
+    public var blockedUntil: Date? {
+        planner.blockedUntil
+    }
+
+    /// Polls at once and returns when the poll is done, for a background
+    /// refresh task that has to finish within its time limit. The next timed
+    /// poll is planned from this one, as after any other poll.
+    ///
+    /// Returns nil without sending a request while stopped, while another
+    /// request is in flight, and when rate limits or `minimumSpacing` do not
+    /// allow one yet.
+    @discardableResult
+    public func pollNow() async -> PollEvent? {
+        guard isRunning, !isFetching else {
+            return nil
+        }
+        let now = clock.now
+        guard planner.earliestRefresh(now: now, lastRequestAt: lastRequestAt) <= now else {
+            return nil
+        }
+        loop?.cancel()
+        loop = nil
+        generation += 1
+        return await poll(token: generation)
+    }
+
     /// Applies new intervals from Settings, measured from the last request.
     public func updateConfiguration(_ configuration: PollConfiguration) {
         guard configuration != planner.configuration else {
@@ -170,9 +198,12 @@ public actor PollScheduler {
         }
     }
 
-    private func poll(token: Int) async {
+    /// Returns the event it reported, or nil when `stop()` or a newer poll
+    /// overtook it.
+    @discardableResult
+    private func poll(token: Int) async -> PollEvent? {
         guard token == generation, isRunning else {
-            return
+            return nil
         }
         isFetching = true
         refreshRequested = false
@@ -186,7 +217,7 @@ public actor PollScheduler {
         do {
             let result = try await fetcher.fetchInbox()
             guard token == generation else {
-                return
+                return nil
             }
             let now = clock.now
             next = planner.recordSuccess(at: now, rateLimit: result.rateLimit)
@@ -201,7 +232,7 @@ public actor PollScheduler {
             ))
         } catch let error as RateLimitedError {
             guard token == generation else {
-                return
+                return nil
             }
             let now = clock.now
             next = planner.recordRateLimited(at: now, error: error)
@@ -209,7 +240,7 @@ public actor PollScheduler {
         } catch {
             // `stop()` bumps the generation, so a cancelled request ends here quietly.
             guard token == generation else {
-                return
+                return nil
             }
             let now = clock.now
             next = planner.recordFailure(at: now)
@@ -219,7 +250,7 @@ public actor PollScheduler {
         nextPollAt = next
         await onEvent(event)
         guard token == generation, isRunning else {
-            return
+            return event
         }
         isFetching = false
         if refreshRequested {
@@ -229,6 +260,7 @@ public actor PollScheduler {
         // This task is about to end; detach it so `schedule` does not cancel it.
         loop = nil
         schedule(at: next)
+        return event
     }
 
     private static func describe(_ error: any Error) -> String {

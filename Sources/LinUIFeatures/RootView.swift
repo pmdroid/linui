@@ -7,6 +7,8 @@ public struct RootView: View {
     private let inbox: AppInbox
     /// GitHub sign-in, for the Reviews bucket. Absent in previews.
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
+    /// iOS has no Settings window; the sidebar's gear opens this sheet.
+    @State private var showsSettings = false
 
     /// - Parameter inbox: owns the session, the polled inbox and its
     ///   controller. Start it at launch with `AppInbox.start()`; this view
@@ -36,10 +38,21 @@ public struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .frame(minWidth: 960, minHeight: 640)
+        .macWindowMinimumSize()
         // Notification and menu bar links (linui://inbox/<id>) go to the open
         // window instead of opening a second one. MainWindow selects the row.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        #if os(iOS)
+            .onOpenSettings { showsSettings = true }
+            .sheet(isPresented: $showsSettings) {
+                SettingsView(session: inbox.session)
+            }
+            .onChange(of: inbox.session.state) { (_: AuthSession.State, state: AuthSession.State) in
+                if state == .signedOut {
+                    showsSettings = false
+                }
+            }
+        #endif
     }
 
     private var loading: some View {

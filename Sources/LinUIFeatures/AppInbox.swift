@@ -94,6 +94,36 @@ public final class AppInbox {
         isAppActive ? .active : .inactive
     }
 
+    /// One poll for an iOS background app refresh (`BGAppRefreshTask`).
+    /// Returns when the rows, the offline cache and local notifications are
+    /// updated, or when the task is cancelled. Returns the earliest date to
+    /// ask iOS for the next refresh.
+    ///
+    /// A refresh can launch the app in the background, so this first waits a
+    /// few seconds for the saved sign-in and the cache to be restored.
+    public func refreshInBackground() async -> Date {
+        var waited = 0
+        while sync == nil, session.state == .restoring || session.state == .signedIn,
+              waited < 50, !Task.isCancelled
+        {
+            try? await Task.sleep(for: .milliseconds(200))
+            waited += 1
+        }
+        let blockedUntil = await sync?.pollInBackground()
+        return nextBackgroundRefreshDate(blockedUntil: blockedUntil)
+    }
+
+    /// The earliest date to ask iOS for the next background refresh: the
+    /// background poll interval, at least 15 minutes, and not inside a
+    /// rate-limit backoff.
+    public func nextBackgroundRefreshDate(now: Date = Date(), blockedUntil: Date? = nil) -> Date {
+        BackgroundRefreshPolicy.earliestBeginDate(
+            now: now,
+            configuration: configuration,
+            blockedUntil: blockedUntil ?? sync?.blockedUntil
+        )
+    }
+
     /// Re-registers after every change, because observation tracking fires once.
     private func followSession() {
         let state = withObservationTracking {

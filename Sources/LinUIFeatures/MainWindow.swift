@@ -20,6 +20,9 @@ public struct MainWindow: View {
 
     /// GitHub sign-in. Absent in previews.
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
@@ -36,6 +39,9 @@ public struct MainWindow: View {
     @State private var reviewRowID: ReviewRow.ID?
     /// Seen marks for the sample pull requests, which have no `reviewSync`.
     @State private var sampleReviewSeen = ReviewSeenMarks()
+    /// The column on top when the split view collapses into a stack (iPhone,
+    /// iPad Slide Over). Opens on the notification list.
+    @State private var compactColumn = NavigationSplitViewColumn.content
 
     /// - Parameters:
     ///   - sync: the polled inbox. `AppInbox` starts and stops it; the window
@@ -77,21 +83,26 @@ public struct MainWindow: View {
     /// it was too large for the type checker to finish in time.
     public var body: some View {
         reviewTracking(deepLinks(selectionTracking(actionChrome(splitView))))
+            .modifier(CompactSplitTracking(
+                itemID: $itemID,
+                compactColumn: $compactColumn,
+                firstItem: { firstItem(in: bucketID) }
+            ))
             .focusedSceneValue(\.inboxSync, sync)
             .preferredColorScheme(.dark)
             .background(LinUITheme.window)
-            .frame(minWidth: 960, minHeight: 640)
+            .macWindowMinimumSize()
     }
 
     private var splitView: some View {
         let outline: InboxOutline = controller.outline
-        return NavigationSplitView {
+        return NavigationSplitView(preferredCompactColumn: $compactColumn) {
             SidebarView(
                 outline: outline,
                 status: sync.status,
                 reviewsUnreadCount: reviewQueue.unreadCount,
                 onRefresh: { sync.refreshNow() },
-                bucketID: $bucketID
+                bucketID: $bucketID.showing(.content, in: $compactColumn)
             )
         } content: {
             contentView(outline)
@@ -110,13 +121,13 @@ public struct MainWindow: View {
                 queue: reviewQueue,
                 status: reviewSync?.status,
                 tab: $reviewTab,
-                rowID: $reviewRowID
+                rowID: $reviewRowID.showingSelection(.detail, in: $compactColumn)
             )
         } else {
             InboxListView(
                 bucket: outline.bucket(id: bucketID),
                 items: visibleItems(in: bucketID),
-                itemID: $itemID,
+                itemID: $itemID.showingSelection(.detail, in: $compactColumn),
                 filter: filterBinding,
                 handlers: handlers
             )
@@ -128,18 +139,41 @@ public struct MainWindow: View {
         if bucketID == .reviews {
             ReviewPaneView(row: selectedReviewRow)
         } else {
-            IssueDetailView(item: selectedItem, store: issues, replies: replies)
+            detailToolbar(IssueDetailView(item: selectedItem, store: issues, replies: replies))
         }
+    }
+
+    /// Read, snooze and archive for the open row.
+    private func actionToolbar(_ content: some View) -> some View {
+        content.toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                InboxToolbarButtons(selection: selectedItem, handlers: handlers)
+            }
+        }
+    }
+
+    /// The Mac shows the row actions in the window toolbar.
+    private func windowToolbar(_ content: some View) -> some View {
+        #if os(macOS)
+            actionToolbar(content)
+        #else
+            content
+        #endif
+    }
+
+    /// iOS shows them in the detail column's navigation bar, which an
+    /// iPhone stack shows together with the open row.
+    private func detailToolbar(_ content: some View) -> some View {
+        #if os(iOS)
+            actionToolbar(content)
+        #else
+            content
+        #endif
     }
 
     /// Toolbar, undo and error banners, the custom snooze sheet, and menu commands.
     private func actionChrome(_ content: some View) -> some View {
-        content
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    InboxToolbarButtons(selection: selectedItem, handlers: handlers)
-                }
-            }
+        windowToolbar(content)
             .overlay(alignment: .bottom) {
                 banners
             }
@@ -181,7 +215,7 @@ public struct MainWindow: View {
                     itemID = revealed
                     return
                 }
-                itemID = visibleItems(in: newBucket).first?.id
+                itemID = firstItem(in: newBucket)
             }
             .onChange(of: filters) { (_: InboxFilters, _: InboxFilters) in
                 keepSelectionVisible()
@@ -275,6 +309,21 @@ public struct MainWindow: View {
         } else if let row: ReviewRow = reviewQueue.row(id: rowID) {
             sampleReviewSeen.markSeen(row.pullRequest, at: Date())
         }
+    }
+
+    /// True while the split view is collapsed into a stack (iPhone).
+    private var isCompact: Bool {
+        #if os(iOS)
+            horizontalSizeClass == .compact
+        #else
+            false
+        #endif
+    }
+
+    /// Columns open the first row of an inbox; a stack opens none, so it
+    /// stays on the list.
+    private func firstItem(in bucket: InboxBucketID) -> InboxItem.ID? {
+        isCompact ? nil : visibleItems(in: bucket).first?.id
     }
 
     /// A filter change can hide the open row. Stay near it instead of jumping to the top.

@@ -15,6 +15,9 @@ public final class InboxSync {
     public private(set) var status = SyncStatus()
     /// Changes found by the most recent successful poll.
     public private(set) var lastDiff: InboxDiff?
+    /// End of a rate-limit backoff or spent budget reported by the last poll.
+    /// The iOS background refresh is not scheduled before it.
+    public private(set) var blockedUntil: Date?
     /// Runs after every successful poll, with all polled rows and the diff.
     /// `AppInbox` feeds the controller and local notifications from it.
     @ObservationIgnored public var onSynced: (@MainActor ([InboxItem], InboxDiff) -> Void)?
@@ -114,6 +117,23 @@ public final class InboxSync {
         Task { await scheduler.refreshNow() }
     }
 
+    /// Polls once for an iOS background app refresh and returns when the
+    /// rows are updated. Skips the request inside a rate-limit backoff.
+    /// Returns `blockedUntil` after the poll.
+    public func pollInBackground() async -> Date? {
+        guard let scheduler else {
+            return blockedUntil
+        }
+        if await scheduler.pollNow() == nil {
+            // A poll that was already running (for example the first one after
+            // a background launch) is waited for instead.
+            while status.phase == .syncing, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        return blockedUntil
+    }
+
     public func updateConfiguration(_ configuration: PollConfiguration) {
         guard let scheduler else {
             return
@@ -130,9 +150,11 @@ public final class InboxSync {
                 items = sync.items
             }
             lastDiff = sync.diff
+            blockedUntil = sync.rateLimit?.exhaustedUntil
             status = SyncStatus(phase: .idle, lastSyncedAt: sync.syncedAt)
             onSynced?(sync.items, sync.diff)
         case let .rateLimited(_, retryAt):
+            blockedUntil = retryAt
             status.phase = .rateLimited(retryAt: retryAt)
         case let .failed(_, message, retryAt):
             status.phase = .failed(message: message, retryAt: retryAt)

@@ -1,8 +1,8 @@
 # LinUI
 
-LinUI is a native macOS client for [Linear](https://linear.app). It sorts your inbox into one list per project, opens the full issue, and reviews the linked GitHub pull request from the same window.
+LinUI is a native macOS, iPhone and iPad client for [Linear](https://linear.app). It sorts your inbox into one list per project, opens the full issue, and reviews the linked GitHub pull request from the same window.
 
-Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The SwiftUI feature module stays free of AppKit so an iOS target can be added later.
+Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The iOS app shares the SwiftUI feature module and the app entry point (see iPhone and iPad).
 
 This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Interactive sign-in and review submission arrive as later issues.
 
@@ -10,7 +10,7 @@ This repository is the project skeleton. The inbox is polled on a schedule (see 
 
 ## Requirements
 
-- macOS 14 or later to run the app
+- macOS 14 or later to run the Mac app, iOS 17 or later for iPhone and iPad
 - Xcode 16.3 or later (Swift 6.1) on a Mac. Apollo iOS 2.5 needs Swift tools 6.1.
 - [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, and the Linux Swift toolchain
 
@@ -37,6 +37,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` to `Config/o
 | Task | Command | What it does |
 | --- | --- | --- |
 | Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app`. |
+| Build iOS | `mise run build-ios` | macOS only. Generates `iOS/LinUI.xcodeproj` and builds the iPhone/iPad app for the simulator. |
 | Test | `mise run test` | Runs the Swift Testing suite. |
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
@@ -79,17 +80,20 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
-Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover, Settings, highlighted diff rows, SwiftData offline cache
-Sources/LinUI                 macOS app entry point
-App/Info.plist                Bundle metadata for LinUI.app
+Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
+Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
+App/Info.plist                Bundle metadata for the macOS LinUI.app
+iOS/project.yml               XcodeGen spec for the iPhone and iPad app (the .xcodeproj is generated)
+iOS/Info.plist                Bundle metadata for the iOS app, including the background refresh task
 Config/oauth.example.json     Placeholder OAuth client IDs
 GraphQL/Operations            Inbox, IssueDetail and inbox mutation documents for codegen
 apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
+Scripts/build-ios.sh          Generates the iOS project and builds it for the simulator
 Scripts/codegen.sh            Pinned schema download and Apollo codegen
 Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
 Scripts/github-access-check.sh
@@ -99,7 +103,7 @@ docs/                         API spike results, GitHub auth decision (github-au
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
 
 Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 
@@ -311,9 +315,28 @@ Signed in to Linear, `RootView` passes `ReviewQueueSync.live` to `MainWindow`. I
 
 In `LinUIFeatures`, `HighlightedDiffView` draws the rows in a `LazyVStack`. A row shows plain text until its file's pass finishes, so scrolling never waits for the lexer. A release build highlights a 20,000-line diff in about 0.15 s on the Linux runner.
 
+## iPhone and iPad
+
+The iOS app is the same SwiftUI app. `iOS/project.yml` describes one iOS target, `LinUI-iOS` (iPhone and iPad, iOS 17). It compiles `Sources/LinUI` and links `LinUIFeatures`, `LinUICore`, `LinearAPI` and `GitHubAPI` from the package. The Xcode project is generated and not checked in:
+
+```sh
+mise install            # XcodeGen, on a Mac
+mise run build-ios      # generate iOS/LinUI.xcodeproj and build for the simulator
+open iOS/LinUI.xcodeproj
+```
+
+Select your team under Signing & Capabilities to run it on a device. The menu bar popover, Open at Login and the Dock handling are macOS-only (`MacAppSupport.swift`).
+
+- **Layout.** On iPad the inbox has the same three columns as the Mac window. On iPhone, and in narrow iPad multitasking, the split view collapses into a stack that opens on the notification list. Back leads to the per-project inboxes, and tapping a row opens the message and issue. In a stack no row is preselected. When an iPad widens back to columns, the first row opens. The issue's Properties inspector starts closed on iPhone, where it is a sheet.
+- **Read, snooze, archive.** Swipe a row right to mark it read or unread. Swipe left to archive it (a full swipe archives) or to pick a snooze time. Long-press a row for the same menu as a right-click on the Mac. The open row has Mark as Read, Snooze and Archive in its navigation bar, and archiving shows the same Undo banner. Tapping a row opens it. Open in Linear is in the long-press menu, because iOS has no double-click.
+- **Settings.** iOS has no Settings window, so the gear in the sidebar footer opens the General, Notifications and Accounts pages in a sheet. Sign Out is under Accounts.
+- **Background refresh.** `AppInbox` starts at launch on iOS too, so polling runs while the app is open, on the fast interval while it is on screen. When the app moves to the background it asks iOS for a `BGAppRefreshTask` (`com.pmdroid.linui.inbox-refresh`). It asks for no sooner than the background poll interval from Settings, at least 15 minutes, and never inside a rate-limit backoff. When the task runs, `AppInbox.refreshInBackground()` waits up to 10 seconds for the saved sign-in and the offline cache to be restored (iOS may have launched the app just for the task). Then it polls once through the same scheduler (`PollScheduler.pollNow()`), or waits for a poll already running. The poll updates the rows, the SwiftData cache and the local notifications, then the next refresh is requested. iOS decides when the task runs, and skips it in Low Power Mode, with Background App Refresh off, and on the simulator. The Keychain items use `AfterFirstUnlockThisDeviceOnly`, so a refresh works while the phone is locked.
+- **Links.** `iOS/Info.plist` registers `linui://`, so a notification banner opens its row through the scene's `onOpenURL`, as on the Mac.
+- **Sign-in.** Interactive sign-in with `ASWebAuthenticationSession` and the https callback is not wired on either platform yet.
+
 ## Continuous integration
 
-GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, the codegen drift check, `build`, and `test`.
+GitHub Actions runs on `macos-26` with Xcode 26.6. The **Lint, build, and test** job installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, the codegen drift check, `build`, and `test`. The **Build iOS app** job installs XcodeGen through mise and runs `build-ios`, which builds the iOS app for the simulator without code signing.
 
 ## License
 

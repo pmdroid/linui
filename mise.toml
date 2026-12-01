@@ -10,9 +10,19 @@ swiftformat = "0.64.7"
 version = "6.4.3"
 os = ["linux"]
 
+# Generates the iOS app's Xcode project from iOS/project.yml. Needs Xcode,
+# so only Macs install it.
+[tools.xcodegen]
+version = "2.49.0"
+os = ["macos"]
+
 [tasks.build]
 description = "Build the libraries and, on macOS, the LinUI app bundle"
 run = "bash Scripts/build.sh"
+
+[tasks."build-ios"]
+description = "Generate the iOS Xcode project and build the app for the simulator (macOS only)"
+run = "bash Scripts/build-ios.sh"
 
 [tasks.test]
 description = "Run the Swift Testing suite"
