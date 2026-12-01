@@ -37,6 +37,7 @@ public enum SamplePullRequest {
                 headRef: "maya/vector-clocks",
                 baseRef: "main",
                 headSHA: "9f3c2e1",
+                baseSHA: "1a2b3c4",
                 url: ref.url,
                 additions: files.reduce(0) { $0 + $1.additions },
                 deletions: files.reduce(0) { $0 + $1.deletions },
