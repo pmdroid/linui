@@ -1,0 +1,73 @@
+import SwiftUI
+
+/// Shows the welcome screen or the inbox, following `AuthSession`.
+public struct RootView: View {
+    private let session: AuthSession
+
+    public init(session: AuthSession) {
+        self.session = session
+    }
+
+    public var body: some View {
+        Group {
+            switch session.state {
+            case .restoring:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(LinUITheme.window)
+            case .signedOut:
+                WelcomeView(notice: session.notice) {
+                    session.browseSampleWorkspace()
+                }
+            case .signedIn, .sampleWorkspace:
+                MainWindow()
+            }
+        }
+        .preferredColorScheme(.dark)
+        .frame(minWidth: 960, minHeight: 640)
+        .task {
+            await session.run()
+        }
+    }
+}
+
+struct WelcomeView: View {
+    var notice: String?
+    var browseSampleWorkspace: @MainActor () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "tray.full")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(LinUITheme.accent)
+            Text("Welcome to LinUI")
+                .font(.largeTitle.weight(.semibold))
+            Text("Your Linear inbox, one list per project.")
+                .foregroundStyle(.secondary)
+            if let notice {
+                Label(notice, systemImage: "exclamationmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+            VStack(spacing: 10) {
+                // Sign-in with Linear (OAuth + PKCE) is wired in a later change.
+                Button("Sign in with Linear") {}
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(true)
+                Button("Browse the sample workspace") {
+                    browseSampleWorkspace()
+                }
+                .buttonStyle(.link)
+            }
+            .padding(.top, 8)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinUITheme.window)
+    }
+}
+
+#Preview("Welcome") {
+    WelcomeView(notice: "Your Linear session ended. Sign in again.") {}
+}
