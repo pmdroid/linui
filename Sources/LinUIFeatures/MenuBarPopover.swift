@@ -49,8 +49,9 @@
         }
     }
 
-    /// The menu bar popover: the newest notifications with an All / Mentions /
-    /// Reviews filter, Mark all read, and Open LinUI (⌘O). Clicking a row opens
+    /// The menu bar popover: the newest unread notifications with an All /
+    /// Mentions / Reviews filter, Mark all read, and Open LinUI (⌘O). Read rows
+    /// are left out (the main window still lists them). Clicking a row opens
     /// the main window on it.
     public struct MenuBarPopover: View {
         private let inbox: AppInbox
@@ -88,8 +89,9 @@
         }
 
         /// The shared controller's rows, so read changes show here, in the badge
-        /// and in the window at the same moment. Rows the inbox rules mute are
-        /// left out, like in the sidebar.
+        /// and in the window at the same moment, including ones still on their
+        /// way to Linear or settling against stale polls. Rows the inbox rules
+        /// mute, and archived or snoozed rows, are left out, like in the sidebar.
         private var items: [InboxItem] {
             inbox.controller?.visibleItems ?? []
         }
@@ -130,24 +132,15 @@
                         ProgressView()
                             .controlSize(.small)
                     }
-                } else if latest.isEmpty {
-                    placeholder {
-                        emptyState(emptyTitle, symbol: "checkmark.circle", detail: nil)
-                    }
                 } else {
-                    MenuBarRowList(items: latest, onOpen: actions.openItem)
+                    MenuBarFeedList(
+                        latest: latest,
+                        current: items,
+                        filter: filter,
+                        onOpen: actions.openItem,
+                        onOpenApp: actions.openApp
+                    )
                 }
-            }
-        }
-
-        private var emptyTitle: String {
-            switch filter {
-            case .all:
-                "Nothing in your inbox"
-            case .mentions:
-                "No mentions"
-            case .reviews:
-                "No review requests"
             }
         }
 

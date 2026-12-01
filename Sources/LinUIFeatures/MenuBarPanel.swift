@@ -267,24 +267,51 @@
         }
     }
 
-    /// The popover with sample rows, for previews and snapshot tests.
+    /// The popover with sample rows, for previews and snapshot tests. It
+    /// lists the unread ones, like the popover.
     struct MenuBarPanelSample: View {
         @State var filter = MenuBarFilter.all
         var errorMessage: String?
+        /// The inbox's rows. Pass them all read for "All caught up".
+        var items: [InboxItem] = SampleWorkspace.items
+
+        /// The rows the sample lists for `filter`.
+        static func rows(_ items: [InboxItem], filter: MenuBarFilter) -> [InboxItem] {
+            MenuBarFeed.latest(items, filter: filter)
+        }
 
         var body: some View {
-            let items = MenuBarFeed.latest(SampleWorkspace.items, filter: filter)
+            let unread = MenuBarFeed.unreadCount(items, filter: filter)
             MenuBarPanel(
-                unreadCount: MenuBarFeed.unreadCount(SampleWorkspace.items, filter: filter),
+                unreadCount: unread,
                 filter: $filter,
-                canMarkAllRead: true,
+                canMarkAllRead: unread > 0,
                 errorMessage: errorMessage,
                 status: nil,
                 onMarkAllRead: {},
                 onRefresh: nil,
                 actions: .inert,
-                content: { MenuBarRowList(items: items) { _ in } }
+                content: {
+                    MenuBarFeedList(
+                        latest: Self.rows(items, filter: filter),
+                        current: items,
+                        filter: filter,
+                        onOpen: { _ in },
+                        onOpenApp: {}
+                    )
+                }
             )
+        }
+    }
+
+    extension SampleWorkspace {
+        /// The sample rows, all read: the popover is caught up.
+        static var allReadItems: [InboxItem] {
+            items.map { item in
+                var item = item
+                item.readAt = item.readAt ?? item.createdAt
+                return item
+            }
         }
     }
 
@@ -296,5 +323,9 @@
     #Preview("Menu bar popover, Dark") {
         MenuBarPanelSample(errorMessage: "Linear couldn't be reached.")
             .environment(\.colorScheme, .dark)
+    }
+
+    #Preview("Menu bar popover, caught up") {
+        MenuBarPanelSample(items: SampleWorkspace.allReadItems)
     }
 #endif
