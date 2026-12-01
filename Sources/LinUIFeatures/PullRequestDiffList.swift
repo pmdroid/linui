@@ -8,6 +8,12 @@ import SwiftUI
 /// thread is its own row, so a pull request with hundreds of files and long
 /// patches only builds the rows on screen. Files marked as viewed collapse
 /// to their header, as on GitHub. Selecting a file in the list scrolls to it.
+///
+/// Syntax colors come from `HighlightCache`. When a file's header appears
+/// and the file is expanded, its patch is highlighted off the main thread
+/// once per file and revision (`"\(baseSHA)...\(headSHA)"`). Rows show
+/// plain text until then. Rows and threads keep their place: each row only
+/// looks up its colored line by `PatchLine.id`.
 struct PullRequestDiffList: View {
     var diff: PullRequestDiff
     var model: PullRequestReviewModel
@@ -16,19 +22,28 @@ struct PullRequestDiffList: View {
 
     /// Files expanded although viewed, or collapsed although not viewed.
     @State private var toggledFiles: Set<String> = []
+    /// Finished highlighting passes, by file. Each is checked against the
+    /// file's current key before use, so a reload never shows stale colors.
+    @State private var highlights: [PullRequestFileDiff.ID: FileHighlight] = [:]
+    @Environment(\.highlightCache) private var highlightCache
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ScrollViewReader { proxy in
+        let palette = HighlightPalette.palette(for: colorScheme)
+        return ScrollViewReader { proxy in
             ScrollView([.vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     ForEach(diff.files) { file in
                         Section {
                             if isExpanded(file) {
-                                fileContent(file)
+                                fileContent(file, palette: palette)
                             }
                         } header: {
                             header(file)
                                 .id(file.id)
+                                .task(id: highlightRequest(file)) {
+                                    await highlight(file)
+                                }
                         }
                     }
                     if !diff.otherThreads.isEmpty {
@@ -50,6 +65,35 @@ struct PullRequestDiffList: View {
 
     private func isExpanded(_ file: PullRequestFileDiff) -> Bool {
         model.isViewed(file) == toggledFiles.contains(file.id)
+    }
+
+    private func highlightRequest(_ file: PullRequestFileDiff) -> HighlightRequest {
+        HighlightRequest(key: diff.highlightKey(for: file), isExpanded: isExpanded(file))
+    }
+
+    /// Highlights an expanded file's patch. A cached result comes back at
+    /// once; otherwise the cache lexes it on a background task, which keeps
+    /// running if the header scrolls away so the next visit is instant.
+    private func highlight(_ file: PullRequestFileDiff) async {
+        let source = file.highlightSource
+        guard isExpanded(file), !source.isEmpty else {
+            return
+        }
+        let key = diff.highlightKey(for: file)
+        let result = await highlightCache.highlight(source.lines, for: key)
+        let finished = FileHighlight(key: key, diff: result)
+        guard !Task.isCancelled, highlights[file.id] != finished else {
+            return
+        }
+        highlights[file.id] = finished
+    }
+
+    /// The finished highlighting for `file` at the diff's current revision.
+    private func finishedHighlight(for file: PullRequestFileDiff) -> HighlightedDiff? {
+        guard let entry = highlights[file.id], entry.key == diff.highlightKey(for: file) else {
+            return nil
+        }
+        return entry.diff
     }
 
     private func header(_ file: PullRequestFileDiff) -> some View {
@@ -107,7 +151,9 @@ struct PullRequestDiffList: View {
 
     /// Rows only, no wrapping container, so the lazy stack sees each one.
     @ViewBuilder
-    private func fileContent(_ file: PullRequestFileDiff) -> some View {
+    private func fileContent(_ file: PullRequestFileDiff, palette: HighlightPalette) -> some View {
+        let colors = finishedHighlight(for: file)
+        let source = file.highlightSource
         if let notice = file.content.notice {
             Text(notice)
                 .font(.callout)
@@ -119,7 +165,12 @@ struct PullRequestDiffList: View {
             ReviewThreadCard(thread: thread, caption: fileThreadCaption(thread))
         }
         ForEach(file.rows(for: layout)) { row in
-            PatchRowView(row: row)
+            PatchRowView(
+                row: row,
+                palette: palette,
+                highlighted: source.highlighted(row, in: colors)
+            )
+            .equatable()
         }
         if !file.outdatedThreads.isEmpty {
             OutdatedThreads(threads: file.outdatedThreads)
@@ -148,6 +199,16 @@ struct PullRequestDiffList: View {
             }
         }
     }
+}
+
+private struct HighlightRequest: Hashable {
+    var key: HighlightKey
+    var isExpanded: Bool
+}
+
+private struct FileHighlight: Equatable {
+    var key: HighlightKey
+    var diff: HighlightedDiff
 }
 
 /// Threads on code that has changed since, behind a disclosure, as GitHub
