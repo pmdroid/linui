@@ -1,4 +1,6 @@
+import AuthenticationServices
 import GitHubAPI
+import LinearAPI
 import LinUICore
 import SwiftUI
 
@@ -23,9 +25,7 @@ public struct RootView: View {
             case .restoring:
                 loading
             case .signedOut:
-                WelcomeView(notice: inbox.session.notice) {
-                    inbox.session.browseSampleWorkspace()
-                }
+                welcome
             case .signedIn, .sampleWorkspace:
                 // Nil while the offline cache is read, which is local and quick.
                 if let sync = inbox.sync, let controller = inbox.controller {
@@ -53,6 +53,26 @@ public struct RootView: View {
                 }
             }
         #endif
+    }
+
+    private var welcome: some View {
+        let session = inbox.session
+        return WelcomeView(
+            notice: session.notice,
+            isSigningIn: session.isSigningIn,
+            canSignIn: session.canSignIn,
+            signIn: { authenticate in
+                Task { await session.signIn(authenticate: authenticate) }
+            },
+            browseSampleWorkspace: {
+                session.browseSampleWorkspace()
+            }
+        )
+        // The callback page forwards to com.pmdroid.linui://oauth/callback
+        // when the sign-in window didn't capture the https redirect.
+        .onOpenURL { (url: URL) in
+            _ = session.receiveSignInCallback(url)
+        }
     }
 
     private var loading: some View {
@@ -87,7 +107,12 @@ public struct RootView: View {
 
 struct WelcomeView: View {
     var notice: String?
+    var isSigningIn = false
+    var canSignIn = true
+    /// Starts a sign-in that opens Linear through the closure it is given.
+    var signIn: @MainActor (@escaping LinearSignInFlow.Authenticate) -> Void
     var browseSampleWorkspace: @MainActor () -> Void
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
         VStack(spacing: 18) {
@@ -104,17 +129,37 @@ struct WelcomeView: View {
                     .foregroundStyle(.orange)
             }
             VStack(spacing: 10) {
-                // Sign-in with Linear (OAuth + PKCE) is wired in a later change.
-                Button("Sign in with Linear") {}
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(true)
+                Button {
+                    let web = webAuthenticationSession
+                    signIn { authorization in
+                        try await web.linearCallback(for: authorization)
+                    }
+                } label: {
+                    if isSigningIn {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Waiting for Linear…")
+                        }
+                    } else {
+                        Text("Sign in with Linear")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!canSignIn)
                 Button("Browse the sample workspace") {
                     browseSampleWorkspace()
                 }
                 .buttonStyle(.borderless)
+                .disabled(isSigningIn)
             }
             .padding(.top, 8)
+            Text("LinUI opens Linear in your browser to ask for access. It never sees your Linear password.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,5 +168,9 @@ struct WelcomeView: View {
 }
 
 #Preview("Welcome") {
-    WelcomeView(notice: "Your Linear session ended. Sign in again.") {}
+    WelcomeView(notice: "Sign-in was cancelled.", signIn: { _ in }, browseSampleWorkspace: {})
+}
+
+#Preview("Signing in") {
+    WelcomeView(isSigningIn: true, canSignIn: false, signIn: { _ in }, browseSampleWorkspace: {})
 }
