@@ -38,6 +38,7 @@
                     binarySection
                 }
                 privacySection
+                TriagePreferencesSection(preferences: preferences)
                 sentFieldsSection
             }
             .formStyle(.grouped)
@@ -177,6 +178,10 @@
                             .font(.body.monospaced())
                     }
                 }
+                Text(TriagePrompt.preferencesSent)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(TriagePrompt.notSent)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -199,6 +204,61 @@
         private func refreshLookup() {
             lookup = AgentBackends.lookup(for: settings)
         }
+    }
+
+    /// "What I care about right now": free text the triage agent gets with
+    /// every prompt. Every edit is saved at once; it only steers suggestions,
+    /// it never adds or changes a rule.
+    struct TriagePreferencesSection: View {
+        let preferences: AgentPreferences
+
+        private var text: Binding<String> {
+            Binding(
+                get: { preferences.settings.triagePreferences },
+                set: { preferences.setTriagePreferences($0) }
+            )
+        }
+
+        var body: some View {
+            Section {
+                TextEditor(text: text)
+                    .font(.body)
+                    .frame(minHeight: 84)
+                    .scrollContentBackground(.hidden)
+                    .overlay(alignment: .topLeading) {
+                        if preferences.settings.triagePreferences.isEmpty {
+                            Text(Self.placeholder)
+                                .foregroundStyle(.tertiary)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel("What I care about right now")
+            } header: {
+                Text("What I care about right now")
+            } footer: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(footer)
+                        .foregroundStyle(isTooLong ? Color.orange : Color.secondary)
+                    Spacer()
+                    Text("Saved automatically")
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+
+        private var isTooLong: Bool {
+            preferences.settings.triagePreferences.count > TriagePrompt.preferencesLimit
+        }
+
+        private var footer: String {
+            isTooLong
+                ? "Only the first \(TriagePrompt.preferencesLimit) characters are sent."
+                : "Sent with every triage pass. It steers suggestions; mute rules only change when you confirm one."
+        }
+
+        static let placeholder = "For example: Mentions and named review requests on Atlas Sync are high "
+            + "priority. Billing v2 project updates can wait. Ignore CODEOWNERS-only review noise."
     }
 
     /// One backend choice: a radio button, its name and what it does.

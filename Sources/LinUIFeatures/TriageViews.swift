@@ -9,10 +9,18 @@ struct TriageControls {
     /// Picks a suggested action: writes ask for confirmation, a reply fills the composer.
     let choose: @MainActor (TriageAction, InboxItem.ID) -> Void
     let dismiss: @MainActor (InboxItem.ID) -> Void
+    /// Hide similar… on an Ignore suggestion: offers a mute rule, which the
+    /// user then accepts or declines.
+    var hideSimilar: @MainActor (InboxItem.ID) -> Void = { _ in }
 
     @MainActor
     func state(for id: InboxItem.ID) -> TriageCoordinator.ItemState? {
         coordinator.state(for: id)
+    }
+
+    @MainActor
+    func canHideSimilar(_ id: InboxItem.ID) -> Bool {
+        coordinator.canHideSimilar(id)
     }
 }
 
@@ -53,6 +61,15 @@ struct TriageActionChips: View {
                     .buttonStyle(.bordered)
             }
             Spacer(minLength: 4)
+            if controls.canHideSimilar(suggestion.notificationID) {
+                Button("Hide similar…") {
+                    controls.hideSimilar(suggestion.notificationID)
+                }
+                .buttonStyle(.bordered)
+                .help(
+                    "Offer a mute rule for notifications like this one. Nothing changes until you confirm it."
+                )
+            }
             Button("Dismiss") {
                 controls.dismiss(suggestion.notificationID)
             }

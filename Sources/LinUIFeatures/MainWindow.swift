@@ -22,6 +22,8 @@ public struct MainWindow: View {
     let rules: InboxRules?
     /// Agent suggestions for the rows, from `AppInbox`. Nil in previews.
     let triage: TriageCoordinator?
+    /// Mute rules offered from repeated archives or ignores. Nil in previews.
+    let ruleSuggestions: MuteRuleSuggester?
 
     /// GitHub sign-in. Absent in previews.
     @Environment(GitHubConnection.self) var github: GitHubConnection?
@@ -70,6 +72,7 @@ public struct MainWindow: View {
     ///     leaves those actions off.
     ///   - triage: the agent's suggestions for `controller`'s rows. Nil
     ///     hides every triage control.
+    ///   - ruleSuggestions: the mute rule offers to show. Nil shows none.
     public init(
         sync: InboxSync,
         controller: InboxController? = nil,
@@ -77,7 +80,8 @@ public struct MainWindow: View {
         issues: IssueDetailStore? = nil,
         reviews: ReviewQueueSync? = nil,
         rules: InboxRules? = nil,
-        triage: TriageCoordinator? = nil
+        triage: TriageCoordinator? = nil,
+        ruleSuggestions: MuteRuleSuggester? = nil
     ) {
         let controller = controller ?? InboxController(
             items: sync.items,
@@ -91,6 +95,7 @@ public struct MainWindow: View {
         _reviewSync = State(initialValue: reviews)
         self.rules = rules
         self.triage = triage
+        self.ruleSuggestions = ruleSuggestions
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
         _bucketID = State(initialValue: initialBucket)

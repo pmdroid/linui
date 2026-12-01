@@ -14,7 +14,8 @@ extension MainWindow {
         return TriageControls(
             coordinator: triage,
             choose: { action, id in chooseTriage(action, for: id) },
-            dismiss: { id in triage.dismiss(id) }
+            dismiss: { id in triage.dismiss(id) },
+            hideSimilar: { id in _ = triage.proposeHidingSimilar(id) }
         )
     }
 
@@ -39,10 +40,10 @@ extension MainWindow {
         _ = triage?.confirm(confirmation)
     }
 
-    /// The confirmation dialog, the assign notice, and the window's issue
-    /// store as prompt context.
+    /// The confirmation dialog, the assign notice, the mute rule offer, and
+    /// the window's issue store as prompt context.
     func triageChrome(_ content: some View) -> some View {
-        content
+        ruleOfferChrome(content)
             .confirmationDialog(
                 triage?.confirmation?.title ?? "",
                 isPresented: confirmationShown,

@@ -36,6 +36,9 @@ public final class AppInbox {
     /// The account's triage agent settings (Settings › Agent). Scoped to the
     /// signed-in user like `rules`, and off until the user turns it on.
     public let agent: AgentPreferences
+    /// Offers mute rules learned from what the user archives or ignores.
+    /// Only its offer's Hide button adds a rule.
+    public let ruleSuggestions: MuteRuleSuggester
     /// Agent triage suggestions for `controller`'s rows. Nil exactly when
     /// `controller` is. Signed in, it uses the backend Settings › Agent
     /// selects (none while the agent is off); the sample workspace always
@@ -65,6 +68,7 @@ public final class AppInbox {
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))
         agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
+        ruleSuggestions = MuteRuleSuggester(rules: rules, store: MuteRuleSuggestionStore(defaults: defaults))
         configuration = Self.configuration(from: defaults)
     }
 
@@ -176,6 +180,7 @@ public final class AppInbox {
         if let userID {
             rules.claim(userID: userID)
             agent.claim(userID: userID)
+            ruleSuggestions.claim(userID: userID)
             if session.state == .signedIn {
                 triage?.claim(viewerID: userID)
             }
@@ -197,11 +202,14 @@ public final class AppInbox {
         applyAgentSettings(settings)
     }
 
+    /// Only a backend change restarts the agent; the preferences text is
+    /// read for every prompt (`TriageCoordinator.triagePreferences`).
     private func applyAgentSettings(_ settings: AgentSettings) {
-        guard let triage, session.state == .signedIn, settings != triageSettings else {
+        let backend = settings.backendConfiguration
+        guard let triage, session.state == .signedIn, backend != triageSettings else {
             return
         }
-        triageSettings = settings
+        triageSettings = backend
         triage.setBackend(AgentBackends.make(for: settings), agentName: settings.backend.agentName)
     }
 
@@ -231,6 +239,7 @@ public final class AppInbox {
             // Sign-out deleted the saved rules and agent settings with the account data.
             rules.reset()
             agent.reset()
+            ruleSuggestions.reset()
         }
         generation += 1
         sync?.stop()
@@ -291,6 +300,7 @@ public final class AppInbox {
             notifier?.didPoll(items: items, diff: diff, hiddenIDs: hidden)
         }
         notifier?.connect(controller: controller, actions: sync.actions)
+        learn(from: controller, triage: triage)
         self.sync = sync
         self.controller = controller
         self.triage = triage
@@ -301,6 +311,23 @@ public final class AppInbox {
             }
         }
         sync.start(configuration: configuration, activity: activity)
+    }
+
+    /// Archives and confirmed Ignore suggestions feed the rule suggester,
+    /// and every triage prompt carries the saved preferences.
+    private func learn(from controller: InboxController, triage: TriageCoordinator) {
+        let suggestions = ruleSuggestions
+        controller.onUserArchive = { [weak suggestions] items in
+            suggestions?.record(items, as: .archived)
+        }
+        controller.onArchiveReverted = { [weak suggestions] ids in
+            suggestions?.forget(itemIDs: ids)
+        }
+        triage.ruleSuggestions = suggestions
+        let agent = agent
+        triage.triagePreferences = { [weak agent] in
+            agent?.settings.triagePreferences ?? ""
+        }
     }
 
     /// Triage for the signed-in inbox. The backend comes from the agent

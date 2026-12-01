@@ -100,12 +100,19 @@ public struct RootView: View {
                     linear: session.tokenStore
                 ) },
                 rules: inbox.rules,
-                triage: inbox.triage
+                triage: inbox.triage,
+                ruleSuggestions: inbox.ruleSuggestions
             )
         } else {
-            MainWindow(sync: sync, controller: controller, rules: inbox.rules, triage: inbox.triage)
-                // Pull request diffs come from SamplePullRequest, not GitHub.
-                .environment(\.reviewsUseSampleData, true)
+            MainWindow(
+                sync: sync,
+                controller: controller,
+                rules: inbox.rules,
+                triage: inbox.triage,
+                ruleSuggestions: inbox.ruleSuggestions
+            )
+            // Pull request diffs come from SamplePullRequest, not GitHub.
+            .environment(\.reviewsUseSampleData, true)
         }
     }
 }
