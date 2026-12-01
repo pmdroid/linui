@@ -47,6 +47,19 @@ jobs:
       - name: Format check
         run: mise run format-check
 
+      # Generated GraphQL code is checked in. Regenerate it with Apollo's macOS CLI and fail if
+      # the result differs, so the committed code always matches the schema and operations.
+      - name: Generated GraphQL client is up to date
+        run: |
+          mise run codegen
+          generated="Sources/LinearGraphQL/Generated"
+          if [ -n "$(git status --porcelain -- "${generated}")" ]; then
+            git status --porcelain -- "${generated}"
+            git diff -- "${generated}" | head -n 200
+            echo "::error::${generated} is out of date. Run 'mise run codegen' and commit the result."
+            exit 1
+          fi
+
       - name: Build
         run: mise run build
 

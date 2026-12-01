@@ -1,0 +1,60 @@
+# Full issue for the detail pane, with labels and the first page of comments.
+query IssueDetail($id: String!, $commentsFirst: Int = 100) {
+  issue(id: $id) {
+    id
+    identifier
+    title
+    url
+    description
+    priority
+    priorityLabel
+    dueDate
+    state {
+      id
+      name
+      type
+      color
+    }
+    assignee {
+      ...UserSummary
+    }
+    labels {
+      nodes {
+        id
+        name
+        color
+      }
+    }
+    project {
+      id
+      name
+    }
+    team {
+      id
+      key
+    }
+    comments(first: $commentsFirst) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        id
+        body
+        createdAt
+        url
+        parent {
+          id
+        }
+        user {
+          ...UserSummary
+        }
+        botActor {
+          id
+          name
+          avatarUrl
+        }
+      }
+    }
+  }
+}

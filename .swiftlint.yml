@@ -7,6 +7,8 @@ excluded:
   - build
   - .swiftpm
   - Packages
+  # Apollo codegen output. Regenerate with `mise run codegen` instead of editing.
+  - Sources/LinearGraphQL/Generated
 
 disabled_rules:
   - opening_brace
