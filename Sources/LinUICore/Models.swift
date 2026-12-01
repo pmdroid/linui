@@ -44,6 +44,10 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
     public var projectID: String?
     public var projectName: String?
     public var pullRequestID: String?
+    /// The comment the notification is about, for comment and mention rows.
+    public var commentID: String?
+    /// That comment's parent when the comment is itself a reply.
+    public var commentParentID: String?
 
     public init(
         id: String,
@@ -59,7 +63,9 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         issueIdentifier: String? = nil,
         projectID: String? = nil,
         projectName: String? = nil,
-        pullRequestID: String? = nil
+        pullRequestID: String? = nil,
+        commentID: String? = nil,
+        commentParentID: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -75,6 +81,17 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         self.projectID = projectID
         self.projectName = projectName
         self.pullRequestID = pullRequestID
+        self.commentID = commentID
+        self.commentParentID = commentParentID
+    }
+
+    /// Where a reply to the notified comment goes: the top of its thread.
+    /// Nil when the notification is not about an issue comment.
+    public var replyTarget: ReplyTarget? {
+        guard let issueID, let commentID else {
+            return nil
+        }
+        return ReplyTarget(issueID: issueID, parentID: commentParentID ?? commentID)
     }
 
     public var isUnread: Bool {

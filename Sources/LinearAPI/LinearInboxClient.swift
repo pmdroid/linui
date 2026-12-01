@@ -45,7 +45,8 @@ public struct LinearInboxClient: InboxFetching {
     /// Fields match `InboxNotificationsDecoder`. `category` is left out on
     /// purpose: Linear's `NotificationCategory` values (mentions, reviews, …)
     /// are not `InboxCategory` values, and the decoder infers the category
-    /// from the issue, project, and pull request fields instead.
+    /// from the issue, project, and pull request fields instead. The issue
+    /// comment's `id` and `parent` let the detail pane reply in its thread.
     public static let inboxQuery = """
     query LinUIInbox($first: Int!) {
       inboxNotifications(first: $first) {
@@ -58,7 +59,7 @@ public struct LinearInboxClient: InboxFetching {
           createdAt
           actor { id displayName avatarUrl }
           ... on IssueNotification {
-            comment { body }
+            comment { id body parent { id } }
             issue { id identifier title project { id name } }
           }
           ... on ProjectNotification {
@@ -110,7 +111,7 @@ public struct LinearInboxClient: InboxFetching {
         return envelope.errors?.contains { $0.extensions?.code == "RATELIMITED" } ?? false
     }
 
-    private static func headers(of response: HTTPURLResponse) -> [String: String] {
+    static func headers(of response: HTTPURLResponse) -> [String: String] {
         var headers: [String: String] = [:]
         for (key, value) in response.allHeaderFields {
             if let key = key as? String, let value = value as? String {

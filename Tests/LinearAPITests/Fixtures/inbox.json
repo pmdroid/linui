@@ -18,7 +18,8 @@
           },
           "comment": {
             "id": "c1",
-            "body": "Can you sanity-check the merge?"
+            "body": "Can you sanity-check the merge?",
+            "parent": { "id": "c0" }
           },
           "issue": {
             "id": "issue-1",

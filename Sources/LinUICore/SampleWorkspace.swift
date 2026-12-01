@@ -14,6 +14,7 @@ public struct SampleInboxFetcher: InboxFetching {
 public enum SampleWorkspace {
     public static let name = "Northwind"
     public static let viewerName = "Pascal M."
+    public static let viewer = Person(id: "pascal", displayName: viewerName, avatarURL: nil)
 
     public static let projectColors: [String: String] = [
         "atlas-sync": "#5E6AD2",
@@ -99,7 +100,8 @@ public enum SampleWorkspace {
             title: "Sync conflicts drop offline edits",
             snippet: "@Pascal can you sanity-check the merge strategy before I ask for a full review?",
             issueID: "issue-arc-482",
-            identifier: "ARC-482"
+            identifier: "ARC-482",
+            commentID: "c-maya"
         ),
         note(
             id: "n-arc-477",
@@ -245,7 +247,7 @@ public enum SampleWorkspace {
         stateName: "In Progress",
         stateType: "started",
         stateColor: "#F2C94C",
-        assignee: Person(id: "pascal", displayName: viewerName, avatarURL: nil),
+        assignee: viewer,
         labels: [
             IssueLabel(name: "Bug", color: "#EB5757"),
             IssueLabel(name: "Sync engine", color: "#5E6AD2"),
@@ -269,7 +271,7 @@ public enum SampleWorkspace {
                 body: "We already ship a Lamport counter per record, so vector clocks shouldn't need a migration.",
                 createdAt: ago(minutes: 1400),
                 url: nil,
-                parentID: nil,
+                parentID: "c-priya",
                 author: Person(id: "jonas", displayName: "Jonas Weber", avatarURL: nil)
             ),
             IssueComment(
@@ -323,6 +325,7 @@ public enum SampleWorkspace {
         projectID: String? = "atlas-sync",
         projectName: String? = "Atlas Sync",
         pullRequestID: String? = nil,
+        commentID: String? = nil,
         unread: Bool = true
     ) -> InboxItem {
         InboxItem(
@@ -338,7 +341,8 @@ public enum SampleWorkspace {
             issueIdentifier: identifier,
             projectID: projectID,
             projectName: projectName,
-            pullRequestID: pullRequestID
+            pullRequestID: pullRequestID,
+            commentID: commentID
         )
     }
 

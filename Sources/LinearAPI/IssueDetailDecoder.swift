@@ -83,7 +83,7 @@ private struct WireState: Decodable {
     var color: String
 }
 
-private struct WirePerson: Decodable {
+struct WirePerson: Decodable {
     var id: String
     var displayName: String
     var avatarUrl: String?
@@ -106,7 +106,7 @@ private struct WireNodes<Node: Decodable>: Decodable {
     var nodes: [Node]
 }
 
-private struct WireIssueComment: Decodable {
+struct WireIssueComment: Decodable {
     var id: String
     var body: String
     var createdAt: Date
@@ -115,11 +115,11 @@ private struct WireIssueComment: Decodable {
     var user: WirePerson?
 }
 
-private struct WireParent: Decodable {
+struct WireParent: Decodable {
     var id: String
 }
 
-private extension IssueComment {
+extension IssueComment {
     init(node: WireIssueComment) {
         let author = if let user = node.user {
             Person(id: user.id, displayName: user.displayName, avatarURL: optionalURL(from: user.avatarUrl))

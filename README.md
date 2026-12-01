@@ -98,6 +98,15 @@ Change both intervals under **Settings → Check the inbox every**. Anything bel
 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
+## Replies
+
+A comment or mention notification has a reply box under the notified comment, and every comment thread in the issue's activity has one at its end. Type Markdown and press ⌘↩, or click **Send**. `LinearCommentClient` sends `commentCreate(input: { id, issueId, parentId, body })`.
+
+- `parentId` is always the thread's top-level comment. Linear's web app nests replies one level deep, so a reply to a reply goes under the same top-level comment. The inbox query asks for the notified comment's `id` and `parent { id }` to find it.
+- The reply appears in the thread as soon as you send it, marked "Sending…". The client picks the comment's UUID, so the row keeps its ID when Linear confirms it.
+- If the send fails, the row is removed, the text goes back into the box, and the error shows under it. Text typed while it was sending is kept after the restored reply.
+- `ReplyComposer` keeps drafts per thread for the life of the window, so switching notifications and coming back leaves a half-written reply in place.
+
 ## Continuous integration
 
 GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, `build`, and `test`.
