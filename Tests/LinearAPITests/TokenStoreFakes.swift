@@ -44,6 +44,8 @@ final class FakeClock: Sendable {
 final class InMemoryTokenPersistence: TokenPersistence {
     let stored: Locked<OAuthTokens?>
     let saves = Locked(0)
+    /// While true, saves fail like a denied Keychain write.
+    let failSaves = Locked(false)
     /// Shared with the fake HTTP transport to check the order of operations.
     let journal: Locked<[String]>
 
@@ -57,6 +59,10 @@ final class InMemoryTokenPersistence: TokenPersistence {
     }
 
     func save(_ tokens: OAuthTokens) throws {
+        if failSaves.current {
+            journal.withValue { $0.append("keychain.save-failed") }
+            throw KeychainError.status(KeychainError.authFailed)
+        }
         stored.withValue { $0 = tokens }
         saves.withValue { $0 += 1 }
         journal.withValue { $0.append("keychain.save") }

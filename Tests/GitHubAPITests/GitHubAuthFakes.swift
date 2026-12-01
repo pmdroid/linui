@@ -46,11 +46,12 @@ final class InMemoryCredentialPersistence: GitHubCredentialPersistence {
     let stored: Locked<GitHubCredential?>
     let saves = Locked(0)
     let deletes = Locked(0)
-    let failSaves: Bool
+    /// While true, saves fail like a denied Keychain write.
+    let failSaves: Locked<Bool>
 
     init(_ credential: GitHubCredential? = nil, failSaves: Bool = false) {
         stored = Locked(credential)
-        self.failSaves = failSaves
+        self.failSaves = Locked(failSaves)
     }
 
     func load() throws -> GitHubCredential? {
@@ -58,8 +59,8 @@ final class InMemoryCredentialPersistence: GitHubCredentialPersistence {
     }
 
     func save(_ credential: GitHubCredential) throws {
-        if failSaves {
-            throw CocoaError(.fileWriteUnknown)
+        if failSaves.current {
+            throw KeychainError.status(KeychainError.authFailed)
         }
         stored.withValue { $0 = credential }
         saves.withValue { $0 += 1 }

@@ -25,12 +25,23 @@ public enum SignOutReason: Equatable, Sendable {
 ///   same refresh token, which Linear accepts for 30 minutes after rotation.
 /// - A refused refresh token clears everything and emits `.refreshRejected`
 ///   on `signOuts`.
+/// - A refreshed pair that can't be written to the Keychain stays in memory
+///   (Linear has already rotated the refresh token), `saveStatus` turns
+///   `.unsaved` and `saveStatuses` reports it. The write is retried on the
+///   next token request after `saveRetryInterval`, or by `retrySave()`.
 public actor TokenStore {
     public static let defaultRefreshLeeway: TimeInterval = 5 * 60
+    public static let saveRetryInterval: TimeInterval = 60
 
     /// Sign-out events, for the one observer that switches the UI back to the
     /// welcome screen.
     public nonisolated let signOuts: AsyncStream<SignOutReason>
+    /// Changes of `saveStatus`, for the one observer that shows a warning
+    /// while the latest tokens are only in memory.
+    public nonisolated let saveStatuses: AsyncStream<TokenSaveStatus>
+
+    /// Whether the tokens in use are also in the Keychain.
+    public private(set) var saveStatus: TokenSaveStatus = .saved
 
     private let persistence: any TokenPersistence
     private let client: OAuthTokenClient
@@ -40,6 +51,9 @@ public actor TokenStore {
     private let retryDelay: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
     private let signOutContinuation: AsyncStream<SignOutReason>.Continuation
+    private let saveStatusContinuation: AsyncStream<TokenSaveStatus>.Continuation
+    /// When to try writing unsaved tokens again.
+    private var nextSaveRetry: Date?
 
     private var tokens: OAuthTokens?
     private var refreshTask: Task<OAuthTokens, any Error>?
@@ -64,6 +78,7 @@ public actor TokenStore {
         self.retryDelay = retryDelay
         self.sleep = sleep
         (signOuts, signOutContinuation) = AsyncStream.makeStream(of: SignOutReason.self)
+        (saveStatuses, saveStatusContinuation) = AsyncStream.makeStream(of: TokenSaveStatus.self)
     }
 
     public var isSignedIn: Bool {
@@ -82,6 +97,17 @@ public actor TokenStore {
     public func signIn(with newTokens: OAuthTokens) throws {
         try persistence.save(newTokens)
         replace(with: newTokens)
+        updateSaveStatus(.saved)
+    }
+
+    /// Writes tokens that are only in memory to the Keychain again. Returns
+    /// the resulting status.
+    @discardableResult
+    public func retrySave() -> TokenSaveStatus {
+        if case .unsaved = saveStatus, let tokens {
+            persist(tokens)
+        }
+        return saveStatus
     }
 
     /// A usable access token, refreshed first when it expires within the
@@ -90,6 +116,7 @@ public actor TokenStore {
         guard let tokens else {
             throw TokenStoreError.signedOut
         }
+        retrySaveIfDue()
         if now() < tokens.expiresAt.addingTimeInterval(-refreshLeeway) {
             return tokens.accessToken
         }
@@ -168,10 +195,10 @@ public actor TokenStore {
                     throw TokenStoreError.signedOut
                 }
                 // Linear has already rotated the refresh token, so the new
-                // pair is kept in memory even if the write fails; the next
-                // refresh writes again.
-                try? persistence.save(fresh)
+                // pair is kept in memory even if the write fails. The
+                // failure is reported and the write retried.
                 tokens = fresh
+                persist(fresh)
                 return fresh
             } catch let error as OAuthTokenError {
                 if case .rejected = error {
@@ -198,6 +225,36 @@ public actor TokenStore {
         }
     }
 
+    // MARK: - Saving
+
+    private func persist(_ value: OAuthTokens) {
+        do {
+            try persistence.save(value)
+            updateSaveStatus(.saved)
+        } catch {
+            nextSaveRetry = now().addingTimeInterval(Self.saveRetryInterval)
+            updateSaveStatus(TokenSaveStatus(saveError: error))
+        }
+    }
+
+    private func retrySaveIfDue() {
+        guard case .unsaved = saveStatus, let tokens, let due = nextSaveRetry, now() >= due else {
+            return
+        }
+        persist(tokens)
+    }
+
+    private func updateSaveStatus(_ status: TokenSaveStatus) {
+        if status == .saved {
+            nextSaveRetry = nil
+        }
+        guard status != saveStatus else {
+            return
+        }
+        saveStatus = status
+        saveStatusContinuation.yield(status)
+    }
+
     // MARK: - State
 
     private func replace(with newTokens: OAuthTokens) {
@@ -213,6 +270,7 @@ public actor TokenStore {
         refreshTask = nil
         tokens = nil
         try? persistence.delete()
+        updateSaveStatus(.saved)
         signOutContinuation.yield(reason)
     }
 }

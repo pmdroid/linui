@@ -1,5 +1,6 @@
 import Foundation
 @testable import GitHubAPI
+import LinearAPI
 import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -115,6 +116,8 @@ struct GitHubConnectionTests {
         try await eventually { await harness.connection.notice != nil }
         #expect(harness.connection.state == .disconnected)
         #expect(harness.connection.notice?.contains("Keychain") == true)
+        // The Keychain status is part of the message, not dropped.
+        #expect(harness.connection.notice?.contains("-25293") == true)
     }
 
     @Test func cancelStopsPollingAndReturnsToThePrompt() async throws {
@@ -169,5 +172,39 @@ struct GitHubConnectionTests {
 
         try await eventually { await harness.connection.state == .disconnected }
         #expect(harness.connection.notice?.contains("session ended") == true)
+    }
+}
+
+@MainActor
+struct GitHubConnectionSaveWarningTests {
+    @Test func failedRefreshSaveShowsAWarningUntilASaveWorks() async throws {
+        let stored = GitHubCredential(
+            tokens: GitHubTokens(
+                accessToken: "ghu_1",
+                refreshToken: "ghr_1",
+                expiresAt: start,
+                refreshTokenExpiresAt: start.addingTimeInterval(15_897_600)
+            ),
+            account: reviewer
+        )
+        let harness = Harness(stored: stored) {
+            (200, GitHubWire.tokens(access: "ghu_2", refresh: "ghr_2"))
+        }
+        let running = Task { await harness.connection.run() }
+        defer { running.cancel() }
+        try await eventually { await harness.connection.account == reviewer }
+        harness.persistence.failSaves.withValue { $0 = true }
+
+        _ = try await harness.connection.tokenStore.accessToken()
+
+        try await eventually { await harness.connection.saveWarning != nil }
+        #expect(harness.connection.saveWarning?.contains("-25293") == true)
+        #expect(harness.connection.state == .connected(reviewer))
+
+        harness.persistence.failSaves.withValue { $0 = false }
+        await harness.connection.retrySave()
+
+        #expect(harness.connection.saveWarning == nil)
+        #expect(harness.persistence.stored.current?.tokens.accessToken == "ghu_2")
     }
 }
