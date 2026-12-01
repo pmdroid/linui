@@ -37,6 +37,8 @@ struct InboxListView: View {
     /// Guide lines and review suggestion icons for pull request rows. Absent
     /// in the sample workspace and previews; empty while the agent is off.
     @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
+    /// Export Debug Data… and Copy Debug Data. Set by the macOS app only.
+    @Environment(\.debugExport) private var debugExport
 
     var body: some View {
         VStack(spacing: 0) {
@@ -151,6 +153,10 @@ struct InboxListView: View {
         } else if let item = item(for: ids) {
             Divider()
             InboxRowMenu(item: item, handlers: handlers)
+        }
+        if let debugExport {
+            Divider()
+            DebugExportMenuItems(actions: debugExport, ids: items.filter { ids.contains($0.id) }.map(\.id))
         }
     }
 
@@ -271,10 +277,15 @@ struct InboxRow: View {
                         ReviewVerdictIcon(badge: suggestion)
                     }
                 }
-                Text(item.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if showsMissingData, item.diagnosis.hasMissingData {
+                        MissingDataBadge(diagnosis: item.diagnosis)
+                    }
+                }
                 if !item.snippet.isEmpty {
                     Text(item.snippet)
                         .font(.caption)
@@ -292,4 +303,8 @@ struct InboxRow: View {
         let read = item.isUnread ? "Unread" : "Read"
         return isSilenced ? "\(read), muted" : read
     }
+
+    /// Settings › Developer: badge the row when its data is missing.
+    @AppStorage(DebugPreferences.developerModeKey)
+    private var showsMissingData = DebugPreferences.developerModeDefault
 }

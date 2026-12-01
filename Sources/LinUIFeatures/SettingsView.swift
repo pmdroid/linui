@@ -150,6 +150,9 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("Inbox")
             }
+            #if os(macOS)
+                DeveloperSettingsSection()
+            #endif
         }
         .formStyle(.grouped)
     }

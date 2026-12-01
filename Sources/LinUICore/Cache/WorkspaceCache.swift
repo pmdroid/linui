@@ -211,6 +211,20 @@ public actor WorkspaceCacheSync {
         }
     }
 
+    /// The inbox rows as stored on disk now, for debug exports. Nil when
+    /// the session is closed (signed out) or the store can't be read.
+    public func storedItems() async -> [InboxItem]? {
+        guard isOpen else {
+            return nil
+        }
+        do {
+            return try await cache.load()?.items ?? []
+        } catch {
+            lastError = Self.describe(error)
+            return nil
+        }
+    }
+
     /// Deletes the cache and closes the session. Call on every sign-out.
     public func wipe() async {
         isOpen = false

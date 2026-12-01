@@ -27,6 +27,12 @@ rm -rf "${app}"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
 cp "${bin_dir}/LinUI" "${app}/Contents/MacOS/LinUI"
 cp App/Info.plist "${app}/Contents/Info.plist"
+# The commit debug exports report (Help › Export Debug Bundle…).
+build_sha="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+if [[ "${build_sha}" != unknown ]] && ! git diff --quiet HEAD -- 2>/dev/null; then
+  build_sha="${build_sha}-dirty"
+fi
+/usr/libexec/PlistBuddy -c "Add :LinUIBuildSHA string ${build_sha}" "${app}/Contents/Info.plist"
 printf 'APPL????' > "${app}/Contents/PkgInfo"
 # Local OAuth client IDs (untracked). The app falls back to placeholders.
 if [[ -f Config/oauth.json ]]; then

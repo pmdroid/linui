@@ -88,6 +88,7 @@ struct LinUIApp: App {
                 .onDisappear {
                     MainWindowScene.didClose()
                 }
+                .environment(\.debugExport, DebugExportPanel.actions(for: inbox))
             #endif
         }
         #if os(macOS)
@@ -101,6 +102,12 @@ struct LinUIApp: App {
             }
             InboxCommands()
             InboxActionCommands()
+            CommandGroup(after: .help) {
+                Button("Export Debug Bundle…") {
+                    DebugExportPanel.export(inbox: inbox, itemIDs: nil)
+                }
+                .disabled(!inbox.canExportDebugData)
+            }
         }
         #else
         .commands {
