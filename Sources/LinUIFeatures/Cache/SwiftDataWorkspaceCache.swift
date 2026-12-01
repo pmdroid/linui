@@ -1,19 +1,23 @@
 import Foundation
 import LinUICore
+import os
 import SwiftData
 
 /// The offline cache on disk, in SwiftData.
 ///
-/// One store file holds the signed-in user's workspace. `wipe()` deletes
-/// every row, closes the store and removes its directory, so nothing of the
-/// workspace stays on disk after sign-out. The next write opens a new store.
+/// One store file holds the signed-in user's workspace. `ManagedWorkspaceCache`
+/// owns its lifecycle: one container per file, closed before any file is
+/// deleted, rebuilt empty when it fails, and refused while another LinUI
+/// process has it open. `wipe()` deletes every row, closes the store and
+/// removes its directory, so nothing of the workspace stays on disk after
+/// sign-out. The next write opens a new store.
 ///
 /// The store sits in the account directory (`LocalAccountData`), so the
-/// sign-out purge of that directory removes it too.
+/// sign-out purge of that directory removes it too, once it is closed.
 ///
 /// Rows keep their key columns as SwiftData attributes and the rest as the
 /// JSON of the LinUICore models, so the encoding is covered by the Linux tests.
-public actor SwiftDataWorkspaceCache: WorkspaceCache {
+public struct SwiftDataWorkspaceCache: WorkspaceCache {
     /// `Application Support/<bundle id>/Account/WorkspaceCache`.
     public static var defaultDirectory: URL {
         LocalAccountData.accountDirectory(
@@ -23,57 +27,59 @@ public actor SwiftDataWorkspaceCache: WorkspaceCache {
         .appending(path: "WorkspaceCache", directoryHint: .isDirectory)
     }
 
-    private let directory: URL
-    private var store: WorkspaceModelStore?
+    private static let logger = Logger(subsystem: "com.pmdroid.linui", category: "workspace-cache")
+
+    private let store: ManagedWorkspaceCache
 
     /// - Parameter directory: where the store files live. The directory is
-    ///   deleted on `wipe()`, so give the cache a directory of its own.
+    ///   deleted on `wipe()`, so give each workspace's cache a directory of its own.
     public init(directory: URL = SwiftDataWorkspaceCache.defaultDirectory) {
-        self.directory = directory
+        store = ManagedWorkspaceCache(
+            directory: directory,
+            opener: SwiftDataStoreOpener(),
+            log: { message in Self.logger.error("\(message, privacy: .public)") }
+        )
     }
 
     public func load() async throws -> WorkspaceSnapshot? {
-        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else {
-            return nil
-        }
-        return try await openStore().load()
+        try await store.load()
     }
 
     public func apply(_ changes: WorkspaceCacheChanges) async throws {
-        try await openStore().apply(changes)
+        try await store.apply(changes)
     }
 
     public func saveIssue(_ detail: IssueDetail) async throws {
-        try await openStore().saveIssue(detail)
+        try await store.saveIssue(detail)
     }
 
     public func wipe() async throws {
-        let open = store
-        store = nil
-        // Delete the rows first, in case the files can't be removed.
-        try? await open?.deleteAll()
-        let path = directory.path(percentEncoded: false)
-        if FileManager.default.fileExists(atPath: path) {
-            try FileManager.default.removeItem(at: directory)
-        }
+        try await store.wipe()
     }
 
-    private func openStore() throws -> WorkspaceModelStore {
-        if let store {
-            return store
-        }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    /// Closes the container and releases the store file, keeping the data.
+    public func close() async {
+        await store.close()
+    }
+
+    /// Whether a container is open now.
+    public var isOpen: Bool {
+        get async { await store.isOpen }
+    }
+}
+
+/// Opens a SwiftData container on the store file.
+private struct SwiftDataStoreOpener: WorkspaceStoreOpening {
+    func open(at url: URL) throws -> any WorkspaceStoreConnection {
         let schema = Schema(WorkspaceModelStore.models)
         let configuration = ModelConfiguration(
             "Workspace",
             schema: schema,
-            url: directory.appending(path: "workspace.store"),
+            url: url,
             cloudKitDatabase: .none
         )
         let container = try ModelContainer(for: schema, configurations: [configuration])
-        let opened = WorkspaceModelStore(modelContainer: container)
-        store = opened
-        return opened
+        return WorkspaceModelStore(modelContainer: container)
     }
 }
 
@@ -168,8 +174,11 @@ final class CachedWorkspaceInfo {
 /// Rows are updated in place by key. Deleting a row and inserting one with
 /// the same unique key in a single save is left to SwiftData's upsert rules,
 /// which is avoided here.
+///
+/// The container closes when the last reference to it goes, which
+/// `ManagedWorkspaceCache` drops before it deletes any file.
 @ModelActor
-actor WorkspaceModelStore {
+actor WorkspaceModelStore: WorkspaceStoreConnection {
     static var models: [any PersistentModel.Type] {
         [
             CachedInboxItem.self,
@@ -274,6 +283,11 @@ actor WorkspaceModelStore {
         }
         _ = try workspaceInfo()
         try modelContext.save()
+    }
+
+    /// Drops unsaved changes, so nothing is written while the container goes away.
+    func close() {
+        modelContext.rollback()
     }
 
     func deleteAll() throws {

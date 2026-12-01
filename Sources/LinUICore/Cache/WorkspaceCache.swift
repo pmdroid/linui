@@ -69,7 +69,9 @@ public actor InMemoryWorkspaceCache: WorkspaceCache {
 ///   dropped until the next `restore()`.
 ///
 /// Cache errors never reach the UI. They are kept in `lastError`, and a
-/// failed write makes the next write reload from disk first.
+/// failed write makes the next write reload from disk first. The store
+/// itself replaces a failing file with an empty one (`ManagedWorkspaceCache`),
+/// so that reload starts from scratch and the next poll refills it.
 public actor WorkspaceCacheSync {
     private let cache: any WorkspaceCache
     private let now: @Sendable () -> Date
@@ -102,7 +104,10 @@ public actor WorkspaceCacheSync {
             return snapshot
         } catch {
             lastError = Self.describe(error)
-            try? await cache.wipe()
+            // Another process's store is left alone; it isn't ours to reset.
+            if (error as? WorkspaceStoreError)?.isInUse != true {
+                try? await cache.wipe()
+            }
             guard started == session else {
                 return nil
             }

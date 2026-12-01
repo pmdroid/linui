@@ -168,12 +168,14 @@ struct InboxControllerTests {
         #expect(await remote.calls == ["read seen false"])
     }
 
-    @Test func autoMarkReadFollowsTheSetting() async {
+    /// Rows and unread counts change only after the List's selection callback (`didOpen`) returns.
+    @Test func autoMarkReadFollowsTheSettingAfterTheSelectionCallback() async {
         let remote = RecordingActions()
         let controller = makeController(remote)
         #expect(controller.didOpen(id: "a", autoMarkRead: false) == nil)
-        #expect(controller.item(id: "a")?.isUnread == true)
-        await controller.didOpen(id: "a", autoMarkRead: true)?.value
+        let (outline, opening) = (controller.outline, controller.didOpen(id: "a", autoMarkRead: true))
+        #expect(controller.item(id: "a")?.isUnread == true && controller.outline == outline)
+        await opening?.value
         #expect(controller.item(id: "a")?.isUnread == false)
         #expect(await remote.calls == ["read a true"])
     }

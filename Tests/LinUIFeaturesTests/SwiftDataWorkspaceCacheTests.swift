@@ -12,10 +12,8 @@ struct SwiftDataWorkspaceCacheTests {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let firstRun = WorkspaceCacheSync(
-            cache: SwiftDataWorkspaceCache(directory: directory),
-            now: { [now] in now }
-        )
+        let firstCache = SwiftDataWorkspaceCache(directory: directory)
+        let firstRun = WorkspaceCacheSync(cache: firstCache, now: { [now] in now })
         #expect(await firstRun.restore() == nil)
         await firstRun.setViewer("u-1")
         await firstRun.record(items: [row("a", issueID: "issue-1"), row("b", minutesAgo: 3)])
@@ -23,6 +21,11 @@ struct SwiftDataWorkspaceCacheTests {
         #expect(await firstRun.lastError == nil)
 
         // A fresh store object on the same files stands in for a cold launch.
+        // It can't open the store while the first one has it.
+        await #expect(throws: WorkspaceStoreError.self) {
+            try await SwiftDataWorkspaceCache(directory: directory).load()
+        }
+        await firstCache.close()
         let secondRun = WorkspaceCacheSync(cache: SwiftDataWorkspaceCache(directory: directory))
         let restored = try #require(await secondRun.restore())
         #expect(restored.ownerID == "u-1")
@@ -78,6 +81,51 @@ struct SwiftDataWorkspaceCacheTests {
         #expect(await sync.lastError == nil)
         #expect(!FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)))
         #expect(try await cache.load() == nil)
+    }
+
+    @Test func aCorruptStoreIsReplacedByAnEmptyOneThatTheNextPollRefills() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let storeFile = directory.appending(path: ManagedWorkspaceCache.storeFileName)
+        try Data(repeating: 0xA5, count: 8192).write(to: storeFile)
+
+        let cache = SwiftDataWorkspaceCache(directory: directory)
+        let sync = WorkspaceCacheSync(cache: cache, now: { [now] in now })
+        #expect(await sync.restore() == nil)
+        #expect(await cache.isOpen)
+        await sync.record(items: [row("a")])
+        #expect(await sync.lastError == nil)
+        #expect(try await cache.load()?.items.map(\.id) == ["a"])
+
+        await cache.close()
+        let reopened = SwiftDataWorkspaceCache(directory: directory)
+        #expect(try await reopened.load()?.items.map(\.id) == ["a"])
+    }
+
+    @Test func aWipedCacheClosesItsStoreAndCanBeUsedAgain() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = SwiftDataWorkspaceCache(directory: directory)
+        let sync = WorkspaceCacheSync(cache: cache, now: { [now] in now })
+        _ = await sync.restore()
+        await sync.record(items: [row("a")])
+        #expect(await cache.isOpen)
+
+        await sync.wipe()
+        #expect(await !(cache.isOpen))
+        #expect(!FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)))
+
+        // Signing in again in the same process opens a new store.
+        #expect(await sync.restore() == nil)
+        await sync.record(items: [row("b")])
+        #expect(await sync.lastError == nil)
+        #expect(try await cache.load()?.items.map(\.id) == ["b"])
+
+        // Nothing of the first container is left holding the file.
+        await cache.close()
+        let other = SwiftDataWorkspaceCache(directory: directory)
+        #expect(try await other.load()?.items.map(\.id) == ["b"])
     }
 
     private func temporaryDirectory() -> URL {

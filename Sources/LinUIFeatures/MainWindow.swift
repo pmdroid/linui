@@ -268,11 +268,13 @@ public struct MainWindow: View {
                 keepSelectionVisible()
             }
             .onChange(of: itemID) { (_: InboxItem.ID?, newID: InboxItem.ID?) in
+                // Runs inside the List's NSTableView selection callback, so
+                // both only change the inbox on the next main-actor turn.
                 // Picking rows for a bulk action doesn't read them.
                 if selectedIDs.count <= 1 {
                     _ = controller.didOpen(id: newID, autoMarkRead: autoMarkRead)
                 }
-                openMutedReview(newID)
+                Task { openMutedReview(newID) }
             }
     }
 
