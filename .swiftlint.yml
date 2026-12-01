@@ -65,7 +65,7 @@ custom_rules:
   # Cocoa) belong in the app target, Sources/LinUI.
   no_platform_ui_framework_in_shared_modules:
     name: "No AppKit or UIKit in shared modules"
-    included: "Sources/(LinUICore|LinearAPI|GitHubAPI|LinUIFeatures)/.*\\.swift"
+    included: "Sources/(LinUICore|LinUIAgent|LinearAPI|GitHubAPI|LinUIFeatures)/.*\\.swift"
     regex: "^\\s*(@\\w+\\s+)*import\\s+(\\w+\\s+)?(AppKit|UIKit|Cocoa)\\b"
     message: "Shared modules build for macOS and iOS; use SwiftUI or put AppKit/UIKit code in Sources/LinUI."
     severity: error
