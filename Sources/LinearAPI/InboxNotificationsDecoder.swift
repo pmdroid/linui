@@ -60,7 +60,6 @@ private struct InboxNode: Decodable {
     var createdAt: Date
     var actor: WireActor?
     var botActor: WireBotActor?
-    var url: String?
     var reactionEmoji: String?
     var comment: WireComment?
     var parentComment: WireParentComment?
@@ -81,7 +80,6 @@ private struct InboxNode: Decodable {
         case createdAt
         case actor
         case botActor
-        case url
         case reactionEmoji
         case comment
         case parentComment
@@ -238,7 +236,6 @@ extension InboxItem {
             node.comment?.url,
             node.projectUpdate?.url,
             node.issue?.url,
-            node.url,
             node.project?.url,
         ]
         return candidates.lazy.compactMap(optionalURL(from:)).first

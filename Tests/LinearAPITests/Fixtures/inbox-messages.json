@@ -9,7 +9,6 @@
           "category": "commentsAndReplies",
           "readAt": null,
           "createdAt": "2026-11-30T18:00:00.000Z",
-          "url": "https://linear.app/northwind/issue/ARC-482#comment-c2",
           "actor": { "id": "u-maya", "displayName": "Maya Chen", "avatarUrl": "https://example.com/maya.png" },
           "comment": {
             "id": "c2",
