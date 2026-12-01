@@ -44,9 +44,10 @@ public struct InboxActionFailure: Equatable, Sendable, Identifiable {
 /// the background, and a failed call puts the rows back and reports a failure.
 ///
 /// The inbox rules run on every change. Muted rows stay in `items`, so actions and
-/// links still find them, but not in `visibleItems` or `outline`, which feed every
-/// list, unread badge and the menu bar. Rows an archive rule matches are archived
-/// in Linear once, with the usual undo.
+/// links still find them, but not in `visibleItems` or in the outline's All,
+/// project, Reviews and Other buckets, which feed every list, unread badge and the
+/// menu bar. They are in the outline's Muted bucket instead. Rows an archive rule
+/// matches are archived in Linear once, with the usual undo.
 @MainActor
 @Observable
 public final class InboxController {
@@ -57,10 +58,12 @@ public final class InboxController {
     }
 
     /// Sidebar buckets and their unread counts, recomputed on every change.
-    /// Rows the rules hide are left out.
+    /// Rows a mute rule hides are only in `outline.muted`.
     public private(set) var outline: InboxOutline
     /// The rules in the order they apply.
     public private(set) var rules: [InboxRule]
+    /// Rows shown anyway: no rule applies to them (`InboxRules.exceptions`).
+    public private(set) var exceptions: Set<String>
     /// Which rows the rules hide, and which rule hid each.
     public private(set) var ruleOutcome: InboxRuleOutcome
     public private(set) var failure: InboxActionFailure?
@@ -89,6 +92,7 @@ public final class InboxController {
         items: [InboxItem],
         actions: any InboxActionPerforming,
         rules: [InboxRule] = [],
+        exceptions: Set<String> = [],
         undoWindow: Duration = .seconds(5),
         now: @escaping @Sendable () -> Date = { Date() },
         onConfirmed: @escaping @MainActor () -> Void = {}
@@ -96,9 +100,10 @@ public final class InboxController {
         let state = InboxState(items: items)
         self.state = state
         self.rules = rules
-        let outcome = InboxRuleEngine.evaluate(state.items, rules: rules)
+        self.exceptions = exceptions
+        let outcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions)
         ruleOutcome = outcome
-        outline = InboxOrganizer.outline(for: Self.visible(state.items, outcome: outcome))
+        outline = Self.outline(state.items, outcome: outcome)
         self.actions = actions
         self.undoWindow = undoWindow
         self.now = now
@@ -126,20 +131,28 @@ public final class InboxController {
         applyArchiveRules()
     }
 
-    /// Applies edited rules at once: muted rows leave the lists and counts,
-    /// rows a rule no longer matches come back.
-    public func setRules(_ rules: [InboxRule]) {
-        guard rules != self.rules else {
+    /// Applies edited rules and exceptions at once: muted rows move to Muted,
+    /// rows a rule no longer matches, or that are shown anyway, come back.
+    public func setRules(_ rules: [InboxRule], exceptions: Set<String> = []) {
+        guard rules != self.rules || exceptions != self.exceptions else {
             return
         }
         self.rules = rules
+        self.exceptions = exceptions
         refreshVisibleRows()
         applyArchiveRules()
     }
 
     private func refreshVisibleRows() {
-        ruleOutcome = InboxRuleEngine.evaluate(state.items, rules: rules)
-        outline = InboxOrganizer.outline(for: Self.visible(state.items, outcome: ruleOutcome))
+        ruleOutcome = InboxRuleEngine.evaluate(state.items, rules: rules, exceptions: exceptions)
+        outline = Self.outline(state.items, outcome: ruleOutcome)
+    }
+
+    private static func outline(_ items: [InboxItem], outcome: InboxRuleOutcome) -> InboxOutline {
+        guard !outcome.muted.isEmpty else {
+            return InboxOrganizer.outline(for: items)
+        }
+        return InboxOrganizer.outline(for: items, muted: items.filter { outcome.muted[$0.id] != nil })
     }
 
     /// Muted rows are filtered here. Rows an archive rule matches leave

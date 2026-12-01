@@ -45,7 +45,7 @@ public extension IssueDetail {
 /// One sidebar bucket as it was at the last sync.
 public struct BucketRecord: Codable, Equatable, Sendable {
     /// Stable key for `InboxBucketID`: `all`, `project:<id>`, `noProject`,
-    /// `reviews` or `other`.
+    /// `reviews`, `other` or `muted`.
     public var key: String
     public var name: String
     /// Sidebar order, 0 for All.
@@ -87,6 +87,8 @@ public struct BucketRecord: Codable, Equatable, Sendable {
             "reviews"
         case .other:
             "other"
+        case .muted:
+            "muted"
         }
     }
 
@@ -100,6 +102,8 @@ public struct BucketRecord: Codable, Equatable, Sendable {
             return .reviews
         case "other":
             return .other
+        case "muted":
+            return .muted
         default:
             let prefix = "project:"
             guard key.hasPrefix(prefix), key.count > prefix.count else {

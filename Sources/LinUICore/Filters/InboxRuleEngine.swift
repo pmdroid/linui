@@ -157,17 +157,25 @@ public struct InboxRuleOutcome: Equatable, Sendable {
 
 /// Runs the rules over the inbox. Rules apply in order: the first enabled
 /// rule that matches a row decides what happens to it.
+///
+/// `exceptions` are rows the user chose to see anyway (Muted › Show anyway).
+/// No rule applies to them, while the rules keep applying to every other row.
+/// A Linear row's key is its notification id, a Reviews row's key its `ReviewRow.id`.
 public enum InboxRuleEngine {
     public static func firstMatch(_ subject: InboxRuleSubject, rules: [InboxRule]) -> InboxRule? {
         rules.first { $0.isEnabled && $0.conditions.matches(subject) }
     }
 
-    public static func evaluate(_ items: [InboxItem], rules: [InboxRule]) -> InboxRuleOutcome {
+    public static func evaluate(
+        _ items: [InboxItem],
+        rules: [InboxRule],
+        exceptions: Set<String> = []
+    ) -> InboxRuleOutcome {
         guard rules.contains(where: \.isEnabled) else {
             return .none
         }
         var outcome = InboxRuleOutcome()
-        for item in items {
+        for item in items where !exceptions.contains(item.id) {
             guard let rule = firstMatch(InboxRuleSubject(item: item), rules: rules) else {
                 continue
             }
@@ -182,30 +190,41 @@ public enum InboxRuleEngine {
     }
 
     /// The rows `rules` leave visible.
-    public static func visible(_ items: [InboxItem], rules: [InboxRule]) -> [InboxItem] {
-        let hidden = evaluate(items, rules: rules).hiddenIDs
+    public static func visible(
+        _ items: [InboxItem],
+        rules: [InboxRule],
+        exceptions: Set<String> = []
+    ) -> [InboxItem] {
+        let hidden = evaluate(items, rules: rules, exceptions: exceptions).hiddenIDs
         return hidden.isEmpty ? items : items.filter { !hidden.contains($0.id) }
     }
 
     /// Splits the Reviews bucket. Rules apply to the Review requested tab
     /// only; Authored rows are my own pull requests. GitHub rows can't be
     /// archived in Linear, so archive rules hide them like mute rules.
-    public static func filter(_ queue: ReviewQueue, rules: [InboxRule]) -> ReviewQueueFilterResult {
+    public static func filter(
+        _ queue: ReviewQueue,
+        rules: [InboxRule],
+        exceptions: Set<String> = []
+    ) -> ReviewQueueFilterResult {
         guard rules.contains(where: \.isEnabled) else {
             return ReviewQueueFilterResult(visible: queue, muted: [])
         }
         var visible: [ReviewRow] = []
         var muted: [ReviewRow] = []
+        var mutedBy: [ReviewRow.ID: InboxRule.ID] = [:]
         for row in queue.reviewRequested {
-            if firstMatch(InboxRuleSubject(row: row), rules: rules) != nil {
+            if !exceptions.contains(row.id), let rule = firstMatch(InboxRuleSubject(row: row), rules: rules) {
                 muted.append(row)
+                mutedBy[row.id] = rule.id
             } else {
                 visible.append(row)
             }
         }
         return ReviewQueueFilterResult(
             visible: ReviewQueue(reviewRequested: visible, authored: queue.authored),
-            muted: muted
+            muted: muted,
+            mutedBy: mutedBy
         )
     }
 }
@@ -215,9 +234,12 @@ public struct ReviewQueueFilterResult: Equatable, Sendable {
     public var visible: ReviewQueue
     /// Review requested rows a rule hid, newest first.
     public var muted: [ReviewRow]
+    /// Muted row id → id of the rule that hid it.
+    public var mutedBy: [ReviewRow.ID: InboxRule.ID]
 
-    public init(visible: ReviewQueue, muted: [ReviewRow]) {
+    public init(visible: ReviewQueue, muted: [ReviewRow], mutedBy: [ReviewRow.ID: InboxRule.ID] = [:]) {
         self.visible = visible
         self.muted = muted
+        self.mutedBy = mutedBy
     }
 }

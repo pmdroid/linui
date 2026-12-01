@@ -17,11 +17,23 @@ public struct InboxRuleStore {
         /// The Linear user id the rules belong to. Nil until the account is known.
         public var userID: String?
         public var rules: [InboxRule]
+        /// Rows shown anyway, oldest first (see `InboxRules.exceptions`).
+        public var exceptions: [String]
 
-        public init(version: Int = 1, userID: String?, rules: [InboxRule]) {
+        public init(version: Int = 1, userID: String?, rules: [InboxRule], exceptions: [String] = []) {
             self.version = version
             self.userID = userID
             self.rules = rules
+            self.exceptions = exceptions
+        }
+
+        /// Snapshots saved before exceptions existed have none.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+            userID = try container.decodeIfPresent(String.self, forKey: .userID)
+            rules = try container.decode([InboxRule].self, forKey: .rules)
+            exceptions = try container.decodeIfPresent([String].self, forKey: .exceptions) ?? []
         }
     }
 
@@ -59,6 +71,14 @@ public final class InboxRules {
     public private(set) var rules: [InboxRule]
     /// The Linear user the rules belong to. Nil before the account loads.
     public private(set) var userID: String?
+    /// Rows the user chose to see anyway (Muted › Show anyway), oldest
+    /// first: Linear notification ids and Reviews `ReviewRow.id`s. No rule
+    /// applies to them; the rules still apply to every other row.
+    public private(set) var shownAnyway: [String]
+
+    /// Exceptions kept at most. The oldest go first; their rows are long
+    /// gone from the inbox by then.
+    public static let exceptionLimit = 500
 
     @ObservationIgnored private let store: InboxRuleStore
 
@@ -67,6 +87,25 @@ public final class InboxRules {
         let saved = store.load()
         rules = Self.withBuiltIns(saved?.rules ?? InboxRule.defaults)
         userID = saved?.userID
+        shownAnyway = saved?.exceptions ?? []
+    }
+
+    /// `shownAnyway` as a set, for `InboxRuleEngine`.
+    public var exceptions: Set<String> {
+        Set(shownAnyway)
+    }
+
+    /// Shows one muted row in its inbox again, leaving the rule on for
+    /// every other row: the one-off exception behind Show anyway.
+    public func showAnyway(id: String) {
+        guard !id.isEmpty, !shownAnyway.contains(id) else {
+            return
+        }
+        shownAnyway.append(id)
+        if shownAnyway.count > Self.exceptionLimit {
+            shownAnyway.removeFirst(shownAnyway.count - Self.exceptionLimit)
+        }
+        save()
     }
 
     /// Ties the rules to the signed-in user. Rules saved for another user are
@@ -78,6 +117,7 @@ public final class InboxRules {
         }
         if userID != nil {
             rules = InboxRule.defaults
+            shownAnyway = []
         }
         userID = newUserID
         save()
@@ -88,6 +128,7 @@ public final class InboxRules {
     public func reset() {
         rules = InboxRule.defaults
         userID = nil
+        shownAnyway = []
     }
 
     public func rule(id: InboxRule.ID) -> InboxRule? {
@@ -174,7 +215,7 @@ public final class InboxRules {
     }
 
     private func save() {
-        store.save(InboxRuleStore.Snapshot(userID: userID, rules: rules))
+        store.save(InboxRuleStore.Snapshot(userID: userID, rules: rules, exceptions: shownAnyway))
     }
 
     /// Built-in rules missing from saved rules (a build that added one) go

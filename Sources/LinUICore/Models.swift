@@ -265,6 +265,8 @@ public enum InboxBucketID: Hashable, Sendable {
     case noProject
     case reviews
     case other
+    /// Rows a mute rule hides. Not part of All, the projects or Reviews.
+    case muted
 }
 
 public struct InboxBucket: Equatable, Sendable, Identifiable {
@@ -272,7 +274,7 @@ public struct InboxBucket: Equatable, Sendable, Identifiable {
     public var name: String
     public var items: [InboxItem]
     /// Project buckets only: the sidebar marker built from the project's
-    /// color and icon. Nil for All, No project, Reviews, and Other.
+    /// color and icon. Nil for All, No project, Reviews, Other, and Muted.
     public var glyph: ProjectGlyph?
 
     public init(id: InboxBucketID, name: String, items: [InboxItem], glyph: ProjectGlyph? = nil) {
@@ -300,29 +302,39 @@ public struct InboxOutline: Equatable, Sendable {
     public var noProject: InboxBucket?
     public var reviews: InboxBucket?
     public var other: InboxBucket?
+    /// Linear rows a mute rule hides, newest first. Always present, so the
+    /// sidebar can show it empty. Its rows are in no other bucket, so no
+    /// other unread count includes them.
+    public var muted: InboxBucket
 
     public init(
         all: InboxBucket,
         projects: [InboxBucket],
         noProject: InboxBucket?,
         reviews: InboxBucket?,
-        other: InboxBucket?
+        other: InboxBucket?,
+        muted: InboxBucket = InboxBucket(id: .muted, name: "Muted", items: [])
     ) {
         self.all = all
         self.projects = projects
         self.noProject = noProject
         self.reviews = reviews
         self.other = other
+        self.muted = muted
     }
 
     /// The most specific bucket holding the row: its project, No project,
-    /// Reviews, or Other. Falls back to All, and nil when the row is gone.
+    /// Reviews, or Other. Falls back to All, then Muted, and nil when the
+    /// row is gone.
     public func bucketID(containing itemID: String) -> InboxBucketID? {
         let specific = projects + [noProject, reviews, other].compactMap(\.self)
         if let bucket = specific.first(where: { $0.items.contains { $0.id == itemID } }) {
             return bucket.id
         }
-        return all.items.contains { $0.id == itemID } ? .all : nil
+        if all.items.contains(where: { $0.id == itemID }) {
+            return .all
+        }
+        return muted.items.contains { $0.id == itemID } ? .muted : nil
     }
 
     public func bucket(id: InboxBucketID) -> InboxBucket? {
@@ -337,6 +349,8 @@ public struct InboxOutline: Equatable, Sendable {
             reviews
         case .other:
             other
+        case .muted:
+            muted
         }
     }
 }

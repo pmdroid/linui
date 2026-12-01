@@ -17,13 +17,15 @@ public enum ReviewSyncStatus: Equatable, Sendable {
 /// results changed, and rebuilds the queue with the local seen marks and the
 /// latest Linear inbox. `ReviewPollPlanner` picks when the next poll goes out.
 /// The inbox rules run last: `queue` holds what they leave visible, so the
-/// list and the sidebar badge skip muted rows.
+/// list and the sidebar badge skip muted rows, which go to `mutedRows`.
 @MainActor
 @Observable
 public final class ReviewQueueSync {
     public private(set) var queue: ReviewQueue = .empty
-    /// Review requested rows the rules hide.
+    /// Review requested rows the rules hide. The Muted bucket lists them.
     public private(set) var mutedRows: [ReviewRow] = []
+    /// Muted row id → id of the rule that hides it.
+    public private(set) var mutedRuleIDs: [ReviewRow.ID: InboxRule.ID] = [:]
     public private(set) var status: ReviewSyncStatus = .idle
     public private(set) var nextPollAt: Date?
 
@@ -40,6 +42,7 @@ public final class ReviewQueueSync {
     @ObservationIgnored private var notifications: [InboxItem] = []
     @ObservationIgnored private var seen: ReviewSeenMarks
     @ObservationIgnored private var rules: [InboxRule] = []
+    @ObservationIgnored private var exceptions: Set<String> = []
 
     public init(
         fetcher: any ReviewFetching,
@@ -110,20 +113,23 @@ public final class ReviewQueueSync {
         rebuild()
     }
 
-    /// Applies new inbox rules at once, without waiting for a poll.
-    public func setRules(_ rules: [InboxRule]) {
-        guard rules != self.rules else {
+    /// Applies new inbox rules and shown-anyway exceptions at once, without
+    /// waiting for a poll.
+    public func setRules(_ rules: [InboxRule], exceptions: Set<String> = []) {
+        guard rules != self.rules || exceptions != self.exceptions else {
             return
         }
         self.rules = rules
+        self.exceptions = exceptions
         rebuild()
     }
 
-    /// Marks the row's pull request seen. Returns the unread Linear
-    /// notification ids on its linked issues, for the caller to mark read.
+    /// Marks the row's pull request seen, whether the row is listed or muted.
+    /// Returns the unread Linear notification ids on its linked issues, for
+    /// the caller to mark read.
     @discardableResult
     public func markSeen(rowID: ReviewRow.ID) -> [String] {
-        guard let row = queue.row(id: rowID) else {
+        guard let row = queue.row(id: rowID) ?? mutedRows.first(where: { $0.id == rowID }) else {
             return []
         }
         seen.markSeen(row.pullRequest, at: now())
@@ -152,6 +158,7 @@ public final class ReviewQueueSync {
             links = []
             queue = .empty
             mutedRows = []
+            mutedRuleIDs = [:]
             status = .notConnected
         case .unauthorized:
             status = .failed("GitHub rejected the token. Connect GitHub again.")
@@ -192,8 +199,9 @@ public final class ReviewQueueSync {
             seen: seen,
             directReviewRequested: latest.directReviewRequested
         )
-        let filtered = InboxRuleEngine.filter(built, rules: rules)
+        let filtered = InboxRuleEngine.filter(built, rules: rules, exceptions: exceptions)
         queue = filtered.visible
         mutedRows = filtered.muted
+        mutedRuleIDs = filtered.mutedBy
     }
 }
