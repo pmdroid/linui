@@ -4,7 +4,7 @@ LinUI is a native macOS client for [Linear](https://linear.app). It sorts your i
 
 Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The SwiftUI feature module stays free of AppKit so an iOS target can be added later.
 
-This repository is the project skeleton. Inbox sync, Keychain token storage, and review submission arrive as later issues.
+This repository is the project skeleton. Sign-in, inbox sync, and review submission arrive as later issues.
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
@@ -42,24 +42,38 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want 
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
 
-Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. The window is a placeholder three-pane inbox filled with the fictional Northwind workspace.
+Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a placeholder three-pane inbox filled with the fictional Northwind workspace.
+
+## Tokens
+
+`TokenStore` (in `LinearAPI`) owns the Linear OAuth tokens:
+
+- The access token, refresh token, and expiry are one generic-password item in the data protection keychain (service `com.pmdroid.linui.linear-oauth`), rewritten in one call after each refresh. A relaunch reads it and skips sign-in.
+- A token within 5 minutes of expiry is refreshed before the request goes out. A 401 triggers one refresh and one retry. Concurrent requests share one refresh.
+- A refresh whose response is lost (network error, 429, 5xx) is retried with the same refresh token. Linear returns the same new pair for 30 minutes after rotation.
+- When Linear refuses the refresh token (`invalid_grant`, after 30 days or a revoke), the item is deleted and the app returns to the welcome screen.
+- **Sign Out** (app menu) posts the refresh token to `https://api.linear.app/oauth/revoke`, which revokes the whole grant, then deletes the item. Offline, the item is still deleted and the welcome screen says the revoke did not reach Linear.
+
+Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
+
+The data protection keychain needs a code-signed app with a team ID. An unsigned or ad-hoc build gets `errSecMissingEntitlement` (-34018) and stays on the welcome screen.
 
 ## Project structure
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, sample workspace
-Sources/LinearAPI             OAuth + PKCE, GraphQL inbox and issue decoders
+Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, GraphQL decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
-Sources/LinUIFeatures         SwiftUI sidebar, notification list, and issue detail
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
 Scripts/build.sh              Package build and macOS app bundle
-Tests                         Swift Testing suites for models, decoders, and PKCE
+Tests                         Swift Testing suites for models, decoders, PKCE, and tokens
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). The Keychain item is compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
 
 Inbox rows are grouped client-side:
 
