@@ -88,6 +88,7 @@ public struct RootView: View {
         if session.state == .signedIn {
             MainWindow(
                 sync: sync,
+                identity: session.sidebarIdentity,
                 controller: controller,
                 replies: .linear(tokenStore: session.tokenStore),
                 issues: .linear(
@@ -107,6 +108,7 @@ public struct RootView: View {
         } else {
             MainWindow(
                 sync: sync,
+                identity: session.sidebarIdentity,
                 controller: controller,
                 rules: inbox.rules,
                 triage: inbox.triage,

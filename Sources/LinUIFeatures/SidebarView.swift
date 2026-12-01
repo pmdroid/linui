@@ -6,6 +6,8 @@ import SwiftUI
 /// they do not appear, except Reviews, which lists GitHub pull requests, and
 /// Muted, which lists what the rules hide. Both are always there.
 struct SidebarView: View {
+    /// The workspace in the header and the person in the footer.
+    var identity: SidebarIdentity
     var outline: InboxOutline
     var status: SyncStatus
     /// Unread pull requests waiting for my review on GitHub.
@@ -67,17 +69,21 @@ struct SidebarView: View {
     private var workspaceHeader: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(LinUITheme.accent)
+                .fill(identity.isPlaceholder ? Color.white.opacity(0.08) : LinUITheme.accent)
                 .frame(width: 22, height: 22)
                 .overlay {
-                    Text(String(SampleWorkspace.name.prefix(1)))
+                    Text(identity.monogram)
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
                 }
-            Text(SampleWorkspace.name)
+                .accessibilityHidden(true)
+            Text(identity.workspaceName)
                 .font(.headline)
+                .foregroundStyle(identity.isPlaceholder ? Color.secondary : Color.primary)
+                .lineLimit(1)
             Spacer()
         }
+        .accessibilityElement(children: .combine)
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, 6)
@@ -120,10 +126,10 @@ struct SidebarView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Settings")
             }
-            AvatarView(
-                person: Person(id: "viewer", displayName: SampleWorkspace.viewerName, avatarURL: nil),
-                size: 22
-            )
+            if let viewer = identity.viewer {
+                AvatarView(person: viewer, size: 22)
+                    .help(viewer.displayName)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

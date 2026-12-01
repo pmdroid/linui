@@ -1,0 +1,16 @@
+{
+  "data": {
+    "viewer": {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "name": "Human 1",
+      "displayName": "Human 1",
+      "email": "human1@example.test",
+      "avatarUrl": null,
+      "organization": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "name": "Workspace 1",
+        "urlKey": "eng"
+      }
+    }
+  }
+}
