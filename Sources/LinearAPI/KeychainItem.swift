@@ -10,6 +10,19 @@
         case unexpectedData
     }
 
+    extension KeychainError: LocalizedError {
+        public var errorDescription: String? {
+            switch self {
+            case .status(errSecMissingEntitlement):
+                "This build isn't signed with a team ID, which the Keychain needs (error -34018)."
+            case let .status(status):
+                "Keychain error \(status)."
+            case .unexpectedData:
+                "The Keychain returned unexpected data."
+            }
+        }
+    }
+
     /// One generic-password item in the data protection keychain, readable
     /// only on this Mac after first unlock.
     ///

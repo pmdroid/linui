@@ -13,8 +13,8 @@ public enum OAuthTokenError: Error, Equatable, Sendable {
     case malformedResponse
 }
 
-/// Refresh and revoke calls against Linear's OAuth endpoints for a public
-/// (PKCE) client: `client_id` only, no client secret.
+/// Code exchange, refresh and revoke calls against Linear's OAuth endpoints
+/// for a public (PKCE) client: `client_id` only, no client secret.
 public struct OAuthTokenClient: Sendable {
     public var clientID: String
     public var tokenURL: URL
@@ -36,17 +36,38 @@ public struct OAuthTokenClient: Sendable {
         self.now = now
     }
 
+    /// `grant_type=authorization_code` with the PKCE verifier: the last step
+    /// of sign-in. `redirectURI` must be the one the authorize URL sent, or
+    /// Linear answers `invalid_grant`.
+    public func exchange(
+        code: String,
+        codeVerifier: String,
+        redirectURI: String
+    ) async throws -> OAuthTokens {
+        try await requestTokens([
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirectURI),
+            ("client_id", clientID),
+            ("code_verifier", codeVerifier),
+        ])
+    }
+
     /// `grant_type=refresh_token`. Linear rotates both tokens. Sending the same
     /// refresh token again within 30 minutes returns the same new pair, which
     /// is how a lost response is recovered.
     public func refresh(using refreshToken: String) async throws -> OAuthTokens {
-        // Expiry counts from before the request, so a slow response errs early.
-        let issuedAt = now()
-        let request = Self.formRequest(url: tokenURL, fields: [
+        try await requestTokens([
             ("grant_type", "refresh_token"),
             ("refresh_token", refreshToken),
             ("client_id", clientID),
         ])
+    }
+
+    private func requestTokens(_ fields: [(String, String)]) async throws -> OAuthTokens {
+        // Expiry counts from before the request, so a slow response errs early.
+        let issuedAt = now()
+        let request = Self.formRequest(url: tokenURL, fields: fields)
         let (data, response) = try await transport.send(request)
         try Self.check(response, data: data)
         guard let body = try? JSONDecoder().decode(TokenResponse.self, from: data),

@@ -114,19 +114,24 @@ public struct PKCE: Equatable, Sendable {
         self.challenge = challenge
     }
 
+    /// A 43-character verifier from 32 random bytes (RFC 7636 section 4.1)
+    /// and its S256 challenge.
     public static func generate() -> PKCE {
-        var generator = SystemRandomNumberGenerator()
-        var bytes = [UInt8](repeating: 0, count: 32)
-        for index in bytes.indices {
-            bytes[index] = UInt8.random(in: .min ... .max, using: &generator)
-        }
-        let verifier = base64URL(Data(bytes))
+        let verifier = randomBase64URL(byteCount: 32)
         return PKCE(verifier: verifier, challenge: challenge(for: verifier))
     }
 
     public static func challenge(for verifier: String) -> String {
         let digest = SHA256.hash(data: Data(verifier.utf8))
         return base64URL(Data(digest))
+    }
+}
+
+/// The `state` parameter: 32 random bytes, base64url. The callback must
+/// return it unchanged, which ties the reply to the request this app sent.
+public enum OAuthState {
+    public static func generate() -> String {
+        randomBase64URL(byteCount: 32)
     }
 }
 
@@ -157,6 +162,13 @@ public struct OAuthAuthorizeRequest: Equatable, Sendable {
         ]
         return components.url
     }
+}
+
+/// Bytes from the system's cryptographically secure generator.
+private func randomBase64URL(byteCount: Int) -> String {
+    var generator = SystemRandomNumberGenerator()
+    let bytes = (0 ..< byteCount).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+    return base64URL(Data(bytes))
 }
 
 private func base64URL(_ data: Data) -> String {
