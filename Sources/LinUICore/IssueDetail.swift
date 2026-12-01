@@ -1,6 +1,6 @@
 import Foundation
 
-public struct IssueLabel: Equatable, Sendable, Hashable, Identifiable {
+public struct IssueLabel: Equatable, Sendable, Hashable, Identifiable, Codable {
     public var name: String
     public var color: String
 
@@ -14,7 +14,7 @@ public struct IssueLabel: Equatable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct IssueComment: Equatable, Sendable, Identifiable {
+public struct IssueComment: Equatable, Sendable, Identifiable, Codable {
     public var id: String
     public var body: String
     public var createdAt: Date
@@ -52,7 +52,7 @@ public struct IssueComment: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct IssueCycle: Equatable, Sendable {
+public struct IssueCycle: Equatable, Sendable, Codable {
     public var id: String
     public var number: Int
     public var name: String?
@@ -77,7 +77,7 @@ public struct IssueCycle: Equatable, Sendable {
 }
 
 /// The issue on the other side of a relation, with enough to render a row.
-public struct RelatedIssue: Equatable, Sendable {
+public struct RelatedIssue: Equatable, Sendable, Codable {
     public var id: String
     public var identifier: String
     public var title: String
@@ -109,8 +109,8 @@ public struct RelatedIssue: Equatable, Sendable {
 ///
 /// Linear stores a relation once, on the issue that created it. `blocks` read
 /// from the other side means "blocked by", and `duplicate` means "duplicated by".
-public struct IssueRelation: Equatable, Sendable, Identifiable {
-    public enum Direction: Equatable, Sendable {
+public struct IssueRelation: Equatable, Sendable, Identifiable, Codable {
+    public enum Direction: Equatable, Sendable, Codable {
         case outgoing
         case inverse
     }
@@ -163,7 +163,7 @@ public struct IssueRelation: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct IssueDetail: Equatable, Sendable, Identifiable {
+public struct IssueDetail: Equatable, Sendable, Identifiable, Codable {
     public var id: String
     public var identifier: String
     public var title: String

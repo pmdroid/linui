@@ -30,6 +30,9 @@ public final class AuthSession {
     public private(set) var isSigningOut = false
 
     public let tokenStore: TokenStore
+    /// The signed-in user's offline cache. It lives exactly as long as the
+    /// sign-in: every way of signing out wipes it.
+    public let cache: WorkspaceCacheSync?
     private let accountFetcher: any AccountFetching
     private let localData: LocalAccountData
     private let defaults: UserDefaults
@@ -38,13 +41,16 @@ public final class AuthSession {
     ///   - accountFetcher: loads the viewer. Nil asks Linear with the
     ///     store's token.
     ///   - localData: what sign-out deletes besides the Keychain item.
+    ///   - cache: the offline workspace cache. Nil keeps nothing on disk.
     public init(
         tokenStore: TokenStore,
+        cache: WorkspaceCacheSync? = nil,
         accountFetcher: (any AccountFetching)? = nil,
         localData: LocalAccountData = .standard(),
         defaults: UserDefaults = .standard
     ) {
         self.tokenStore = tokenStore
+        self.cache = cache
         self.accountFetcher = accountFetcher ?? LinearViewerClient(
             transport: AuthorizedTransport(tokenStore: tokenStore, base: URLSessionTransport())
         )
@@ -57,10 +63,16 @@ public final class AuthSession {
     public func run() async {
         do {
             let restored = try await tokenStore.restore()
+            if !restored {
+                // Left over from a sign-out that didn't finish, or from an
+                // account whose Keychain item was removed.
+                await cache?.wipe()
+            }
             if state == .restoring || state == .signedIn {
                 state = restored ? .signedIn : .signedOut
             }
         } catch {
+            await cache?.wipe()
             state = .signedOut
             notice = "LinUI couldn't read the saved sign-in from the Keychain."
         }
@@ -68,6 +80,7 @@ public final class AuthSession {
             Task { await loadAccount() }
         }
         for await reason in tokenStore.signOuts where reason == .refreshRejected {
+            await cache?.wipe()
             purgeLocalData()
             state = .signedOut
             notice = "Your Linear session ended. Sign in again."
@@ -94,6 +107,11 @@ public final class AuthSession {
                 return
             }
             account = loaded
+            // Ties the offline cache to this user; another user's cache is
+            // reset. Skipped mid sign-out, which has already wiped the cache.
+            if !isSigningOut {
+                await cache?.setViewer(loaded.userID)
+            }
         } catch {
             guard state == .signedIn else {
                 return
@@ -112,6 +130,8 @@ public final class AuthSession {
         }
         isSigningOut = true
         defer { isSigningOut = false }
+        // First, so a poll that lands while Linear is revoking writes nothing.
+        await cache?.wipe()
         let revoked = await tokenStore.signOut()
         let leftovers = purgeLocalData()
         state = .signedOut

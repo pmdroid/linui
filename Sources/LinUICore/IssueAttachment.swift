@@ -1,9 +1,9 @@
 import Foundation
 
-public struct IssueAttachment: Equatable, Sendable, Identifiable {
+public struct IssueAttachment: Equatable, Sendable, Identifiable, Codable {
     /// The subset of Linear's free-form attachment `metadata` that LinUI reads.
     /// Linear's GitHub integration fills these for pull request attachments.
-    public struct Metadata: Equatable, Sendable {
+    public struct Metadata: Equatable, Sendable, Codable {
         public var number: Int?
         public var status: String?
         public var draft: Bool?

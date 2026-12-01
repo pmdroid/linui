@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import GitHubAPI
 import LinearAPI
+import LinUICore
 import LinUIFeatures
 import SwiftUI
 
@@ -21,7 +22,8 @@ struct LinUIApp: App {
             transport: URLSessionTransport()
         )
         let tokenStore = TokenStore(persistence: KeychainTokenPersistence(), client: client)
-        _session = State(initialValue: AuthSession(tokenStore: tokenStore))
+        let cache = WorkspaceCacheSync(cache: SwiftDataWorkspaceCache())
+        _session = State(initialValue: AuthSession(tokenStore: tokenStore, cache: cache))
 
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(

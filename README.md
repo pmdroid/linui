@@ -79,11 +79,11 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings, highlighted diff rows
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings, highlighted diff rows, SwiftData offline cache
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -138,6 +138,31 @@ Change both intervals under **Settings → General → Check the inbox every**. 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
 Linear's schema also has `notificationCreated` / `notificationUpdated` / `notificationArchived` subscriptions over `wss://api.linear.app/graphql`. They are undocumented and unverified with an OAuth token, so LinUI does not use them. [docs/realtime-subscriptions.md](docs/realtime-subscriptions.md) has the evidence, the probe script to run with a real token, and the question for Linear.
+
+## Offline cache
+
+Signed in, the window draws the last synced inbox and the issues you opened before the first poll returns, so a launch without network still shows them. `SwiftDataWorkspaceCache` (in `LinUIFeatures`) keeps them in a SwiftData store under `~/Library/Application Support/<bundle id>/Account/WorkspaceCache/`:
+
+| Model | Holds |
+| --- | --- |
+| `CachedInboxItem` | one inbox row |
+| `CachedBucket` | one sidebar bucket, its order, rows, and unread count |
+| `CachedIssue` | one opened issue; its comments are deleted with it |
+| `CachedComment` | one comment of an opened issue, with its thread parent and position |
+| `CachedWorkspaceInfo` | the owning Linear user ID, the last sync time, and the format version |
+
+Each row keeps its key columns as attributes and the rest as the JSON of the `LinUICore` model (`InboxItem`, `IssueDetail` without its comments, `IssueComment`, `BucketRecord`), so the Linux tests cover the encoding. A row that no longer decodes makes the launch wipe the cache and start empty; a store with another `WorkspaceCacheFormat.version` is dropped.
+
+After every successful poll, `WorkspaceReconciler` (in `LinUICore`) works out the writes:
+
+- rows in the poll are inserted or updated
+- cached rows missing from the poll (archived) are deleted
+- snoozed rows (`snoozedUntilAt` in the future) are deleted until they wake
+- an opened issue is deleted once no remaining row points at it
+
+`IssueDetailStore` writes each issue it fetches and starts with the cached ones, so an opened issue draws offline and refreshes when the network answers.
+
+The cache belongs to one Linear user. When `AuthSession` loads the account, it tells the cache the user ID; a cache written for another user is deleted. **Sign Out**, a refused refresh token, and a launch that finds no saved sign-in all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
 
 ## Replies
 

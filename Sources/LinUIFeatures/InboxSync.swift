@@ -18,19 +18,25 @@ public final class InboxSync {
 
     private let fetcher: any InboxFetching
     private let clock: any PollClock
+    private let cache: WorkspaceCacheSync?
     @ObservationIgnored private var scheduler: PollScheduler?
 
-    /// - Parameter initialItems: rows to show before the first poll returns,
-    ///   for example from a cache. The first poll diffs against them.
+    /// - Parameters:
+    ///   - initialItems: rows to show before the first poll returns,
+    ///     for example from a cache. The first poll diffs against them.
+    ///   - cache: receives every successful poll, in order, so the next
+    ///     launch can draw the inbox without the network.
     public init(
         fetcher: any InboxFetching,
         actions: any InboxActionPerforming,
         clock: any PollClock = SystemPollClock(),
-        initialItems: [InboxItem] = []
+        initialItems: [InboxItem] = [],
+        cache: WorkspaceCacheSync? = nil
     ) {
         self.fetcher = fetcher
         self.actions = actions
         self.clock = clock
+        self.cache = cache
         items = initialItems
     }
 
@@ -38,12 +44,16 @@ public final class InboxSync {
     /// bearer token and refreshes it on expiry or a 401.
     public static func linear(
         tokenStore: TokenStore,
-        transport: any HTTPTransport = URLSessionTransport()
+        transport: any HTTPTransport = URLSessionTransport(),
+        initialItems: [InboxItem] = [],
+        cache: WorkspaceCacheSync? = nil
     ) -> InboxSync {
         let authorized = AuthorizedTransport(tokenStore: tokenStore, base: transport)
         return InboxSync(
             fetcher: LinearInboxClient(transport: authorized),
-            actions: LinearInboxActions(transport: authorized)
+            actions: LinearInboxActions(transport: authorized),
+            initialItems: initialItems,
+            cache: cache
         )
     }
 
@@ -64,8 +74,12 @@ public final class InboxSync {
             configuration: configuration,
             activity: activity,
             cachedItems: items.isEmpty ? nil : items
-        ) { [weak self] event in
+        ) { [weak self, cache] event in
             await self?.apply(event)
+            // The scheduler awaits this handler, so polls reach the cache in order.
+            if case let .synced(sync) = event, let cache {
+                await cache.record(items: sync.items)
+            }
         }
         self.scheduler = scheduler
         Task { await scheduler.start() }

@@ -27,18 +27,35 @@ public struct IssueDetailSnapshot: Equatable, Sendable {
 /// fresh copy when the network answers. Concurrent loads of one issue share a
 /// single request, and a load keeps running after its view goes away so the
 /// cache is warm the next time the issue opens.
+///
+/// With a `persistence` cache, every fetched issue is also written to disk,
+/// so the next launch can show it without the network.
 public final class IssueDetailStore: @unchecked Sendable {
     private let fetcher: any IssueDetailFetching
     private let capacity: Int
+    private let persistence: WorkspaceCacheSync?
     private let lock = NSLock()
     // Guarded by `lock`.
     private var cache: [String: IssueDetail] = [:]
     private var recency: [String] = []
     private var inFlight: [String: Task<IssueDetail, Error>] = [:]
 
-    public init(fetcher: any IssueDetailFetching, capacity: Int = 200) {
+    /// - Parameters:
+    ///   - restored: issues read from the offline cache, shown until a fetch
+    ///     replaces them.
+    ///   - persistence: receives every fetched issue. Nil keeps them in memory only.
+    public init(
+        fetcher: any IssueDetailFetching,
+        capacity: Int = 200,
+        restored: [IssueDetail] = [],
+        persistence: WorkspaceCacheSync? = nil
+    ) {
         self.fetcher = fetcher
         self.capacity = max(1, capacity)
+        self.persistence = persistence
+        for detail in restored {
+            insert(detail, key: detail.id)
+        }
     }
 
     public func cachedDetail(id: String) -> IssueDetail? {
@@ -64,6 +81,7 @@ public final class IssueDetailStore: @unchecked Sendable {
                 // the request used an identifier like `ARC-482`.
                 insert(detail, key: id)
             }
+            await persistence?.recordIssue(detail)
             return detail
         } catch {
             lock.withLock {
