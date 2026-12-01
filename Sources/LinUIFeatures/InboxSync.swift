@@ -13,6 +13,9 @@ public final class InboxSync {
     /// Changes found by the most recent successful poll.
     public private(set) var lastDiff: InboxDiff?
 
+    /// Read, snooze, and archive for the same inbox the fetcher polls.
+    public let actions: any InboxActionPerforming
+
     private let fetcher: any InboxFetching
     private let clock: any PollClock
     @ObservationIgnored private var scheduler: PollScheduler?
@@ -21,10 +24,12 @@ public final class InboxSync {
     ///   for example from a cache. The first poll diffs against them.
     public init(
         fetcher: any InboxFetching,
+        actions: any InboxActionPerforming,
         clock: any PollClock = SystemPollClock(),
         initialItems: [InboxItem] = []
     ) {
         self.fetcher = fetcher
+        self.actions = actions
         self.clock = clock
         items = initialItems
     }
@@ -36,12 +41,17 @@ public final class InboxSync {
         transport: any HTTPTransport = URLSessionTransport()
     ) -> InboxSync {
         let authorized = AuthorizedTransport(tokenStore: tokenStore, base: transport)
-        return InboxSync(fetcher: LinearInboxClient(transport: authorized))
+        return InboxSync(
+            fetcher: LinearInboxClient(transport: authorized),
+            actions: LinearInboxActions(transport: authorized)
+        )
     }
 
-    /// The fictional Northwind inbox, polled like a real one.
+    /// The fictional Northwind inbox, polled like a real one. Read, snooze, and
+    /// archive change it in memory, so polls keep showing them.
     public static func sample() -> InboxSync {
-        InboxSync(fetcher: SampleInboxFetcher(), initialItems: SampleWorkspace.items)
+        let inbox = SampleInbox()
+        return InboxSync(fetcher: inbox, actions: inbox, initialItems: SampleWorkspace.items)
     }
 
     public func start(configuration: PollConfiguration, activity: AppActivity) {

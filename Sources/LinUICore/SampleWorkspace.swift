@@ -1,11 +1,67 @@
 import Foundation
 
-/// Serves the sample inbox to `PollScheduler` until sign-in provides a real client.
-public struct SampleInboxFetcher: InboxFetching {
-    public init() {}
+/// The sample workspace's server: serves its rows to `PollScheduler` and keeps read,
+/// snooze, and archive changes in memory, so a poll shows them like Linear would.
+/// A snoozed row comes back once its snooze time has passed.
+public actor SampleInbox: InboxFetching, InboxActionPerforming {
+    private var rows: [InboxItem]
+    private var snoozed: [InboxItem.ID: Date] = [:]
+    private var archived: [InboxItem.ID: InboxItem] = [:]
+    private let now: @Sendable () -> Date
+
+    public init(
+        items: [InboxItem] = SampleWorkspace.items,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        rows = items
+        self.now = now
+    }
 
     public func fetchInbox() async throws -> InboxFetchResult {
-        InboxFetchResult(items: SampleWorkspace.items)
+        let current = now()
+        snoozed = snoozed.filter { $0.value > current }
+        return InboxFetchResult(items: rows.filter { snoozed[$0.id] == nil })
+    }
+
+    public func setRead(_ read: Bool, notificationID: String) async throws {
+        let readAt = read ? now() : nil
+        rows = rows.map { row in
+            guard row.id == notificationID else {
+                return row
+            }
+            var changed = row
+            changed.readAt = readAt
+            return changed
+        }
+    }
+
+    public func snooze(notificationID: String, until: Date) async throws {
+        snoozed[notificationID] = until
+    }
+
+    public func archive(notificationID: String) async throws -> [String] {
+        take { $0.id == notificationID }
+    }
+
+    public func archiveAll(issueID: String) async throws -> [String] {
+        take { $0.issueID == issueID }
+    }
+
+    public func unarchive(notificationIDs: [String]) async throws {
+        for id in notificationIDs {
+            if let row = archived.removeValue(forKey: id) {
+                rows.append(row)
+            }
+        }
+    }
+
+    private func take(where matches: (InboxItem) -> Bool) -> [String] {
+        let taken = rows.filter(matches)
+        rows.removeAll(where: matches)
+        for row in taken {
+            archived[row.id] = row
+        }
+        return taken.map(\.id)
     }
 }
 
