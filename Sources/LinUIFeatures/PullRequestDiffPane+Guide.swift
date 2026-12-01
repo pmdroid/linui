@@ -141,3 +141,37 @@ extension PullRequestDiffPane {
         )
     }
 }
+
+/// What the review suggestion follows: the loaded diff, the agent
+/// settings, and the Guide for the loaded head.
+struct SuggestionTrigger: Equatable {
+    var diff: PullRequestDiff?
+    var settings: AgentSettings
+    var guide: Guide?
+    var waitForGuide: Bool
+}
+
+/// The review suggestion card's inputs.
+extension PullRequestDiffPane {
+    var suggestionTrigger: SuggestionTrigger {
+        // Only a Guide made for the loaded head describes this code.
+        let current = guide.isStale ? nil : guide.generated?.guide
+        return SuggestionTrigger(
+            diff: model.diff,
+            settings: agentSettings,
+            guide: current,
+            // The suggestion waits for a Guide that is on its way.
+            waitForGuide: current == nil && guide.isBusy
+        )
+    }
+
+    func updateSuggestion() {
+        let trigger = suggestionTrigger
+        suggestion.update(
+            diff: trigger.diff,
+            settings: trigger.settings,
+            guide: trigger.guide,
+            waitForGuide: trigger.waitForGuide
+        )
+    }
+}

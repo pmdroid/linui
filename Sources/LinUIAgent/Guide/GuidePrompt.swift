@@ -75,8 +75,9 @@ public enum GuidePrompt {
 
     /// What is never sent.
     public static let notSent = """
-    LinUI never sends your Linear or GitHub tokens, review comments, reviewers, avatars, or files \
-    outside the pull request's diff.
+    A Guide prompt never carries your Linear or GitHub tokens, review comments, reviewers, avatars, or \
+    files outside the pull request's diff. Review suggestions add existing reviews, review comments \
+    and CI check results (ReviewSuggestionPrompt.sentFields), and never tokens.
     """
 
     /// - Parameter part: set when `files` is one part of a split pull

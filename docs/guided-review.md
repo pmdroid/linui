@@ -124,7 +124,7 @@ Nothing else goes out: no tokens, no review comments, reviews or reviewers, no a
 
 It reports `GuideProgress` along the way: `.startingAgent`, `.splitting(files:parts:)`, `.waitingForAgent(part:of:attempt:)`, `.writing(part:of:section:)`, `.validating` and `.merging(parts:)`. `.writing` comes from the agent's reply as it streams: `AgentSession.prompt(_:onText:)` passes each ACP `agent_message_chunk` on, and `GuideReplyWatcher` reports the kind of the last `"kind": "…"` it has seen, only when it changes. Sessions that can't stream (the default implementation) skip `.writing`. The Guide schema is unchanged.
 
-The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note.
+The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note. Version 3 came with review suggestions ([review-suggestions.md](review-suggestions.md)), which also send existing reviews, review comments and CI check results.
 
 ## The Guide tab
 

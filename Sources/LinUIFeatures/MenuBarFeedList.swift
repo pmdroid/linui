@@ -1,5 +1,6 @@
 // The menu bar extra is macOS-only; iOS has no menu bar.
 #if os(macOS)
+    import LinUIAgent
     import LinUICore
     import SwiftUI
 
@@ -17,6 +18,8 @@
         /// shows its current read state.
         var current: [InboxItem]
         var filter: MenuBarFilter
+        /// The cached review suggestion's verdict per row (PAS-3082).
+        var suggestions: [InboxItem.ID: ReviewSuggestionBadge]
         var onOpen: @MainActor (InboxItem.ID) -> Void
         var onOpenApp: @MainActor () -> Void
         /// The rows shown when the pointer came over the list; nil while it
@@ -32,12 +35,14 @@
             latest: [InboxItem],
             current: [InboxItem],
             filter: MenuBarFilter,
+            suggestions: [InboxItem.ID: ReviewSuggestionBadge] = [:],
             onOpen: @escaping @MainActor (InboxItem.ID) -> Void,
             onOpenApp: @escaping @MainActor () -> Void
         ) {
             self.latest = latest
             self.current = current
             self.filter = filter
+            self.suggestions = suggestions
             self.onOpen = onOpen
             self.onOpenApp = onOpenApp
         }
@@ -49,7 +54,7 @@
                     MenuBarCaughtUp(filter: filter, onOpenApp: onOpenApp)
                         .transition(.opacity)
                 } else {
-                    MenuBarRowList(items: rows, onOpen: onOpen)
+                    MenuBarRowList(items: rows, suggestions: suggestions, onOpen: onOpen)
                         .contentShape(Rectangle())
                         .onHover { inside in
                             pinned = inside ? rows : nil

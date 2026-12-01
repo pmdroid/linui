@@ -1,0 +1,20 @@
+{
+  "verdict": "approve",
+  "confidence": "high",
+  "rationale": "Clean swap to clock ordering; the concurrent path merges instead of dropping an edit.",
+  "body": "Looks right. Concurrent clocks now merge instead of one side winning, which is what ARC-482 asks for. Approving.",
+  "comments": [
+    {
+      "path": "Sources/Sync/ConflictResolver.swift",
+      "line": 47,
+      "side": "RIGHT",
+      "body": "Equal clocks still go through .concurrent; a one-line comment would help the next reader."
+    },
+    {
+      "path": "Sources/Sync/ConflictResolver.swift",
+      "line": 97,
+      "side": "RIGHT",
+      "body": "maxRetries goes from 3 to 5 here. Intended? It isn't in the description."
+    }
+  ]
+}

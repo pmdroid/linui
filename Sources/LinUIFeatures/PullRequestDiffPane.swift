@@ -7,8 +7,8 @@ import SwiftUI
 /// collapsible groups with their hunks inline, and a Diff tab with the
 /// changed files on the left (grouped by the Guide's sections, or by file)
 /// and their diffs on the right. Both show existing GitHub review threads
-/// under the lines they are on, and the pending review (inline drafts,
-/// replies, and the submit bar).
+/// under the lines they are on, the agent's review suggestion, and the
+/// pending review (inline drafts, replies, and the submit bar).
 ///
 /// In a pull request window (`isEmbedded == false`) its controls go in the
 /// window toolbar; on macOS the files are a split view column and on iOS a
@@ -23,6 +23,7 @@ struct PullRequestDiffPane: View {
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
     var guide: ReviewGuideModel
+    var suggestion: ReviewSuggestionModel
     var isSample: Bool
     /// Shows the connect prompt when loading needs a GitHub account. Nil in
     /// the sample workspace.
@@ -70,6 +71,9 @@ struct PullRequestDiffPane: View {
             .task(id: guideTrigger) {
                 updateGuide()
             }
+            .task(id: suggestionTrigger) {
+                updateSuggestion()
+            }
         } else {
             phaseContent(isNarrow: false)
                 .background(LinUITheme.detail)
@@ -78,6 +82,9 @@ struct PullRequestDiffPane: View {
                 }
                 .task(id: guideTrigger) {
                     updateGuide()
+                }
+                .task(id: suggestionTrigger) {
+                    updateSuggestion()
                 }
         }
     }
@@ -310,14 +317,16 @@ struct PullRequestDiffPane: View {
         )
     }
 
-    /// The summary bar (embedded, it is above the controls instead),
-    /// `content` (the Guide or the diff), and the submit bar.
+    /// The summary bar (embedded, it is above the controls instead), the
+    /// review suggestion, `content` (the Guide or the diff), and the submit
+    /// bar.
     private func reviewColumn(_ diff: PullRequestDiff, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 0) {
             if !isEmbedded {
                 summaryBar(diff)
                 Divider()
             }
+            ReviewSuggestionCard(model: suggestion, composer: composer)
             content()
             Divider()
             ReviewSubmitBar(

@@ -1,5 +1,6 @@
 // The menu bar extra is macOS-only; iOS has no menu bar.
 #if os(macOS)
+    import LinUIAgent
     import LinUICore
     import SwiftUI
 
@@ -137,6 +138,7 @@
                         latest: latest,
                         current: items,
                         filter: filter,
+                        suggestions: inbox.guides?.badges ?? [:],
                         onOpen: actions.openItem,
                         onOpenApp: actions.openApp
                     )
