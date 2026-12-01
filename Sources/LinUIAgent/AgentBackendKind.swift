@@ -94,21 +94,25 @@ public enum AgentPrivacyNote {
     /// Bump when the note changes in a way users must read again; an older
     /// acknowledgement then no longer enables the agent.
     /// Version 2 (guided review): pull request diffs and commit messages are sent too.
-    public static let version = 2
+    /// Version 3 (review suggestions): existing reviews, review comments and CI check results too.
+    public static let version = 3
 
     public static let text = """
     When the agent is on, triage sends notification text, issue titles, descriptions and comments, \
     and linked pull request metadata to the selected agent. Guided review sends the pull request's \
     title, description, commit messages and diff (the changed code), and the linked issue's title and \
-    description. The agent never gets your Linear or GitHub tokens, and it can't change anything in \
-    Linear or GitHub: you apply or dismiss each suggestion yourself. Codex via ACP runs on this Mac, \
-    but Codex usually sends that text on to OpenAI through your existing Codex, ChatGPT or API login.
+    description. Review suggestions send the same, plus the pull request's existing reviews and \
+    review comments and its CI check results. The agent never gets your Linear or GitHub tokens, and \
+    it can't change anything in Linear or GitHub: you apply or dismiss each suggestion yourself, and \
+    only your own button press submits a review. Codex via ACP runs on this Mac, but Codex usually \
+    sends that text on to OpenAI through your existing Codex, ChatGPT or API login.
     """
 
     /// The short form Settings › Agent shows above the full `text`. It
     /// isn't what users acknowledge, so changing it doesn't bump `version`.
     public static let summary = """
-    The selected agent gets notification and issue text and, for guided review, pull request diffs. \
-    It never gets your tokens and can't change anything. Codex usually sends that text on to OpenAI.
+    The selected agent gets notification and issue text and, for guided review and review suggestions, \
+    pull request diffs, reviews and CI results. It never gets your tokens and can't change anything. \
+    Codex usually sends that text on to OpenAI.
     """
 }

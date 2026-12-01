@@ -1,5 +1,6 @@
 // The menu bar extra is macOS-only; iOS has no menu bar.
 #if os(macOS)
+    import LinUIAgent
     import LinUICore
     import SwiftUI
 
@@ -143,12 +144,18 @@
     /// view.
     struct MenuBarRowList: View {
         var items: [InboxItem]
+        /// The review suggestion icon per row, as in the main window's list.
+        var suggestions: [InboxItem.ID: ReviewSuggestionBadge] = [:]
         var onOpen: @MainActor (InboxItem.ID) -> Void
 
         var body: some View {
             VStack(spacing: 0) {
                 ForEach(items) { item in
-                    MenuBarRow(item: item, projectColor: Self.projectColor(for: item)) {
+                    MenuBarRow(
+                        item: item,
+                        projectColor: Self.projectColor(for: item),
+                        suggestion: suggestions[item.id]
+                    ) {
                         onOpen(item.id)
                     }
                 }
@@ -162,10 +169,12 @@
         }
     }
 
-    /// One notification in the popover. The whole row is the button.
+    /// One notification in the popover. The whole row is the button. A pull
+    /// request row with a cached review suggestion shows its verdict icon.
     struct MenuBarRow: View {
         var item: InboxItem
         var projectColor: Color
+        var suggestion: ReviewSuggestionBadge?
         var onOpen: @MainActor () -> Void
         /// Internal so snapshot tests can draw a hovered row.
         @State var isHovered = false
@@ -192,6 +201,9 @@
                             Text(RelativeTime.string(from: item.createdAt))
                                 .font(.caption)
                                 .foregroundStyle(LinUITheme.secondaryText)
+                            if let suggestion {
+                                ReviewVerdictIcon(badge: suggestion)
+                            }
                         }
                         HStack(spacing: 6) {
                             if let identifier = item.issueIdentifier {
@@ -226,7 +238,9 @@
             .accessibilityHint("Opens LinUI on this notification")
         }
 
-        private var accessibilityText: String {
+        /// Internal so tests can check what VoiceOver reads, including the
+        /// review suggestion.
+        var accessibilityText: String {
             var parts = [item.isUnread ? "Unread" : "Read", "\(item.actor.displayName) \(item.eventLabel)"]
             if let identifier = item.issueIdentifier {
                 parts.append(identifier)
@@ -234,6 +248,9 @@
             parts.append(item.title)
             if let project = item.projectName, !project.isEmpty {
                 parts.append("in \(project)")
+            }
+            if let suggestion {
+                parts.append(suggestion.accessibilityLabel)
             }
             return parts.joined(separator: ", ")
         }

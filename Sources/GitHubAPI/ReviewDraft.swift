@@ -96,13 +96,24 @@ public struct PullRequestReviewDraft: Codable, Equatable, Sendable {
     public var summary: String
     public var comments: [DraftReviewComment]
     public var replies: [DraftThreadReply]
+    /// The submit button the review bar highlights, set by applying a review
+    /// suggestion. Only highlights: any button still submits as itself.
+    public var event: ReviewEvent?
 
-    public init(summary: String = "", comments: [DraftReviewComment] = [], replies: [DraftThreadReply] = []) {
+    public init(
+        summary: String = "",
+        comments: [DraftReviewComment] = [],
+        replies: [DraftThreadReply] = [],
+        event: ReviewEvent? = nil
+    ) {
         self.summary = summary
         self.comments = comments
         self.replies = replies
+        self.event = event
     }
 
+    /// True without a summary, comment or reply. A highlighted `event` alone
+    /// doesn't count, and isn't saved.
     public var isEmpty: Bool {
         summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && comments.isEmpty && replies.isEmpty
     }

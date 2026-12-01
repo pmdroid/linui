@@ -55,6 +55,13 @@ public final class PullRequestReviewComposer {
         set { update { $0.summary = newValue } }
     }
 
+    /// The submit button to highlight, from an applied review suggestion.
+    /// Pressing any button still submits as that button's event.
+    public var preferredEvent: ReviewEvent? {
+        get { draft.event }
+        set { update { $0.event = newValue } }
+    }
+
     public var isSubmitting: Bool {
         if case .submitting = phase {
             return true
@@ -118,6 +125,19 @@ public final class PullRequestReviewComposer {
         let reply = DraftThreadReply(threadID: thread.id, path: thread.path, body: text, createdAt: now())
         update { $0.replies.append(reply) }
         return reply
+    }
+
+    /// Adds a pending comment without touching the open editor, for a
+    /// suggested comment the user accepts. A blank body adds nothing.
+    @discardableResult
+    public func addDraft(_ body: String, path: String, anchor: PatchAnchor) -> DraftReviewComment? {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            return nil
+        }
+        let comment = DraftReviewComment(path: path, anchor: anchor, body: text, createdAt: now())
+        update { $0.comments.append(comment) }
+        return comment
     }
 
     /// Replaces a pending comment's text. A blank body discards it.
@@ -231,6 +251,7 @@ public final class PullRequestReviewComposer {
                 let sent = Set(submission.comments.map(\.id))
                 update { draft in
                     draft.summary = ""
+                    draft.event = nil
                     draft.comments.removeAll { sent.contains($0.id) }
                 }
             }

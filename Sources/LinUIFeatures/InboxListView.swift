@@ -34,8 +34,8 @@ struct InboxListView: View {
     /// The row whose Snooze swipe action is asking for a time (iOS).
     @State private var snoozeTarget: InboxItem?
     @Environment(\.openURL) private var openURL
-    /// Guide lines for pull request rows. Absent in the sample workspace and
-    /// previews; empty while the agent is off.
+    /// Guide lines and review suggestion icons for pull request rows. Absent
+    /// in the sample workspace and previews; empty while the agent is off.
     @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
 
     var body: some View {
@@ -104,7 +104,7 @@ struct InboxListView: View {
     /// suggestion under it when there are any.
     private func row(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            InboxRow(item: item)
+            InboxRow(item: item, suggestion: guides?.badge(for: item.id))
             if let line = guides?.summary(for: item.id) {
                 GuideSummaryLine(text: line)
                     .padding(.leading, 55)
@@ -220,8 +220,11 @@ struct InboxListView: View {
 
 /// One notification: unread dot, actor avatar with the type icon, issue
 /// identifier and title, the one-line summary and snippet, and relative time.
+/// A pull request row with a cached review suggestion for its current head
+/// also shows the verdict's icon, with the rationale as its tooltip.
 struct InboxRow: View {
     var item: InboxItem
+    var suggestion: ReviewSuggestionBadge?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -251,6 +254,9 @@ struct InboxRow: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .fixedSize()
+                    if let suggestion {
+                        ReviewVerdictIcon(badge: suggestion)
+                    }
                 }
                 Text(item.summary)
                     .font(.caption)

@@ -1,0 +1,9 @@
+{
+  "verdict": "merge it",
+  "confidence": "very",
+  "rationale": "",
+  "comments": [
+    { "path": "Sources/Sync/ConflictResolver.swift", "line": "forty-seven", "body": "Hmm" },
+    { "line": 47 }
+  ]
+}

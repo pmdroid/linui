@@ -94,6 +94,7 @@ struct PullRequestNotificationViewTests {
             model: session.model,
             composer: session.composer,
             guide: session.guide,
+            suggestion: session.suggestion,
             isSample: false,
             issueURL: request.issueURL,
             issueIdentifier: request.issueIdentifier,
@@ -124,6 +125,7 @@ struct PullRequestNotificationViewTests {
                 model: session.model,
                 composer: session.composer,
                 guide: session.guide,
+                suggestion: session.suggestion,
                 isSample: true,
                 isEmbedded: true
             )

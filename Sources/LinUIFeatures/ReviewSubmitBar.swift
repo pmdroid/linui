@@ -57,15 +57,34 @@ struct ReviewSubmitBar: View {
         }
     }
 
+    /// Approve is the prominent button, unless an applied review suggestion
+    /// highlighted another (`composer.preferredEvent`). The highlight only
+    /// marks the suggested button: each one still submits as itself.
     private var buttons: some View {
         HStack(spacing: 6) {
-            submitButton(.comment)
-            submitButton(.requestChanges)
-            submitButton(.approve)
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
+            ForEach([ReviewEvent.comment, .requestChanges, .approve], id: \.self) { (event: ReviewEvent) in
+                if event == highlighted {
+                    submitButton(event)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Self.tint(event))
+                } else {
+                    submitButton(event)
+                }
+            }
         }
         .font(.callout)
+    }
+
+    private var highlighted: ReviewEvent {
+        composer.preferredEvent ?? .approve
+    }
+
+    static func tint(_ event: ReviewEvent) -> Color {
+        switch event {
+        case .approve: .green
+        case .comment: LinUITheme.accentFill
+        case .requestChanges: .orange
+        }
     }
 
     private func submitButton(_ event: ReviewEvent) -> some View {

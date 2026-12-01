@@ -18,11 +18,20 @@ import Observation
 /// line and nothing is reported. A new head hides the old line until its own
 /// Guide exists. The line is `Guide.oneLineSummary`, never the sections. It
 /// only reads; triage actions stay as they are.
+///
+/// The same pass reads the review suggestion stored for that head
+/// (PAS-3082) and gives the rows a verdict badge. It never asks for a
+/// suggestion: those are made in the Review pane. No badge while the agent
+/// is off, without a suggestion for the current head, or on rows that
+/// aren't about a pull request.
 @MainActor
 @Observable
 public final class GuideSummaryCoordinator {
     /// The line per inbox row. Empty while the agent is off.
     public private(set) var summaries: [InboxItem.ID: String] = [:]
+    /// The cached review suggestion's verdict per inbox row. Empty while
+    /// the agent is off.
+    public private(set) var badges: [InboxItem.ID: ReviewSuggestionBadge] = [:]
 
     /// Cached issue detail, to find the pull requests linked to a row's
     /// issue. Nothing is fetched just for this.
@@ -75,6 +84,10 @@ public final class GuideSummaryCoordinator {
         summaries[id]
     }
 
+    public func badge(for id: InboxItem.ID) -> ReviewSuggestionBadge? {
+        badges[id]
+    }
+
     /// After a Settings › Agent change. Nil, or settings that keep the agent
     /// off, clear every line.
     public func setGenerator(_ newGenerator: GuideGenerator?) {
@@ -98,11 +111,22 @@ public final class GuideSummaryCoordinator {
         if summaries.keys.contains(where: { !current.contains($0) }) {
             summaries = summaries.filter { current.contains($0.key) }
         }
+        if badges.keys.contains(where: { !current.contains($0) }) {
+            badges = badges.filter { current.contains($0.key) }
+        }
         guard run == nil else {
             runAgain = true
             return
         }
         start()
+    }
+
+    /// After the Review pane stored a review suggestion under `key`. The
+    /// pane just loaded that head, so it counts as the current one, and the
+    /// rows about the pull request get the suggestion's badge.
+    public func suggestionSaved(for key: GuideCacheKey) {
+        heads[key.pullRequest] = HeadCheck(sha: key.headSHA, checkedAt: now())
+        inboxDidChange()
     }
 
     /// Waits for the running evaluation and any it queued. For tests.
@@ -131,6 +155,9 @@ public final class GuideSummaryCoordinator {
     private func clear() {
         if !summaries.isEmpty {
             summaries = [:]
+        }
+        if !badges.isEmpty {
+            badges = [:]
         }
     }
 
@@ -175,13 +202,14 @@ public final class GuideSummaryCoordinator {
                 return
             }
             switch outcome {
-            case let .line(line):
-                for id in target.itemIDs where summaries[id] != line {
-                    summaries[id] = line
-                }
-            case .none:
-                for id in target.itemIDs where summaries[id] != nil {
-                    summaries[id] = nil
+            case let .found(line, badge):
+                for id in target.itemIDs {
+                    if summaries[id] != line {
+                        summaries[id] = line
+                    }
+                    if badges[id] != badge {
+                        badges[id] = badge
+                    }
                 }
             case .unchanged:
                 break
@@ -202,17 +230,19 @@ public final class GuideSummaryCoordinator {
             return .unchanged
         }
         let key = GuideCacheKey(pullRequest: target.ref.key, headSHA: head)
+        let badge = await store.suggestion(for: .suggestion(pullRequest: target.ref.key, headSHA: head))?
+            .suggestion.badge
         if let guide = await store.guide(for: key) {
-            return guide.oneLineSummary.map(Outcome.line) ?? .none
+            return .found(line: guide.oneLineSummary, badge: badge)
         }
         guard mayGenerate, attempted.insert(key).inserted else {
-            return .none
+            return .found(line: nil, badge: badge)
         }
         target.didGenerate = true
         guard let input = try? await source.guideInput(for: target.ref, issue: target.issue),
               case let .ready(guide) = await generator.generate(input)
         else {
-            return .none
+            return .found(line: nil, badge: badge)
         }
         // The head may have moved while the diff loaded: keep the Guide
         // under the commit it was made from, and show it only if that's
@@ -223,9 +253,9 @@ public final class GuideSummaryCoordinator {
         attempted.insert(made)
         await store.save(guide, for: made)
         guard made == key else {
-            return .none
+            return .found(line: nil, badge: badge)
         }
-        return guide.oneLineSummary.map(Outcome.line) ?? .none
+        return .found(line: guide.oneLineSummary, badge: badge)
     }
 
     /// The head commit, from the last check while it is recent. Nil when
@@ -260,8 +290,13 @@ public final class GuideSummaryCoordinator {
                 order.append(ref.key)
             }
         }
-        for id in orphaned where summaries[id] != nil {
-            summaries[id] = nil
+        for id in orphaned {
+            if summaries[id] != nil {
+                summaries[id] = nil
+            }
+            if badges[id] != nil {
+                badges[id] = nil
+            }
         }
         return order.compactMap { byKey[$0] }
     }
@@ -272,9 +307,9 @@ public final class GuideSummaryCoordinator {
     }
 
     private enum Outcome {
-        case line(String)
-        /// No Guide for the current head: the row shows nothing.
-        case none
+        /// What is stored for the current head: the Guide's line and the
+        /// suggestion's badge, nil where there is none.
+        case found(line: String?, badge: ReviewSuggestionBadge?)
         /// The head couldn't be checked: the row keeps what it shows.
         case unchanged
     }
