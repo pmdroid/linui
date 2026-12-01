@@ -427,7 +427,19 @@ Local rules hide or archive notifications before LinUI shows them. **Settings �
 A rule matches on any mix of Linear's notification `type` (such as `issueStatusChanged`), LinUI's kind, project, Linear team, actor, bot actors, labels and how a review request reached you. Each condition that is set must match, and a condition the row has no data for doesn't match, so the row stays visible. A rule without conditions matches nothing. The inbox query loads each issue's `team` and its first 10 `labels` for this.
 
 - **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications, and move to **Muted** (below). Turning the rule off brings them back.
+- **Mute (no badges or alerts)** keeps rows listed in All and in their project, but leaves them out of every unread count, the menu bar (list and badge), local notifications and triage. It applies only when no hide or archive rule matches the row, whatever the order. It doesn't apply to GitHub Reviews rows.
 - **Archive in Linear** archives each row's notification group once, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
+
+A rule can **end automatically** at a set time (the editor's **Ends automatically**). LinUI deletes it when the time comes, without a relaunch.
+
+### Muting and hiding a project
+
+Right-click a project in the sidebar:
+
+- **Mute › For 1 Hour / Until Tomorrow / Forever** adds a project-only Mute rule (Until Tomorrow ends at 9:00 the next day, like Snooze). The project stays in the list, dimmed with a bell-slash, and selecting it still lists its notifications, each with a bell-slash. **Unmute** removes the project from its Mute rules.
+- **Hide** adds a project-only Hide from inbox rule. The project leaves the Projects list and its rows leave All for **Muted**. Hidden projects are listed in the collapsed **Hidden** section at the bottom of the sidebar, where **Unhide** brings them back (still muted, if they were).
+
+Any enabled, unexpired rule whose only condition is one or more projects counts, so a rule added, edited, turned off or deleted in Settings › Filters has the same effect as the menu. The rules are per workspace like the others (`InboxRules`, `ProjectRuleState` in `LinUICore`).
 
 The built-in rule, **Team and CODEOWNERS review requests**, is on by default. It can be edited or turned off but not deleted. It hides Review requested rows that reached you only through a GitHub team. A request that also names you stays, and so does any request LinUI can't classify. Linear's own review-request notifications can't be classified through its public API, so they always stay. Linear › Settings › Account › Code & reviews › **GitHub team review requests** stops them at the source.
 
