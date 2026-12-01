@@ -17,28 +17,33 @@ extension WebAuthenticationSession {
     /// A closed window throws `LinearSignInError.cancelled`.
     func linearCallback(for authorization: LinearAuthorization) async throws -> URL {
         do {
-            switch authorization.route {
-            case let .https(host, path):
-                if #available(macOS 14.4, iOS 17.4, *) {
-                    return try await authenticate(
-                        using: authorization.url,
-                        callback: .https(host: host, path: path),
-                        preferredBrowserSession: nil,
-                        additionalHeaderFields: [:]
-                    )
+            if #available(macOS 14.4, iOS 17.4, *) {
+                let callback: ASWebAuthenticationSession.Callback = switch authorization.route {
+                case let .https(host, path):
+                    .https(host: host, path: path)
+                case let .customScheme(scheme):
+                    .customScheme(scheme)
                 }
                 return try await authenticate(
                     using: authorization.url,
-                    callbackURLScheme: LinearRedirect.appScheme,
-                    preferredBrowserSession: nil
-                )
-            case let .customScheme(scheme):
-                return try await authenticate(
-                    using: authorization.url,
-                    callbackURLScheme: scheme,
-                    preferredBrowserSession: nil
+                    callback: callback,
+                    preferredBrowserSession: nil,
+                    additionalHeaderFields: [:]
                 )
             }
+            // Before 14.4 the session can only wait for a custom scheme; an
+            // https reply reaches it through the callback page's forward.
+            let scheme = switch authorization.route {
+            case .https:
+                LinearRedirect.appScheme
+            case let .customScheme(scheme):
+                scheme
+            }
+            return try await authenticate(
+                using: authorization.url,
+                callbackURLScheme: scheme,
+                preferredBrowserSession: nil
+            )
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             throw LinearSignInError.cancelled
         }
