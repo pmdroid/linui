@@ -14,6 +14,9 @@ public struct PullRequestSnapshot: Equatable, Sendable {
     /// Set when the file list stopped at the page cap. GitHub lists at most
     /// 3,000 files.
     public var filesTruncated: Bool
+    /// CI on the head commit. Nil when there are no check runs or they
+    /// couldn't be read.
+    public var checks: PullRequestChecks?
 
     public init(
         ref: PullRequestRef,
@@ -21,7 +24,8 @@ public struct PullRequestSnapshot: Equatable, Sendable {
         files: [PullRequestFile],
         comments: [ReviewComment],
         reviews: [PullRequestReview],
-        filesTruncated: Bool = false
+        filesTruncated: Bool = false,
+        checks: PullRequestChecks? = nil
     ) {
         self.ref = ref
         self.metadata = metadata
@@ -29,6 +33,7 @@ public struct PullRequestSnapshot: Equatable, Sendable {
         self.comments = comments
         self.reviews = reviews
         self.filesTruncated = filesTruncated
+        self.checks = checks
     }
 }
 
@@ -36,7 +41,8 @@ public struct PullRequestSnapshot: Equatable, Sendable {
 ///
 /// It reads the pull request first, so a missing or forbidden repository
 /// fails after one request. Files, review comments and reviews then load in
-/// parallel, 100 per page, following the `Link: rel="next"` header.
+/// parallel, 100 per page, following the `Link: rel="next"` header, along
+/// with the head commit's check runs, which may fail without failing the load.
 ///
 /// The transport adds the token: in the app it is `GitHubAuthorizedTransport`,
 /// which refreshes an expiring token, retries a 401 once, and throws
@@ -79,6 +85,7 @@ public struct PullRequestDiffClient: Sendable {
             "\(ref.pullsPath)/reviews",
             decode: PullRequestDetailsDecoder.reviews
         )
+        async let checks = context.checks(ref, sha: metadata.headSHA)
         do {
             let loadedFiles = try await files
             return try await PullRequestSnapshot(
@@ -87,7 +94,8 @@ public struct PullRequestDiffClient: Sendable {
                 files: loadedFiles.items,
                 comments: comments.items,
                 reviews: reviews.items,
-                filesTruncated: loadedFiles.truncated
+                filesTruncated: loadedFiles.truncated,
+                checks: checks
             )
         } catch let error as PullRequestLoadError {
             throw error
@@ -118,6 +126,20 @@ private struct RequestContext: Sendable {
 
     func get(_ path: String) async throws(PullRequestLoadError) -> Data {
         try await fetch(url(path, query: [])).0
+    }
+
+    /// The check runs on `sha`, or nil when there are none or they can't be
+    /// read, for example without the Checks permission.
+    func checks(_ ref: PullRequestRef, sha: String?) async -> PullRequestChecks? {
+        guard let sha, !sha.isEmpty else {
+            return nil
+        }
+        let path = "/repos/\(ref.owner)/\(ref.repo)/commits/\(sha)/check-runs"
+        let query = [URLQueryItem(name: "per_page", value: "\(PullRequestDiffClient.pageSize)")]
+        guard let response = try? await fetch(url(path, query: query)) else {
+            return nil
+        }
+        return (try? PullRequestChecksDecoder.decode(response.0)) ?? nil
     }
 
     func pages<Item: Sendable>(

@@ -245,10 +245,13 @@ public struct PullRequestDiff: Equatable, Sendable {
     /// 3,000-file cap.
     public var otherThreads: [ReviewThread]
     public var filesTruncated: Bool
+    /// CI on the head commit, when GitHub returned check runs.
+    public var checks: PullRequestChecks?
 
     public init(_ snapshot: PullRequestSnapshot) {
         ref = snapshot.ref
         metadata = snapshot.metadata
+        checks = snapshot.checks
         reviews = snapshot.reviews
             .filter { $0.state != .pending }
             .sorted { ($0.submittedAt ?? .distantPast, $0.id) < ($1.submittedAt ?? .distantPast, $1.id) }
