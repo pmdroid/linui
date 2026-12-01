@@ -44,6 +44,13 @@ struct LinUIApp: App {
             InboxCommands()
         }
 
+        WindowGroup("Pull Request", for: PullRequestWindowRequest.self) { $request in
+            if let request {
+                PullRequestWindow(request: request)
+            }
+        }
+        .defaultSize(width: 1280, height: 860)
+
         Settings {
             SettingsView(session: session)
         }

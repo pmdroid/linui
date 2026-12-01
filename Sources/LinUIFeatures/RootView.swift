@@ -32,6 +32,7 @@ public struct RootView: View {
                 )
             case .sampleWorkspace:
                 MainWindow(sync: .sample(), isAppActive: isAppActive)
+                    .environment(\.reviewsUseSampleData, true)
             }
         }
         .preferredColorScheme(.dark)

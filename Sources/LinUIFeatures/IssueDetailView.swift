@@ -82,6 +82,7 @@ struct IssueDetailView: View {
                 .font(.body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            LinkedPullRequestsSection(detail: detail)
             activity(detail, notified: item)
         }
     }

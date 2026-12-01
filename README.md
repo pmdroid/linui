@@ -72,7 +72,7 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, sample workspace, poll scheduler
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client, rate-limit headers, GraphQL decoders
-Sources/GitHubAPI             Pull request URL parsing and file JSON
+Sources/GitHubAPI             Pull request loading, patch parser, review threads, diff rows, sample PR
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
@@ -118,6 +118,22 @@ A comment or mention notification has a reply box under the notified comment, an
 - The reply appears in the thread as soon as you send it, marked "Sending…". The client picks the comment's UUID, so the row keeps its ID when Linear confirms it.
 - If the send fails, the row is removed, the text goes back into the box, and the error shows under it. Text typed while it was sending is kept after the restored reply.
 - `ReplyComposer` keeps drafts per thread for the life of the window, so switching notifications and coming back leaves a half-written reply in place.
+
+## Pull request diff
+
+An issue with a linked GitHub pull request lists it under **Pull requests** in the detail pane. **Review changes** opens the pull request in its own window. The pane is read-only. Submitting reviews is PAS-3032.
+
+- **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestURLParser.pullRequests(in:)` turns the issue's attachment URLs into `PullRequestRef`s.
+- **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests use an ephemeral `URLSession` with no cache.
+- **Parsing.** `PatchParser` turns each file's `patch` into hunks with base and head line numbers. It handles `\ No newline at end of file`, CRLF line endings and missing hunk counts. A file without a patch is shown as renamed without changes, binary or empty, or too large for the API, based on its status and line counts.
+- **Threads.** Replies are grouped under their first comment. A thread is placed under the line its `side` (`LEFT` = base, `RIGHT` = head) and `line` point to, in both layouts. Whole-file comments and comments on lines the patch doesn't show sit at the top of the file. Outdated comments (`line: null`) sit behind a disclosure at the end of the file.
+- **Layout.** Choose **Unified** or **Split** in the toolbar. The choice is remembered. In split view, each run of deletions is paired line by line with the additions that follow it.
+- **Big pull requests.** Patches are parsed and laid out off the main thread. The diff is one lazy stack where every line and thread is its own row, and the file list is a `List`, so only the rows on screen are built. A test builds 3,000 files of 120 lines each.
+- **Viewed.** The checkbox next to each file is stored on this Mac (`UserDefaults`, keys `account.github.viewedFiles.*`, cleared on sign-out). It is keyed by the file's blob SHA, so a file that changes after you viewed it is unchecked again, as on GitHub. Viewed files collapse to their header.
+- **Errors.** 404, and 403 without a rate limit, mean the token can't read the repository, and the pane explains what access the GitHub App needs. A 401 asks you to connect GitHub again. A 403 with `X-GitHub-SSO` offers the SAML authorization link. A rate limit shows when to retry.
+- **Open in Linear.** Opens the issue in Linear for features that only Linear has, such as Guided Reviews. **Open on GitHub** opens the pull request.
+
+GitHub sign-in (PAS-3028) isn't in the app yet. Until it is, public repositories load anonymously (60 requests an hour; one pull request takes 4 or more), and `LINUI_GITHUB_TOKEN` in the run scheme's environment supplies a token for private ones. In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides.
 
 ## Continuous integration
 
