@@ -17,6 +17,24 @@ struct PullRequestKeyTests {
         #expect(PullRequestKey(urlString: "https://example.com/northwind/atlas-sync/pull/12") == nil)
         #expect(PullRequestKey(urlString: "https://github.com/northwind/atlas-sync/pull/0") == nil)
     }
+
+    @Test func linksToTheGuidedReviewInLinear() throws {
+        let key = try #require(PullRequestKey(urlString: "https://github.com/Acme/web.app_2/pull/12/files"))
+        let url = try #require(key.linearReviewURL)
+        #expect(url.absoluteString == "https://linear.review/Acme/web.app_2/pull/12")
+    }
+
+    @Test func hasNoGuidedReviewLinkWithoutAnOwnerRepoOrNumber() {
+        #expect(PullRequestKey(owner: "", repo: "atlas", number: 1).linearReviewURL == nil)
+        #expect(PullRequestKey(owner: "northwind", repo: "", number: 1).linearReviewURL == nil)
+        #expect(PullRequestKey(owner: "northwind", repo: "atlas", number: 0).linearReviewURL == nil)
+    }
+
+    @Test func percentEncodesPathCharactersInTheGuidedReviewLink() throws {
+        let url = try #require(PullRequestKey(owner: "north wind", repo: "atlas", number: 3).linearReviewURL)
+        #expect(url.absoluteString == "https://linear.review/north%20wind/atlas/pull/3")
+        #expect(url.host == "linear.review")
+    }
 }
 
 struct ReviewQueueBuilderTests {
