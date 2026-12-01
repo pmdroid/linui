@@ -51,6 +51,11 @@ public struct InboxRuleStore {
         return try? JSONDecoder().decode(Snapshot.self, from: data)
     }
 
+    /// Other users' rules while their workspace isn't selected.
+    public var stash: AccountStash<Snapshot> {
+        AccountStash(defaults: defaults, key: Self.key)
+    }
+
     public func save(_ snapshot: Snapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else {
             return
@@ -108,16 +113,20 @@ public final class InboxRules {
         save()
     }
 
-    /// Ties the rules to the signed-in user. Rules saved for another user are
-    /// replaced with the defaults; rules saved before the account was known
-    /// are kept and now belong to `userID`.
+    /// Ties the rules to the signed-in user. Rules saved before the account
+    /// was known are kept and now belong to `userID`. Switching to another
+    /// user (another workspace) puts the current rules in the stash and
+    /// brings back that user's, or the defaults when there are none.
     public func claim(userID newUserID: String) {
         guard userID != newUserID else {
             return
         }
-        if userID != nil {
-            rules = InboxRule.defaults
-            shownAnyway = []
+        if let previous = userID {
+            let current = InboxRuleStore.Snapshot(userID: previous, rules: rules, exceptions: shownAnyway)
+            store.stash.put(current, for: previous)
+            let stashed = store.stash.take(for: newUserID)
+            rules = stashed.map { Self.withBuiltIns($0.rules) } ?? InboxRule.defaults
+            shownAnyway = stashed?.exceptions ?? []
         }
         userID = newUserID
         save()

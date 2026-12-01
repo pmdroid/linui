@@ -60,8 +60,8 @@ public actor InMemoryWorkspaceCache: WorkspaceCache {
 ///
 /// - `restore()` reads the cache at launch so the window draws before the
 ///   first poll, and opens the session for writes.
-/// - `setViewer(_:)` names the signed-in Linear user once the account loads.
-///   A cache written for someone else is reset.
+/// - `setOwner(workspaceID:userID:)` names the workspace and Linear user
+///   once the account loads. A cache written for anyone else is reset.
 /// - `record(items:)` reconciles each successful poll into the cache.
 /// - `recordIssue(_:)` keeps an opened issue for the next offline launch.
 /// - `wipe()` deletes everything and closes the session. Writes that arrive
@@ -116,8 +116,22 @@ public actor WorkspaceCacheSync {
         }
     }
 
+    /// The owner recorded in the cache: workspace and user together, since
+    /// the same person has a different user in each workspace and user ids
+    /// alone don't say which workspace the rows came from.
+    public static func ownerKey(workspaceID: String, userID: String) -> String {
+        "\(workspaceID)/\(userID)"
+    }
+
+    /// Records which workspace and user the cache is for. A cache written
+    /// for another workspace or user is reset now; the next poll refills it.
+    public func setOwner(workspaceID: String, userID: String) async {
+        await setViewer(Self.ownerKey(workspaceID: workspaceID, userID: userID))
+    }
+
     /// Records which Linear user is signed in. When the cache belongs to
     /// another user, its rows are deleted now; the next poll refills it.
+    /// The app names the owner with `setOwner(workspaceID:userID:)`.
     public func setViewer(_ id: String) async {
         viewerID = id
         guard isOpen else {
@@ -226,4 +240,16 @@ public actor WorkspaceCacheSync {
         }
         return String(describing: error)
     }
+}
+
+/// The offline cache of every signed-in workspace, one store each, so rows
+/// of one workspace never land in another's cache. The app uses
+/// `SwiftDataWorkspaceCaches` (one directory per workspace id).
+public protocol WorkspaceCacheProviding: Sendable {
+    /// The cache for one workspace. Each call returns a new connection to
+    /// the same store, so ask once per workspace.
+    func cache(for workspaceID: String) -> WorkspaceCacheSync
+    /// Deletes the caches of every workspace not in `workspaceIDs`, and any
+    /// cache an older build left.
+    func removeCaches(keeping workspaceIDs: [String])
 }

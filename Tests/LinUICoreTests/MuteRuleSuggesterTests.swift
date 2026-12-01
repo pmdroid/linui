@@ -172,6 +172,9 @@ struct MuteRuleSuggesterTests {
         relaunched.claim(userID: "someone-else")
         #expect(relaunched.signals.isEmpty)
         #expect(MuteRuleSuggestionStore.key.hasPrefix(LocalAccountData.accountKeyPrefix))
+        // Switching back to the first workspace's user brings its signals back.
+        relaunched.claim(userID: "me")
+        #expect(relaunched.signals.map(\.itemID) == ["a"])
     }
 
     @Test func oldSignalsExpire() throws {

@@ -1,16 +1,74 @@
 import Foundation
+import LinearAPI
 import LinUICore
 import os
 import SwiftData
 
+/// One SwiftData store per signed-in Linear workspace, each in its own
+/// directory under `Application Support/<bundle id>/Account/WorkspaceCaches`,
+/// so rows of two workspaces never share a store.
+///
+/// An older build's grant (`LinearWorkspaceGrants.legacyID`) keeps reading
+/// the single store older builds wrote, until the grant moves to its
+/// workspace and that store is wiped.
+public struct SwiftDataWorkspaceCaches: WorkspaceCacheProviding {
+    /// `Application Support/<bundle id>/Account`.
+    public static var accountDirectory: URL {
+        LocalAccountData.accountDirectory(
+            in: URL.applicationSupportDirectory,
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? LocalAccountData.fallbackBundleIdentifier
+        )
+    }
+
+    private let root: URL
+    private let legacyDirectory: URL
+
+    /// - Parameter accountDirectory: the caches go in `WorkspaceCaches`
+    ///   under it; older builds' single store is its `WorkspaceCache`.
+    public init(accountDirectory: URL = SwiftDataWorkspaceCaches.accountDirectory) {
+        root = accountDirectory.appending(path: "WorkspaceCaches", directoryHint: .isDirectory)
+        legacyDirectory = accountDirectory.appending(path: "WorkspaceCache", directoryHint: .isDirectory)
+    }
+
+    public func cache(for workspaceID: String) -> WorkspaceCacheSync {
+        WorkspaceCacheSync(cache: SwiftDataWorkspaceCache(directory: directory(for: workspaceID)))
+    }
+
+    public func removeCaches(keeping workspaceIDs: [String]) {
+        let fileManager = FileManager.default
+        let kept = Set(workspaceIDs
+            .map { directory(for: $0).standardizedFileURL.path(percentEncoded: false) })
+        if let found = try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            for directory in found
+                where !kept.contains(directory.standardizedFileURL.path(percentEncoded: false))
+            {
+                try? fileManager.removeItem(at: directory)
+            }
+        }
+        if !workspaceIDs.contains(LinearWorkspaceGrants.legacyID) {
+            try? fileManager.removeItem(at: legacyDirectory)
+        }
+    }
+
+    /// A directory name from the workspace id, which Linear sends as a UUID.
+    private func directory(for workspaceID: String) -> URL {
+        if workspaceID == LinearWorkspaceGrants.legacyID {
+            return legacyDirectory
+        }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let name = workspaceID.addingPercentEncoding(withAllowedCharacters: allowed) ?? "workspace"
+        return root.appending(path: name, directoryHint: .isDirectory)
+    }
+}
+
 /// The offline cache on disk, in SwiftData.
 ///
-/// One store file holds the signed-in user's workspace. `ManagedWorkspaceCache`
-/// owns its lifecycle: one container per file, closed before any file is
-/// deleted, rebuilt empty when it fails, and refused while another LinUI
-/// process has it open. `wipe()` deletes every row, closes the store and
-/// removes its directory, so nothing of the workspace stays on disk after
-/// sign-out. The next write opens a new store.
+/// One store file holds one workspace (`SwiftDataWorkspaceCaches`).
+/// `ManagedWorkspaceCache` owns its lifecycle: one container per file, closed
+/// before any file is deleted, rebuilt empty when it fails, and refused while
+/// another cache object or LinUI process has it open. `wipe()` deletes every
+/// row, closes the store and removes its directory, so nothing of the
+/// workspace stays on disk after sign-out. The next write opens a new store.
 ///
 /// The store sits in the account directory (`LocalAccountData`), so the
 /// sign-out purge of that directory removes it too, once it is closed.

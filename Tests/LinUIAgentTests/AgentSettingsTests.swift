@@ -56,6 +56,11 @@ struct AgentSettingsTests {
         #expect(saved.userID == "user-2")
         #expect(!saved.settings.isEnabled)
         #expect(saved.settings.acknowledgedPrivacyNote == nil)
+
+        // Back in user-1's workspace, its settings are back.
+        relaunched.claim(userID: "user-1")
+        #expect(relaunched.settings.isActive)
+        #expect(relaunched.settings.command.binaryPath == "/opt/homebrew/bin/codex-acp")
     }
 
     @Test func settingsChosenBeforeTheAccountLoadsAreKept() throws {

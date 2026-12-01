@@ -71,29 +71,12 @@ struct SidebarView: View {
         )
     }
 
+    /// The workspace name, and the menu that switches workspaces.
     private var workspaceHeader: some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(identity.isPlaceholder ? LinUITheme.tagFill : LinUITheme.accentFill)
-                .frame(width: 22, height: 22)
-                .overlay {
-                    // The placeholder tile is a faint fill, so its letter
-                    // uses secondary text instead of white.
-                    Text(identity.monogram)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(identity.isPlaceholder ? LinUITheme.secondaryText : Color.white)
-                }
-                .accessibilityHidden(true)
-            Text(identity.workspaceName)
-                .font(.headline)
-                .foregroundStyle(identity.isPlaceholder ? Color.secondary : Color.primary)
-                .lineLimit(1)
-            Spacer()
-        }
-        .accessibilityElement(children: .combine)
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
+        WorkspaceHeader(identity: identity)
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
     }
 
     private var footer: some View {

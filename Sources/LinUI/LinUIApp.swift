@@ -25,11 +25,14 @@ struct LinUIApp: App {
             clientID: config.linearClientID,
             transport: URLSessionTransport()
         )
-        let tokenStore = TokenStore(persistence: KeychainTokenPersistence(), client: client)
-        let cache = WorkspaceCacheSync(cache: SwiftDataWorkspaceCache())
+        // One Keychain item, token store and offline cache per Linear workspace.
+        let grants = LinearWorkspaceGrants(vault: KeychainTokenVault(), client: client)
+        let workspaces = LinearWorkspaces(grants: grants, caches: SwiftDataWorkspaceCaches())
         // PKCE with the public client ID; the token exchange sends no secret.
-        let signIn = LinearSignIn(config: config, tokenClient: client, tokenStore: tokenStore)
-        let session = AuthSession(tokenStore: tokenStore, cache: cache, signIn: signIn)
+        // Linear's authorize page chooses the workspace; the grant is saved
+        // under it next to the others.
+        let signIn = LinearSignIn(config: config, tokenClient: client, grants: grants)
+        let session = AuthSession(workspaces: workspaces, signIn: signIn)
 
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(
@@ -78,8 +81,8 @@ struct LinUIApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(after: .appSettings) {
-                Button("Sign Out") {
-                    Task { await inbox.session.signOut() }
+                Button(inbox.session.signOutCommandTitle) {
+                    Task { await inbox.session.performSignOutCommand() }
                 }
                 .disabled(!inbox.session.canSignOut)
             }

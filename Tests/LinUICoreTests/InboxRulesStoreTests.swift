@@ -43,6 +43,34 @@ struct InboxRulesStoreTests {
         #expect(InboxRuleStore(defaults: defaults).load()?.rules == InboxRule.defaults)
     }
 
+    /// Each workspace has its own Linear user: switching back brings that
+    /// user's rules back instead of the defaults.
+    @Test func switchingWorkspacesKeepsEachUsersRules() throws {
+        let defaults = try freshDefaults()
+        let rules = InboxRules(store: InboxRuleStore(defaults: defaults))
+        rules.claim(userID: "user-1")
+        rules.add(customRule)
+        rules.showAnyway(id: "row-1")
+
+        rules.claim(userID: "user-2")
+        #expect(rules.rules == InboxRule.defaults)
+        #expect(rules.shownAnyway.isEmpty)
+        rules.setEnabled(false, id: InboxRule.teamReviewRequestsID)
+
+        rules.claim(userID: "user-1")
+        #expect(rules.rules.map(\.id) == [InboxRule.teamReviewRequestsID, "custom"])
+        #expect(rules.rules.first?.isEnabled == true)
+        #expect(rules.shownAnyway == ["row-1"])
+
+        rules.claim(userID: "user-2")
+        #expect(rules.rules.first?.isEnabled == false)
+        // Every copy is account data that signing out of everything deletes.
+        let store = InboxRuleStore(defaults: defaults)
+        #expect(LocalAccountData(directories: []).isAccountKey(store.stash.key(for: "user-1")))
+        LocalAccountData(directories: []).purge(defaults: defaults)
+        #expect(store.stash.take(for: "user-1") == nil)
+    }
+
     @Test func rulesEditedBeforeTheAccountLoadsAreKept() throws {
         let rules = try InboxRules(store: InboxRuleStore(defaults: freshDefaults()))
         rules.add(customRule)

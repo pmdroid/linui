@@ -3,8 +3,14 @@ import LinearAPI
 import LinUICore
 import Observation
 
-/// Which screen the app shows, driven by the `TokenStore`, plus the
-/// signed-in account for the Settings window.
+/// Which screen the app shows and which workspace it shows, driven by the
+/// signed-in Linear workspaces (`LinearWorkspaces`).
+///
+/// Every signed-in workspace has its own token store and offline cache.
+/// `tokenStore`, `cache` and `account` are the selected workspace's, and
+/// the inbox, issue detail and poller use only those, so switching never
+/// mixes rows of two workspaces. The sample workspace is a separate mode
+/// without tokens: browsing it leaves the real workspaces signed in.
 @MainActor
 @Observable
 public final class AuthSession {
@@ -13,145 +19,215 @@ public final class AuthSession {
         case restoring
         /// Welcome screen.
         case signedOut
+        /// Showing the selected Linear workspace.
         case signedIn
         /// Browsing the bundled sample workspace without an account.
         case sampleWorkspace
     }
 
+    /// What the inbox polls: nothing, the sample inbox, or one workspace.
+    public enum InboxScope: Equatable, Sendable {
+        case none
+        case sample
+        case workspace(String)
+    }
+
     public private(set) var state: State = .restoring
     /// One line for the welcome screen, such as why the user was signed out.
     public private(set) var notice: String?
-    /// The signed-in user and workspace, or the sample account. Nil while
-    /// loading, after a failed load, and when signed out.
-    public private(set) var account: LinearAccount?
-    /// Why the account couldn't be loaded, for the Settings window.
-    public private(set) var accountError: String?
-    /// Set while refreshed Linear tokens are only in memory because the
-    /// Keychain write failed: the session works until LinUI quits.
-    public private(set) var saveWarning: String?
-    public private(set) var isLoadingAccount = false
+    /// One line for Settings › Accounts, such as a workspace whose session
+    /// ended while others stay signed in.
+    public private(set) var accountsNotice: String?
     public private(set) var isSigningOut = false
     /// True while the Linear sign-in window is open or the code is being
     /// exchanged.
     public private(set) var isSigningIn = false
 
-    public let tokenStore: TokenStore
-    /// The signed-in user's offline cache. It lives exactly as long as the
-    /// sign-in: every way of signing out wipes it.
-    public let cache: WorkspaceCacheSync?
-    private let accountFetcher: any AccountFetching
-    private let signInFlow: LinearSignInFlow?
-    private let localData: LocalAccountData
-    private let defaults: UserDefaults
+    /// Every signed-in Linear workspace and the selected one.
+    public let workspaces: LinearWorkspaces
+    @ObservationIgnored private let signInFlow: LinearSignInFlow?
+    @ObservationIgnored private let localData: LocalAccountData
+    @ObservationIgnored private let defaults: UserDefaults
 
     /// - Parameters:
-    ///   - accountFetcher: loads the viewer. Nil asks Linear with the
-    ///     store's token.
-    ///   - localData: what sign-out deletes besides the Keychain item.
-    ///   - cache: the offline workspace cache. Nil keeps nothing on disk.
-    ///   - signIn: the Linear OAuth sign-in. Nil hides "Sign in with Linear".
+    ///   - workspaces: the signed-in workspaces, their tokens and caches.
+    ///   - signIn: the Linear OAuth sign-in, saving into
+    ///     `workspaces.grants`. Nil hides "Sign in with Linear".
+    ///   - localData: what signing out of every workspace deletes besides
+    ///     the Keychain items.
     public init(
-        tokenStore: TokenStore,
-        cache: WorkspaceCacheSync? = nil,
+        workspaces: LinearWorkspaces,
         signIn: LinearSignIn? = nil,
-        accountFetcher: (any AccountFetching)? = nil,
         localData: LocalAccountData = .standard(),
         defaults: UserDefaults = .standard
     ) {
-        self.tokenStore = tokenStore
-        self.cache = cache
-        self.accountFetcher = accountFetcher ?? LinearViewerClient(
-            transport: AuthorizedTransport(tokenStore: tokenStore, base: URLSessionTransport())
-        )
+        self.workspaces = workspaces
         self.localData = localData
         self.defaults = defaults
         signInFlow = signIn.map { LinearSignInFlow(signIn: $0) }
     }
 
-    /// Restores the saved sign-in, then follows sign-outs and Keychain save
-    /// failures until cancelled. Run it from the root view's `.task`.
+    // MARK: - The selected workspace
+
+    /// The selected workspace's tokens. Nil when signed out and in the
+    /// sample workspace.
+    public var tokenStore: TokenStore? {
+        state == .signedIn ? workspaces.selected?.tokenStore : nil
+    }
+
+    /// The selected workspace's offline cache.
+    public var cache: WorkspaceCacheSync? {
+        state == .signedIn ? workspaces.selected?.cache : nil
+    }
+
+    /// The selected workspace's user and workspace, or the sample account.
+    /// Nil while loading, after a failed load, and when signed out.
+    public var account: LinearAccount? {
+        switch state {
+        case .sampleWorkspace:
+            .sample
+        case .signedIn:
+            workspaces.selected?.account
+        case .restoring, .signedOut:
+            nil
+        }
+    }
+
+    /// Why the selected workspace's account couldn't be loaded.
+    public var accountError: String? {
+        state == .signedIn ? workspaces.selected?.accountError : nil
+    }
+
+    public var isLoadingAccount: Bool {
+        workspaces.selected?.isLoadingAccount ?? false
+    }
+
+    /// Set while refreshed tokens of any workspace are only in memory
+    /// because the Keychain write failed: the session works until LinUI quits.
+    public var saveWarning: String? {
+        workspaces.workspaces.lazy.compactMap(\.saveWarning).first
+    }
+
+    /// What `AppInbox` polls.
+    public var inboxScope: InboxScope {
+        switch state {
+        case .sampleWorkspace:
+            .sample
+        case .signedIn:
+            workspaces.selectedID.map(InboxScope.workspace) ?? .none
+        case .restoring, .signedOut:
+            .none
+        }
+    }
+
+    /// What the sidebar names: Northwind in the sample workspace, otherwise
+    /// the selected workspace's account or a placeholder until it loads.
+    public var sidebarIdentity: SidebarIdentity {
+        SidebarIdentity(isSampleWorkspace: state == .sampleWorkspace, account: account)
+    }
+
+    /// The header's workspace menu.
+    public var switcher: WorkspaceSwitcherState {
+        WorkspaceSwitcherState(
+            workspaces: workspaces.workspaces.map { LinearWorkspaceDirectory.Entry(
+                id: $0.id,
+                account: $0.account
+            ) },
+            selectedID: state == .signedIn ? workspaces.selectedID : nil,
+            isSampleSelected: state == .sampleWorkspace
+        )
+    }
+
+    // MARK: - Launch
+
+    /// Restores every saved sign-in, then follows ended sessions until
+    /// cancelled. Run it once at launch.
     public func run() async {
         do {
-            let restored = try await tokenStore.restore()
-            if !restored {
-                // Left over from a sign-out that didn't finish, or from an
-                // account whose Keychain item was removed.
-                await cache?.wipe()
-            }
+            let restored = try await workspaces.restore()
             if state == .restoring || state == .signedIn {
                 state = restored ? .signedIn : .signedOut
             }
         } catch {
-            await cache?.wipe()
             state = .signedOut
             let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             notice = "LinUI couldn't read the saved sign-in from the Keychain. \(reason)"
         }
-        if state == .signedIn {
-            Task { await loadAccount() }
+        if !workspaces.isEmpty {
+            Task { await workspaces.loadAccounts() }
         }
-        await withDiscardingTaskGroup { group in
-            group.addTask { await self.followSignOuts() }
-            group.addTask { await self.followSaveStatus() }
+        await workspaces.follow { [weak self] ended in
+            await self?.sessionEnded(ended)
+        }
+    }
+
+    /// Linear refused one workspace's refresh token. The other workspaces
+    /// stay signed in; without any, the app returns to the welcome screen.
+    private func sessionEnded(_ ended: LinearWorkspaces.Workspace) async {
+        let name = ended.account?.workspaceName ?? "Linear"
+        if workspaces.isEmpty {
+            purgeLocalData()
+            if state == .signedIn {
+                state = .signedOut
+            }
+            notice = "Your Linear session ended. Sign in again."
+        } else {
+            accountsNotice = "Your session for \(name) ended. Add the workspace again to keep using it."
         }
     }
 
     /// Writes in-memory tokens to the Keychain again, for the Try Again
     /// button next to `saveWarning`.
     public func retrySave() async {
-        await apply(tokenStore.retrySave())
+        await workspaces.retrySave()
     }
 
-    private func followSignOuts() async {
-        for await reason in tokenStore.signOuts where reason == .refreshRejected {
-            await cache?.wipe()
-            purgeLocalData()
-            state = .signedOut
-            notice = "Your Linear session ended. Sign in again."
+    /// Loads the selected workspace's account. Settings calls it again to
+    /// retry after a failure.
+    public func loadAccount() async {
+        guard state == .signedIn, let id = workspaces.selectedID else {
+            return
         }
+        await workspaces.loadAccount(id)
     }
 
-    private func followSaveStatus() async {
-        for await status in tokenStore.saveStatuses {
-            apply(status)
-        }
-    }
+    // MARK: - Signing in and switching
 
-    private func apply(_ status: TokenSaveStatus) {
-        switch status {
-        case .saved:
-            saveWarning = nil
-        case let .unsaved(reason):
-            saveWarning = "LinUI couldn't save the refreshed Linear sign-in to the Keychain, so you'd have to "
-                + "sign in again after quitting. LinUI keeps trying. \(reason)"
-        }
-    }
-
-    /// Whether the welcome screen can start a Linear sign-in.
+    /// Whether a Linear sign-in can start: from the welcome screen, or to
+    /// add another workspace.
     public var canSignIn: Bool {
-        signInFlow != nil && state == .signedOut && !isSigningIn
+        signInFlow != nil && state != .restoring && !isSigningIn && !isSigningOut
     }
 
     /// Signs in with Linear: `authenticate` opens the authorize URL in the
-    /// web authentication session and returns the URL that ended it. On
-    /// success the app switches to the inbox and loads the `viewer`. A
-    /// failure, including a cancelled window or a reply with the wrong
-    /// `state`, stays on the welcome screen with its message in `notice`.
+    /// web authentication session and returns the URL that ended it.
+    /// Linear's authorize page chooses the workspace. A new workspace is
+    /// added next to the signed-in ones; signing in to one that is already
+    /// there replaces only its tokens. Either way it becomes the selected
+    /// workspace. A failure, including a cancelled window or a reply with
+    /// the wrong `state`, leaves everything as it was with its message in
+    /// `notice` (welcome screen) or `accountsNotice` (Settings).
     public func signIn(authenticate: @escaping LinearSignInFlow.Authenticate) async {
         guard let signInFlow, canSignIn else {
             return
         }
         isSigningIn = true
         notice = nil
+        accountsNotice = nil
         defer { isSigningIn = false }
         do {
             try await signInFlow.run(authenticate: authenticate)
         } catch {
-            notice = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if workspaces.isEmpty {
+                notice = message
+            } else {
+                accountsNotice = message
+            }
             return
         }
+        await workspaces.didSignIn()
         state = .signedIn
-        await loadAccount()
     }
 
     /// A sign-in reply the callback page forwarded to the app scheme while
@@ -161,61 +237,93 @@ public final class AuthSession {
         signInFlow?.receive(url) ?? false
     }
 
-    /// What the sidebar names: Northwind in the sample workspace, otherwise
-    /// the loaded account (the one Settings › Accounts shows) or a
-    /// placeholder until it loads.
-    public var sidebarIdentity: SidebarIdentity {
-        SidebarIdentity(isSampleWorkspace: state == .sampleWorkspace, account: account)
+    /// Shows another signed-in workspace, also from the sample workspace.
+    public func select(workspaceID: String) {
+        guard workspaces.workspace(workspaceID) != nil else {
+            return
+        }
+        workspaces.select(workspaceID)
+        state = .signedIn
     }
+
+    /// Browses the sample workspace. Signed-in workspaces stay signed in and
+    /// nothing is written to the Keychain.
+    public func browseSampleWorkspace() {
+        notice = nil
+        state = .sampleWorkspace
+    }
+
+    /// Back from the sample workspace to the selected Linear workspace.
+    /// Without one it is a full sign-out back to the welcome screen, which
+    /// also deletes what was saved while browsing.
+    public func leaveSampleWorkspace() async {
+        guard state == .sampleWorkspace else {
+            return
+        }
+        if workspaces.isEmpty {
+            await signOut()
+        } else {
+            state = .signedIn
+        }
+    }
+
+    /// The app menu's sign-out item: leaves the sample workspace, or signs
+    /// out of every workspace.
+    public var signOutCommandTitle: String {
+        if state == .sampleWorkspace {
+            return "Leave Sample Workspace"
+        }
+        return workspaces.workspaces.count > 1 ? "Sign Out of All Workspaces" : "Sign Out"
+    }
+
+    public func performSignOutCommand() async {
+        if state == .sampleWorkspace {
+            await leaveSampleWorkspace()
+        } else {
+            await signOut()
+        }
+    }
+
+    // MARK: - Signing out
 
     /// Sign Out also leaves the sample workspace.
     public var canSignOut: Bool {
         (state == .signedIn || state == .sampleWorkspace) && !isSigningOut
     }
 
-    /// Asks Linear for the signed-in user and workspace. Settings calls it
-    /// again to retry after a failure.
-    public func loadAccount() async {
-        guard state == .signedIn, !isLoadingAccount else {
+    /// Signs out of one workspace: revokes its grant at Linear and deletes
+    /// its Keychain item and cached inbox. The others stay signed in.
+    /// Signing out of the last one is `signOut()`.
+    public func signOut(workspaceID: String) async {
+        guard !isSigningOut, let workspace = workspaces.workspace(workspaceID) else {
             return
         }
-        isLoadingAccount = true
-        accountError = nil
-        defer { isLoadingAccount = false }
-        do {
-            let loaded = try await accountFetcher.fetchAccount()
-            guard state == .signedIn else {
-                return
-            }
-            account = loaded
-            // Ties the offline cache to this user; another user's cache is
-            // reset. Skipped mid sign-out, which has already wiped the cache.
-            if !isSigningOut {
-                await cache?.setViewer(loaded.userID)
-            }
-        } catch {
-            guard state == .signedIn else {
-                return
-            }
-            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            accountError = "Couldn't load your Linear account. \(reason)"
+        guard workspaces.workspaces.count > 1 else {
+            await signOut()
+            return
         }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        let revoked = await workspaces.remove(workspaceID)
+        let name = workspace.account?.workspaceName ?? "the workspace"
+        accountsNotice = revoked
+            ? nil
+            : "Signed out of \(name) on \(LinUIPlatform.deviceName). Linear couldn't be reached to revoke the session."
     }
 
-    /// Revokes the grant at Linear, clears the Keychain item, deletes cached
-    /// account data and returns to the welcome screen. With no account signed
-    /// in, it skips the revoke.
+    /// Signs out of every workspace: revokes each grant at Linear, clears
+    /// the Keychain items, deletes cached account data and returns to the
+    /// welcome screen. Also leaves the sample workspace.
     public func signOut() async {
         guard !isSigningOut else {
             return
         }
         isSigningOut = true
         defer { isSigningOut = false }
-        // First, so a poll that lands while Linear is revoking writes nothing.
-        await cache?.wipe()
-        let revoked = await tokenStore.signOut()
+        let revoked = await workspaces.removeAll()
         let leftovers = purgeLocalData()
         state = .signedOut
+        accountsNotice = nil
         if !revoked {
             notice = "Signed out on \(LinUIPlatform.deviceName). Linear couldn't be reached to revoke the session."
         } else if !leftovers.isEmpty {
@@ -225,19 +333,9 @@ public final class AuthSession {
         }
     }
 
-    public func browseSampleWorkspace() {
-        notice = nil
-        accountError = nil
-        account = .sample
-        state = .sampleWorkspace
-    }
-
-    /// Drops the in-memory account and everything `localData` lists.
+    /// Deletes everything `localData` lists.
     @discardableResult
     private func purgeLocalData() -> [URL] {
-        account = nil
-        accountError = nil
-        saveWarning = nil
         URLCache.shared.removeAllCachedResponses()
         return localData.purge(defaults: defaults)
     }

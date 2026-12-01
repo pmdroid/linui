@@ -129,17 +129,27 @@ public extension LinearRedirect {
 
 /// Linear sign-in for a public client: build the authorize URL, check the
 /// reply, exchange the code with the PKCE verifier, and hand the tokens to
-/// the `TokenStore`. The client secret is never used.
+/// `grants`. The client secret is never used.
+///
+/// Linear's authorize page chooses the workspace, so every sign-in may be
+/// for another one. In the app `grants` is `LinearWorkspaceGrants`, which
+/// keeps each workspace's tokens apart.
 public struct LinearSignIn: Sendable {
     public var config: OAuthClientConfig
     /// Must use `config.linearClientID`.
     public var tokenClient: OAuthTokenClient
-    public var tokenStore: TokenStore
+    /// Where the tokens go once the code is exchanged.
+    public var grants: any LinearGrantSaving
 
-    public init(config: OAuthClientConfig, tokenClient: OAuthTokenClient, tokenStore: TokenStore) {
+    public init(config: OAuthClientConfig, tokenClient: OAuthTokenClient, grants: any LinearGrantSaving) {
         self.config = config
         self.tokenClient = tokenClient
-        self.tokenStore = tokenStore
+        self.grants = grants
+    }
+
+    /// Saves straight into one store, for a single account.
+    public init(config: OAuthClientConfig, tokenClient: OAuthTokenClient, tokenStore: TokenStore) {
+        self.init(config: config, tokenClient: tokenClient, grants: tokenStore)
     }
 
     /// A new attempt with a fresh verifier and `state`.
@@ -162,7 +172,9 @@ public struct LinearSignIn: Sendable {
             throw LinearSignInError(exchangeError: error)
         }
         do {
-            try await tokenStore.signIn(with: tokens)
+            try await grants.save(tokens)
+        } catch let error as LinearSignInError {
+            throw error
         } catch {
             throw LinearSignInError.couldNotSave(Self.describe(error))
         }
@@ -192,6 +204,8 @@ public enum LinearSignInError: Error, Equatable, Sendable {
     case network(String)
     /// The tokens couldn't be written to the Keychain.
     case couldNotSave(String)
+    /// Linear didn't say which workspace the new sign-in is for.
+    case accountUnavailable(String)
     /// The development redirect's port is taken.
     case loopbackUnavailable(port: UInt16)
     /// The web authentication session failed to start or run.
@@ -240,6 +254,8 @@ extension LinearSignInError: LocalizedError {
             "LinUI couldn't reach Linear to finish signing in. \(reason)"
         case let .couldNotSave(reason):
             "LinUI couldn't save the sign-in to the Keychain. \(reason)"
+        case let .accountUnavailable(reason):
+            "LinUI couldn't load the Linear workspace you signed in to. Sign in again. \(reason)"
         case let .loopbackUnavailable(port):
             "LinUI couldn't listen on localhost:\(port) for Linear's reply. Quit the app using that port and try again."
         case let .webSessionFailed(reason):

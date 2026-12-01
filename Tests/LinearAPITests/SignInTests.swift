@@ -224,3 +224,11 @@ func makeSignIn(
         tokenStore: TokenStore(persistence: persistence, client: client)
     )
 }
+
+extension LinearSignIn {
+    /// The store `makeSignIn` saves into.
+    var tokenStore: TokenStore {
+        // swiftlint:disable:next force_cast
+        grants as! TokenStore
+    }
+}

@@ -178,6 +178,11 @@ public struct AgentSettingsStore {
         }
         defaults.set(data, forKey: Self.key)
     }
+
+    /// Other users' settings while their workspace isn't selected.
+    public var stash: AccountStash<Snapshot> {
+        AccountStash(defaults: defaults, key: Self.key)
+    }
 }
 
 /// The signed-in account's agent settings. Settings › Agent edits it; every
@@ -198,14 +203,16 @@ public final class AgentPreferences {
         userID = saved?.userID
     }
 
-    /// Ties the settings to `newUserID`. Another user's settings are
-    /// replaced with the defaults, so the agent is off for them.
+    /// Ties the settings to `newUserID`. Switching to another user (another
+    /// workspace) stashes the current settings and brings back that user's,
+    /// or the defaults with the agent off.
     public func claim(userID newUserID: String) {
         guard userID != newUserID else {
             return
         }
-        if userID != nil {
-            settings = AgentSettings()
+        if let previous = userID {
+            store.stash.put(AgentSettingsStore.Snapshot(userID: previous, settings: settings), for: previous)
+            settings = store.stash.take(for: newUserID)?.settings ?? AgentSettings()
         }
         userID = newUserID
         save()
