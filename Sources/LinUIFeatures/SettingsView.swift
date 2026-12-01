@@ -7,6 +7,7 @@ import SwiftUI
 public struct SettingsView: View {
     enum Tab: String {
         case general
+        case notifications
         case accounts
     }
 
@@ -22,6 +23,9 @@ public struct SettingsView: View {
             GeneralSettingsView()
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(Tab.general)
+            NotificationsSettingsTab()
+                .tabItem { Label("Notifications", systemImage: "bell.badge") }
+                .tag(Tab.notifications)
             AccountsSettingsView(session: session)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 .tag(Tab.accounts)
@@ -66,6 +70,22 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Local notification settings. The app puts its `InboxNotifier` in the
+/// environment; previews without one show a placeholder.
+struct NotificationsSettingsTab: View {
+    @Environment(InboxNotifier.self) private var notifier: InboxNotifier?
+
+    var body: some View {
+        if let notifier {
+            NotificationSettingsView(notifier: notifier)
+        } else {
+            Text("Notifications are not set up in this window.")
+                .foregroundStyle(.secondary)
+                .padding()
+        }
     }
 }
 

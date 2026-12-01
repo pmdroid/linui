@@ -33,4 +33,9 @@ if [[ -f Config/oauth.json ]]; then
   cp Config/oauth.json "${app}/Contents/Resources/oauth.json"
 fi
 chmod +x "${app}/Contents/MacOS/LinUI"
+# Ad-hoc sign the bundle, not just the bare executable the linker signed, so
+# Notification Center can identify the app and remember its permission.
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --sign - "${app}"
+fi
 echo "Built ${app}"
