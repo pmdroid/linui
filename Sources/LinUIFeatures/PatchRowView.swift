@@ -25,7 +25,9 @@ struct PatchRowView: View, Equatable {
 
     /// Hover state and the composer are left out: hovering redraws the row
     /// through its own state, and the composer is one object per window.
-    static func == (lhs: PatchRowView, rhs: PatchRowView) -> Bool {
+    /// Nonisolated like a synthesized `==`: it reads only Sendable stored
+    /// values, and `Equatable` doesn't run on the main actor.
+    nonisolated static func == (lhs: PatchRowView, rhs: PatchRowView) -> Bool {
         lhs.row == rhs.row && lhs.path == rhs.path && lhs.palette == rhs.palette
             && lhs.highlighted == rhs.highlighted
     }
