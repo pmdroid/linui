@@ -127,7 +127,32 @@ The privacy note went to version 2 for guided review, because it now says that d
 - `GuidePrompt.prompt(for:files:)` takes the files to cover, so a large pull request can be prompted in parts.
 - File refs and sections are self-contained. Each part's Guide validates against a `GuideDiffIndex` of its own files, and parts merge by kind.
 - `GuideProgress.waitingForAgent(part:of:attempt:)` already has the part count.
-- `Guide` is Codable and stores `schemaVersion`. A cache key can be the head SHA plus `GuideSchema.version`.
+- `Guide` is Codable and stores `schemaVersion`. `GuideStore` (below) already keys Guides by pull request, head SHA and `GuideSchema.version`.
+
+## One line on inbox rows
+
+PAS-3078. An inbox row about a pull request shows one line from that pull request's Guide under its title: `Guide.oneLineSummary`, the overview's first sentence on one line, clipped at a word to 160 characters. It never shows the sections, risks or hunks, and it doesn't change the triage suggestion or its actions.
+
+| File | What it is |
+| --- | --- |
+| `GuideSummary.swift` | `GuideSummary.oneLine`, the overview's first sentence. |
+| `GuideStore.swift` | `GuideCacheKey` (pull request, head SHA, schema version), `InMemoryGuideStore`, `FileGuideStore`. |
+| `PullRequestGuideSource.swift` | `GitHubGuideSource` (head commit and Guide input from GitHub) and `PullRequestRef(inboxItem:issue:)`. |
+| `GuideSummaryCoordinator.swift` | Runs after every poll and keeps the line per row. |
+
+Which rows: a row whose URL is a GitHub pull request, or whose issue's cached detail links one (the first, as for triage's Open PR). Linear's `PullRequestNotification` only has an opaque `pullRequestId` ([api-findings.md](api-findings.md)), so a review-request row without an issue gets no line.
+
+After every poll, `GuideSummaryCoordinator`:
+
+1. Does nothing, and shows no line, unless `GuideGenerator.isAgentOn`: the same opt-in and privacy note as triage. It needs a GitHub account too. Without one the head check throws and rows stay as they are.
+2. Asks GitHub for each pull request's head (`GET /pulls/{n}`), at most once per 10 minutes per pull request.
+3. Reads the Guide stored for that head. If one is stored, it shows the line and makes no agent call.
+4. On a miss, for an unread row only and at most two per poll (newest rows first), it loads the diff and commits, runs `GuideGenerator` once for that head and stores a valid Guide under it. A failed generation isn't retried for the same head until LinUI restarts. Read rows only show stored Guides.
+5. When the head has no Guide yet (a new push, a failure), the row shows nothing. It never shows an old head's Guide as current. If GitHub can't be reached, the row keeps its line.
+
+Failures are quiet: no banner, no per-row error. Settings › Agent changes reach it through `AppInbox`, which gives triage and Guide summaries the same backend. `FileGuideStore` writes one JSON file per Guide to `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the account's local data. The sample workspace has no Guide summaries.
+
+Tests: `GuideSummaryTests.swift`, with the pmdroid/linui#7 fixtures and `inbox-pr7.json` (an issue row on PAS-3036, which links #7, a `PullRequestNotification` and a plain issue row).
 
 ## Fixtures
 
@@ -137,3 +162,4 @@ In `Tests/LinUIAgentTests/Fixtures`:
 - `guide-invalid.json`: a rejected payload with a dangling hunk, an unknown file, an unknown kind, a file in two sections, a fixture in core, and an unknown reading-order id.
 - `github-pr7-pull.json`, `github-pr7-files.json`: pmdroid/linui#7 recorded from GitHub. Patches are trimmed to the first lines of each hunk. It has a TypeScript server, a Swift client, tests in both languages, CI and package config, and `relay/bun.lock`. Its commits are `Tests/GitHubAPITests/Fixtures/pull-commits.json`.
 - `guide-pr7.json`: a Guide for it.
+- `inbox-pr7.json`: an inbox page whose first row is on an issue linked to #7, for the inbox line.
