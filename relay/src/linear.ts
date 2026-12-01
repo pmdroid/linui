@@ -110,6 +110,17 @@ export class LinearClient {
     }
   }
 
+  /** Revokes both halves of a stored grant. True when Linear confirmed at least one. */
+  async revokeGrant(credentials: Credentials): Promise<boolean> {
+    const results = await Promise.all([
+      credentials.refreshToken
+        ? this.revoke(credentials.refreshToken, "refresh_token")
+        : Promise.resolve(false),
+      this.revoke(credentials.accessToken, "access_token"),
+    ]);
+    return results.some(Boolean);
+  }
+
   async viewer(accessToken: string): Promise<Viewer> {
     const data = (await this.#graphql(accessToken, VIEWER_QUERY, {})) as {
       viewer?: { id?: unknown; organization?: { id?: unknown } };

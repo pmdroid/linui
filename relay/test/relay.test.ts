@@ -242,6 +242,41 @@ describe("sign-out", () => {
   });
 });
 
+describe("stale sessions", () => {
+  test("sessions with no device for 30 days are revoked and deleted", async () => {
+    const h = harness();
+    const idle = await h.signIn("u-idle", null);
+    const active = await h.signIn("u-active");
+    h.clock.advance(29 * 24 * 60 * 60_000);
+    expect(await h.poller.sweep()).toBe(0);
+
+    h.clock.advance(2 * 24 * 60 * 60_000);
+    await h.poller.tick(); // keeps the active session fresh
+    expect(await h.poller.sweep()).toBe(1);
+    expect(h.store.session(idle.sessionId)).toBeNull();
+    expect(h.store.session(active.sessionId)).not.toBeNull();
+    expect(h.linear.liveGrants()).toBe(1);
+  });
+
+  test("sessions stuck in re-authorization are cleaned up too", async () => {
+    const h = harness();
+    const { sessionId } = await h.signIn();
+    for (const grant of h.linear.grants.values()) grant.revoked = true;
+    await runFor(h, 40_000);
+    expect(h.store.session(sessionId)?.status).toBe("reauth");
+    h.clock.advance(31 * 24 * 60 * 60_000);
+    expect(await h.poller.sweep()).toBe(1);
+    expect(h.store.session(sessionId)).toBeNull();
+  });
+
+  test("retiring a session twice is harmless", async () => {
+    const h = harness();
+    const { sessionId } = await h.signIn();
+    const [first, second] = await Promise.all([h.poller.retire(sessionId), h.poller.retire(sessionId)]);
+    expect([first, second].sort()).toEqual([false, true]);
+  });
+});
+
 describe("registration", () => {
   test("rejects a bad authorization code without creating a session", async () => {
     const h = harness();

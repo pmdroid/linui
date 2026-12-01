@@ -264,6 +264,21 @@ export class Store {
     }
   }
 
+  /**
+   * Sessions nobody can receive pushes for: no device left, or waiting for
+   * re-authorization, and untouched since `before`.
+   */
+  staleSessionIds(before: number): string[] {
+    return this.#db
+      .query<{ id: string }, [number]>(
+        `SELECT id FROM sessions s
+         WHERE s.updated_at < ?
+           AND (s.status = 'reauth' OR NOT EXISTS (SELECT 1 FROM devices d WHERE d.session_id = s.id))`,
+      )
+      .all(before)
+      .map((row) => row.id);
+  }
+
   markReauth(sessionId: string, now: number): void {
     this.#db
       .query("UPDATE sessions SET status = 'reauth', updated_at = ? WHERE id = ?")

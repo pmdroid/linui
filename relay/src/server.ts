@@ -69,14 +69,14 @@ export function createHandler(deps: ServerDeps): (request: Request) => Promise<R
     }
 
     const viewer = await deps.linear.viewer(credentials.accessToken).catch(async (error) => {
-      await revokeAll(credentials);
+      await deps.linear.revokeGrant(credentials);
       throw error;
     });
     if (
       deps.allowedOrganizationIds.length &&
       !deps.allowedOrganizationIds.includes(viewer.organizationId)
     ) {
-      await revokeAll(credentials);
+      await deps.linear.revokeGrant(credentials);
       throw new HttpError(403, "workspace_not_allowed", "This relay does not serve your workspace.");
     }
 
@@ -101,29 +101,10 @@ export function createHandler(deps: ServerDeps): (request: Request) => Promise<R
     });
   }
 
-  /**
-   * Sign-out: stop polling, wait for a poll in flight (it may rotate the
-   * refresh token), delete every row for the session, then revoke the grant.
-   * Deletion does not depend on Linear answering.
-   */
   async function deleteSession(session: Session): Promise<Response> {
-    deps.store.markReauth(session.id, now());
-    await deps.poller.idle(session.id);
-    const credentials = deps.store.credentials(session.id);
-    deps.store.deleteSession(session.id);
-    const revoked = await revokeAll(credentials);
+    const revoked = await deps.poller.retire(session.id);
     log(`[api] session ${session.id} deleted (Linear revoke ${revoked ? "confirmed" : "not confirmed"})`);
     return json(200, { deleted: true, revoked });
-  }
-
-  async function revokeAll(credentials: Credentials): Promise<boolean> {
-    const results = await Promise.all([
-      credentials.refreshToken
-        ? deps.linear.revoke(credentials.refreshToken, "refresh_token")
-        : Promise.resolve(false),
-      deps.linear.revoke(credentials.accessToken, "access_token"),
-    ]);
-    return results.some(Boolean);
   }
 
   async function webhook(request: Request): Promise<Response> {

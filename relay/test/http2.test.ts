@@ -9,7 +9,7 @@ const seen: { path: string; topic: string; body: string }[] = [];
 
 beforeAll(async () => {
   server = http2.createServer();
-  server.on("stream", (stream, headers) => {
+  server.on("stream", (stream: http2.ServerHttp2Stream, headers: http2.IncomingHttpHeaders) => {
     let body = "";
     stream.setEncoding("utf8");
     stream.on("data", (chunk: string) => (body += chunk));

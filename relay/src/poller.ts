@@ -15,6 +15,9 @@ const MAX_BACKOFF_MS = 15 * 60 * 1000;
 /** Webhook-triggered polls never run closer together than this for one session. */
 export const MIN_TRIGGERED_GAP_MS = 10_000;
 const BATCH = 8;
+/** Sessions without a device, or stuck waiting for re-authorization, are revoked and deleted after this. */
+export const STALE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface PollerOptions {
   pollIntervalMs: number;
@@ -34,6 +37,7 @@ export interface PollerOptions {
 export class Poller {
   readonly #inflight = new Map<string, Promise<void>>();
   #timer: ReturnType<typeof setInterval> | null = null;
+  #sweepTimer: ReturnType<typeof setInterval> | null = null;
   #ticking: Promise<void> | null = null;
   readonly #now: () => number;
   readonly #log: (line: string) => void;
@@ -50,12 +54,41 @@ export class Poller {
 
   start(): void {
     this.#timer ??= setInterval(() => void this.tick(), SCHEDULER_TICK_MS);
+    this.#sweepTimer ??= setInterval(() => void this.sweep(), SWEEP_INTERVAL_MS);
+    void this.sweep();
   }
 
   async stop(): Promise<void> {
     if (this.#timer) clearInterval(this.#timer);
+    if (this.#sweepTimer) clearInterval(this.#sweepTimer);
     this.#timer = null;
+    this.#sweepTimer = null;
     await this.#ticking;
+  }
+
+  /**
+   * Ends a session: stop polling it, wait for a poll in flight (it may rotate
+   * the refresh token), delete every row, then revoke the grant at Linear.
+   * Deletion does not depend on Linear answering. Returns whether Linear
+   * confirmed the revocation.
+   */
+  async retire(sessionId: string): Promise<boolean> {
+    this.store.markReauth(sessionId, this.#now());
+    await this.idle(sessionId);
+    if (!this.store.session(sessionId)) return false; // already retired by a concurrent call
+    const credentials = this.store.credentials(sessionId);
+    this.store.deleteSession(sessionId);
+    return this.linear.revokeGrant(credentials);
+  }
+
+  /** Retires sessions that have had no device, or no valid grant, for 30 days. */
+  async sweep(): Promise<number> {
+    const stale = this.store.staleSessionIds(this.#now() - STALE_SESSION_MS);
+    for (const id of stale) {
+      await this.retire(id);
+      this.#log(`[sweep] retired stale session ${id}`);
+    }
+    return stale.length;
   }
 
   /** Polls every due session. Overlapping calls share one run. */
