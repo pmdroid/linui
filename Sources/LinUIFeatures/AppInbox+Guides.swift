@@ -35,6 +35,21 @@ extension AppInbox {
         return agentBackend
     }
 
+    /// The sample workspace triages offline with the fake backend, so the
+    /// feature can be shown without an agent installed.
+    static func sampleTriage(for controller: InboxController) -> TriageCoordinator {
+        let triage = TriageCoordinator(
+            inbox: controller,
+            backend: SampleTriageBackend(),
+            agentName: "Sample agent",
+            assigner: SampleIssueAssigner(),
+            planner: TriagePlanner(batchSpacing: .milliseconds(300))
+        )
+        triage.issueDetails = { SampleWorkspace.details[$0] }
+        triage.claim(viewerID: SampleWorkspace.viewer.id)
+        return triage
+    }
+
     /// Without a GitHub account every request throws
     /// `GitHubTokenStoreError.notConnected`, and rows keep what they show.
     private static func guideSource(_ tokens: GitHubTokenStore) -> GitHubGuideSource {

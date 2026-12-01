@@ -124,6 +124,7 @@ public final class ReviewGuideModel {
         if diff != newDiff {
             diff = newDiff
             relayout()
+            engine.runs?.register(self, for: AgentJob.guide(newDiff.ref.key).target)
         }
         if lookedUpHead != .some(newDiff.metadata.headSHA) {
             lookUp(newDiff)
@@ -134,12 +135,14 @@ public final class ReviewGuideModel {
     /// Makes the Guide again for the loaded head. The Guide shown, and the
     /// one stored, are replaced only by a valid new one. Does nothing while
     /// the agent is off.
-    public func regenerate() {
+    /// - Parameter steering: the reviewer's note from the Agent sessions
+    ///   panel, sent with the prompt.
+    public func regenerate(steering: String? = nil) {
         guard let diff, engine.offReason(settings) == nil else {
             return
         }
         cancel()
-        start(diff)
+        start(diff, steering: steering)
     }
 
     /// Stops a running generation, for example when the pane closes.
@@ -260,7 +263,7 @@ public final class ReviewGuideModel {
 
     // MARK: Generating
 
-    private func start(_ diff: PullRequestDiff) {
+    private func start(_ diff: PullRequestDiff, steering: String? = nil) {
         generation += 1
         let token = generation
         let settings = settings
@@ -273,7 +276,7 @@ public final class ReviewGuideModel {
         // Holds the model until the generation ends; `cancel()` ends it early.
         task = Task {
             let commits = await loadCommits(diff.ref)
-            let input = GuideInput(diff: diff, commits: commits, issue: issue)
+            let input = GuideInput(diff: diff, commits: commits, issue: issue, steering: steering)
             let result = await engine.run(input, settings) { progress in
                 Task { @MainActor in
                     self.report(progress, token: token)

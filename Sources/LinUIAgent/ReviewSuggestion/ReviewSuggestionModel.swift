@@ -164,18 +164,21 @@ public final class ReviewSuggestionModel {
                 failedHead = nil
             }
             diff = newDiff
+            engine.runs?.register(self, for: AgentJob.suggestion(newDiff.ref.key).target)
         }
         resolve()
     }
 
     /// Asks again for the loaded head. Only a valid suggestion replaces the
     /// shown and stored one. Does nothing while the agent is off.
-    public func regenerate() {
+    /// - Parameter steering: the reviewer's note from the Agent sessions
+    ///   panel, sent with the prompt.
+    public func regenerate(steering: String? = nil) {
         guard let diff, engine.offReason(settings) == nil else {
             return
         }
         cancel()
-        start(diff)
+        start(diff, steering: steering)
     }
 
     public func cancel() {
@@ -334,14 +337,14 @@ public final class ReviewSuggestionModel {
 
     // MARK: Generating
 
-    private func start(_ diff: PullRequestDiff) {
+    private func start(_ diff: PullRequestDiff, steering: String? = nil) {
         generation += 1
         let token = generation
         let settings = settings
         let engine = engine
         let store = store
         let loadContext = loadContext
-        let input = ReviewSuggestionInput(diff: diff, issue: linkedIssue, guide: guide)
+        let input = ReviewSuggestionInput(diff: diff, issue: linkedIssue, guide: guide, steering: steering)
         failedHead = nil
         phase = .generating
         task = Task {

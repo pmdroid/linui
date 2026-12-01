@@ -12,11 +12,20 @@ public struct GuideEngine: Sendable {
 
     /// True for the sample workspace's built-in Guide.
     public let isSample: Bool
+    /// Where its generations are recorded for the Agent sessions panel; the
+    /// Guide's model handles Retry and steering notes there.
+    public let runs: AgentRunLog?
     let offReason: OffReason
     let run: Run
 
-    public init(isSample: Bool, offReason: @escaping OffReason, run: @escaping Run) {
+    public init(
+        isSample: Bool,
+        runs: AgentRunLog? = nil,
+        offReason: @escaping OffReason,
+        run: @escaping Run
+    ) {
         self.isSample = isSample
+        self.runs = runs
         self.offReason = offReason
         self.run = run
     }
@@ -42,26 +51,29 @@ public struct GuideEngine: Sendable {
     ///     settings (triage's, in `AppInbox`), used as is and left running.
     ///   - makeBackend: without a shared one, a backend made for this
     ///     generation alone and shut down afterwards.
+    ///   - runs: where generations are recorded for the Agent sessions panel.
     public static func agent(
         sharedBackend: @escaping @MainActor @Sendable (AgentSettings) -> (any AgentBackend)? = { _ in nil },
         makeBackend: @escaping @Sendable (AgentSettings)
-            -> (any AgentBackend)? = { AgentBackends.make(for: $0) }
+            -> (any AgentBackend)? = { AgentBackends.make(for: $0) },
+        runs: AgentRunLog? = nil
     ) -> GuideEngine {
         GuideEngine(
             isSample: false,
+            runs: runs,
             offReason: GuideGenerator.agentOffReason(for:)
         ) { input, settings, progress in
             if let reason = GuideGenerator.agentOffReason(for: settings) {
                 return .agentOff(reason)
             }
             if let shared = await sharedBackend(settings) {
-                return await GuideGenerator(settings: settings, backend: shared).generate(
+                return await GuideGenerator(settings: settings, backend: shared, runs: runs).generate(
                     input,
                     progress: progress
                 )
             }
             let backend = makeBackend(settings)
-            let result = await GuideGenerator(settings: settings, backend: backend).generate(
+            let result = await GuideGenerator(settings: settings, backend: backend, runs: runs).generate(
                 input,
                 progress: progress
             )

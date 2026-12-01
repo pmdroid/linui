@@ -83,17 +83,22 @@ public struct GuideGenerator: Sendable {
 
     private let settings: AgentSettings
     private let backend: (any AgentBackend)?
+    private let runs: AgentRunLog?
 
+    /// - Parameter runs: where each generation is recorded as a run for the
+    ///   Agent sessions panel, which can also stop it. Nil records nothing.
     public init(
         settings: AgentSettings,
         backend: (any AgentBackend)?,
         maxAttempts: Int = 2,
-        chunking: GuideChunking = .standard
+        chunking: GuideChunking = .standard,
+        runs: AgentRunLog? = nil
     ) {
         self.settings = settings
         self.backend = backend
         self.maxAttempts = max(1, maxAttempts)
         self.chunking = chunking
+        self.runs = runs
     }
 
     /// Why `settings` keep the agent off, or nil when it may run.
@@ -128,6 +133,21 @@ public struct GuideGenerator: Sendable {
         guard !input.files.isEmpty else {
             return .failed(.noFiles)
         }
+        return await AgentRunLog.record(
+            in: runs,
+            job: .guide(input.diff.ref.key),
+            note: input.steering,
+            backend: backend,
+            status: { $0.runStatus },
+            work: { backend in await generateParts(input, backend: backend, progress: progress) }
+        )
+    }
+
+    private func generateParts(
+        _ input: GuideInput,
+        backend: any AgentBackend,
+        progress: @escaping @Sendable (GuideProgress) -> Void
+    ) async -> GuideResult {
         progress(.startingAgent)
         let parts = chunking.parts(input.files)
         if parts.count > 1 {
@@ -181,7 +201,7 @@ public struct GuideGenerator: Sendable {
             let writing = GuideWritingReporter(part: part.number, of: part.count, progress: progress)
             let reply: AgentReply
             do {
-                reply = try await session.prompt(prompt) { writing.receive($0) }
+                reply = try await session.prompt(prompt, onText: { writing.receive($0) })
             } catch AgentError.invalidOutput {
                 lastProblems = [.notAnObject]
                 prompt = GuidePrompt.correction(lastProblems)

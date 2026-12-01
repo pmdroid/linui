@@ -11,17 +11,22 @@ public struct ReviewSuggestionInput: Equatable, Sendable {
     public var issue: GuideLinkedIssue?
     /// The Guide made for this head, if one is stored or was just made.
     public var guide: Guide?
+    /// The reviewer's note from the Agent sessions panel ("make the review
+    /// shorter"), sent last in the prompt.
+    public var steering: String?
 
     public init(
         diff: PullRequestDiff,
         commits: [PullRequestCommit] = [],
         issue: GuideLinkedIssue? = nil,
-        guide: Guide? = nil
+        guide: Guide? = nil,
+        steering: String? = nil
     ) {
         self.diff = diff
         self.commits = commits
         self.issue = issue
         self.guide = guide
+        self.steering = steering
     }
 }
 
@@ -118,6 +123,9 @@ public enum ReviewSuggestionPrompt {
                 title: "File \(file.file.filename)",
                 body: body(for: file, budget: &budget)
             ))
+        }
+        if let note = GuidePrompt.steeringItem(input.steering) {
+            context.append(note)
         }
         return AgentPrompt(
             instructions: instructions,

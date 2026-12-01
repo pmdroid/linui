@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import LinUICore
     import LinUIFeatures
     import SwiftUI
 
@@ -16,13 +17,15 @@
         static let frameName = "LinUIAgentSessionsPanel"
 
         private let center: AgentSessionsCenter
+        private let inbox: AppInbox
         private let environment: (AnyView) -> AnyView
         private var panel: NSPanel?
 
         /// - Parameter environment: adds the environment objects the panel's
         ///   views read.
-        init(center: AgentSessionsCenter, environment: @escaping (AnyView) -> AnyView) {
+        init(center: AgentSessionsCenter, inbox: AppInbox, environment: @escaping (AnyView) -> AnyView) {
             self.center = center
+            self.inbox = inbox
             self.environment = environment
             super.init()
             center.presenter = self
@@ -76,7 +79,8 @@
             panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
             panel.minSize = NSSize(width: 360, height: 420)
             panel.delegate = self
-            let hosting = NSHostingView(rootView: environment(AnyView(AgentSessionsPanel(center: center))))
+            let content = AgentSessionsPanel(center: center, inbox: inbox, actions: Self.actions)
+            let hosting = NSHostingView(rootView: environment(AnyView(content)))
             // Only the minimum size: the ideal size would pin the panel's
             // size and stop it from resizing.
             hosting.sizingOptions = [.minSize]
@@ -89,6 +93,21 @@
             panel.setFrameAutosaveName(Self.frameName)
             return panel
         }
+
+        private static let actions = AgentSessionsPanelActions(
+            openInbox: {
+                MainWindowScene.open(InboxDeepLink.url(itemID: nil))
+            },
+            copy: { text in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            },
+            openSettings: {
+                NSApp.activate()
+                // The SwiftUI Settings scene answers this action.
+                _ = NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            }
+        )
 
         private func placeAtRightEdge(_ panel: NSPanel) {
             guard let screen = NSScreen.main?.visibleFrame else {

@@ -126,7 +126,7 @@ struct PullRequestReviewSession {
             guide = ReviewGuideModel(
                 engine: .agent(sharedBackend: { [weak inbox] settings in
                     inbox?.sharedAgentBackend(for: settings)
-                }),
+                }, runs: inbox?.agentRuns),
                 linkedIssue: linkedIssue,
                 store: inbox?.guideStore,
                 // The Guide is made without commits when they don't load.
@@ -134,7 +134,7 @@ struct PullRequestReviewSession {
             )
             suggestionEngine = .agent(sharedBackend: { [weak inbox] settings in
                 inbox?.sharedAgentBackend(for: settings)
-            })
+            }, runs: inbox?.agentRuns)
             // Commits that don't load are left out of the prompt. CI checks
             // come with the loaded diff (`PullRequestDiff.checks`).
             loadContext = { ref, _ in

@@ -36,6 +36,16 @@ public protocol AgentSession: Sendable {
     func prompt(_ prompt: AgentPrompt, onText: @escaping @Sendable (String) -> Void) async throws
         -> AgentReply
 
+    /// Like `prompt(_:)`, and calls `events` with everything the agent
+    /// reports while it answers: reply and thought chunks, tool calls, its
+    /// plan, usage and refused permission requests (`AgentSessionEvent`).
+    /// Sessions that only stream text send `.message` events; sessions that
+    /// can't stream send none.
+    func prompt(
+        _ prompt: AgentPrompt,
+        events: @escaping @Sendable (AgentSessionEvent) -> Void
+    ) async throws -> AgentReply
+
     /// Asks the agent to stop the prompt in progress. Does nothing when no
     /// prompt is running.
     func cancel() async
@@ -47,6 +57,13 @@ public extension AgentSession {
         onText _: @escaping @Sendable (String) -> Void
     ) async throws -> AgentReply {
         try await self.prompt(prompt)
+    }
+
+    func prompt(
+        _ prompt: AgentPrompt,
+        events: @escaping @Sendable (AgentSessionEvent) -> Void
+    ) async throws -> AgentReply {
+        try await self.prompt(prompt, onText: { events(.message($0)) })
     }
 }
 

@@ -31,11 +31,20 @@ public struct GuideInput: Equatable, Sendable {
     /// couldn't be loaded; the Guide is made without them.
     public var commits: [PullRequestCommit]
     public var issue: GuideLinkedIssue?
+    /// The reviewer's note from the Agent sessions panel ("regroup tests
+    /// separately"), sent last in the prompt. Nil for a plain Guide.
+    public var steering: String?
 
-    public init(diff: PullRequestDiff, commits: [PullRequestCommit] = [], issue: GuideLinkedIssue? = nil) {
+    public init(
+        diff: PullRequestDiff,
+        commits: [PullRequestCommit] = [],
+        issue: GuideLinkedIssue? = nil,
+        steering: String? = nil
+    ) {
         self.diff = diff
         self.commits = commits
         self.issue = issue
+        self.steering = steering
     }
 
     /// The files the Guide covers: every file of the loaded diff.

@@ -14,26 +14,32 @@ public struct AgentSettings: Equatable, Sendable, Codable {
     /// "What I care about right now": the user's own words, sent with every
     /// triage prompt (`TriagePrompt.preferencesLimit` characters at most).
     public var triagePreferences: String
+    /// Whether saved agent session logs keep pull request diffs and code.
+    /// Off: `AgentLogRedaction` takes them out before saving.
+    public var keepsSessionDiffs: Bool
 
     public init(
         backend: AgentBackendKind = .default,
         isEnabled: Bool = false,
         acknowledgedPrivacyNote: Int? = nil,
         commands: [String: AgentCommand] = [:],
-        triagePreferences: String = ""
+        triagePreferences: String = "",
+        keepsSessionDiffs: Bool = false
     ) {
         self.backend = backend
         self.isEnabled = isEnabled
         self.acknowledgedPrivacyNote = acknowledgedPrivacyNote
         self.commands = commands
         self.triagePreferences = triagePreferences
+        self.keepsSessionDiffs = keepsSessionDiffs
     }
 
     /// Everything that decides which backend runs. Editing the preferences
-    /// text doesn't change it, so typing never restarts the agent.
+    /// text or the log setting doesn't change it, so neither restarts the agent.
     public var backendConfiguration: AgentSettings {
         var copy = self
         copy.triagePreferences = ""
+        copy.keepsSessionDiffs = false
         return copy
     }
 
@@ -65,6 +71,7 @@ public struct AgentSettings: Equatable, Sendable, Codable {
         acknowledgedPrivacyNote = try container.decodeIfPresent(Int.self, forKey: .acknowledgedPrivacyNote)
         commands = try container.decodeIfPresent([String: AgentCommand].self, forKey: .commands) ?? [:]
         triagePreferences = try container.decodeIfPresent(String.self, forKey: .triagePreferences) ?? ""
+        keepsSessionDiffs = try container.decodeIfPresent(Bool.self, forKey: .keepsSessionDiffs) ?? false
     }
 }
 
@@ -248,6 +255,11 @@ public final class AgentPreferences {
     /// carries it; suggestions already made stay as they are.
     public func setTriagePreferences(_ text: String) {
         update { $0.triagePreferences = text }
+    }
+
+    /// Settings › Agent's "Keep diffs in saved agent logs".
+    public func setKeepsSessionDiffs(_ keeps: Bool) {
+        update { $0.keepsSessionDiffs = keeps }
     }
 
     /// Turns the agent on. Only the privacy note's "Turn On" button passes

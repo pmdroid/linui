@@ -86,6 +86,13 @@ public final class TriageCoordinator {
     /// Learns from confirmed actions on Ignore suggestions and offers the
     /// rule behind Hide similar. Nil leaves both off.
     @ObservationIgnored public var ruleSuggestions: MuteRuleSuggester?
+    /// Where each triage pass is recorded for the Agent sessions panel,
+    /// whose Retry runs `retry()`. Nil records nothing.
+    @ObservationIgnored public var runs: AgentRunLog? {
+        didSet {
+            runs?.register(self, for: AgentJob.Target(kind: .triage))
+        }
+    }
 
     @ObservationIgnored private var backend: (any AgentBackend)?
     @ObservationIgnored let inbox: InboxController
@@ -239,8 +246,15 @@ public final class TriageCoordinator {
         pending = Set(rows.map(\.id))
         status = .running(count: rows.count)
         let generation = generation
+        let job = AgentJob.triage(notifications: rows.count)
         run = Task {
-            await perform(rows, backend: backend, generation: generation)
+            _ = await AgentRunLog.record(
+                in: runs,
+                job: job,
+                backend: backend,
+                status: { $0 },
+                work: { backend in await self.perform(rows, backend: backend, generation: generation) }
+            )
             guard generation == self.generation else {
                 return
             }
@@ -249,21 +263,31 @@ public final class TriageCoordinator {
         }
     }
 
-    private func perform(_ rows: [InboxItem], backend: any AgentBackend, generation: Int) async {
+    /// Triages `rows` in batches on one session, and says how the run ended.
+    private func perform(
+        _ rows: [InboxItem],
+        backend: any AgentBackend,
+        generation: Int
+    ) async -> AgentRunStatus {
         let session: any AgentSession
         do {
             session = try await backend.startSession()
         } catch {
             fail(rows.map(\.id), error, generation: generation)
-            return
+            return Self.runStatus(for: error)
         }
         let batches = planner.batches(rows.map(\.id))
         for (index, batch) in batches.enumerated() {
             if index > 0 {
                 try? await sleep(planner.batchSpacing)
             }
-            guard generation == self.generation, !Task.isCancelled else {
-                return
+            guard generation == self.generation else {
+                return .cancelled
+            }
+            if Task.isCancelled {
+                // Stopped from the Agent sessions panel.
+                fail(batches[index...].flatMap(\.self), AgentError.cancelled, generation: generation)
+                return .cancelled
             }
             let requests = batch.compactMap(request(for:))
             pending.subtract(Set(batch).subtracting(requests.map(\.item.id)))
@@ -274,17 +298,25 @@ public final class TriageCoordinator {
                 let prompt = TriagePrompt.prompt(for: requests, preferences: triagePreferences())
                 let reply = try await session.prompt(prompt)
                 guard generation == self.generation else {
-                    return
+                    return .cancelled
                 }
                 record(reply, for: requests)
             } catch {
                 fail(batches[index...].flatMap(\.self), error, generation: generation)
-                return
+                return Self.runStatus(for: error)
             }
         }
         if generation == self.generation {
             status = .idle
         }
+        return .done
+    }
+
+    private static func runStatus(for error: any Error) -> AgentRunStatus {
+        if case AgentError.cancelled = error {
+            return .cancelled
+        }
+        return error is CancellationError ? .cancelled : .failed(message(for: error))
     }
 
     /// The row as it is now, if it still needs triage: a row read, archived

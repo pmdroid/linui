@@ -8,6 +8,10 @@ import Foundation
 /// capability, answers `fs/*` and `terminal/*` requests with "method not
 /// found", and rejects every `session/request_permission`, so the agent can't
 /// change anything through LinUI.
+///
+/// While a prompt runs, its session's updates go to the prompt's `onEvent`
+/// as `AgentSessionEvent`s: reply and thought chunks, tool calls and their
+/// results, plans, usage, and the permission requests it refused.
 public actor ACPClient {
     public static let protocolVersion = 1
 
@@ -32,8 +36,8 @@ public actor ACPClient {
     private var pending: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
     /// Agent text per session, while a prompt on it is running.
     private var transcripts: [String: String] = [:]
-    /// Who hears each chunk of agent text, per session, while a prompt runs.
-    private var listeners: [String: @Sendable (String) -> Void] = [:]
+    /// Who hears each event, per session, while a prompt runs.
+    private var listeners: [String: @Sendable (AgentSessionEvent) -> Void] = [:]
     private var readTask: Task<Void, Never>?
     private var isStarted = false
 
@@ -114,11 +118,13 @@ public actor ACPClient {
 
     /// `session/prompt`: sends `prompt` as one text block and collects the
     /// agent's message chunks until the turn ends, passing each to `onText`
-    /// as it arrives. Cancelling the calling task sends `session/cancel`.
+    /// as it arrives, and every session update to `onEvent`. Cancelling the
+    /// calling task sends `session/cancel`.
     public func prompt(
         sessionID: String,
         _ prompt: AgentPrompt,
-        onText: (@Sendable (String) -> Void)? = nil
+        onText: (@Sendable (String) -> Void)? = nil,
+        onEvent: (@Sendable (AgentSessionEvent) -> Void)? = nil
     ) async throws -> AgentReply {
         guard !Task.isCancelled else {
             throw AgentError.cancelled
@@ -127,7 +133,12 @@ public actor ACPClient {
             throw AgentError.protocolViolation("a prompt is already running in session \(sessionID)")
         }
         transcripts[sessionID] = ""
-        listeners[sessionID] = onText
+        listeners[sessionID] = { event in
+            if case let .message(text) = event {
+                onText?(text)
+            }
+            onEvent?(event)
+        }
         defer {
             transcripts[sessionID] = nil
             listeners[sessionID] = nil
@@ -148,6 +159,9 @@ public actor ACPClient {
             throw AgentError.timedOut(seconds: seconds)
         }
         let text = transcripts[sessionID] ?? ""
+        if let usage = ACPSessionUpdates.promptUsage(result) {
+            listeners[sessionID]?(.usage(usage))
+        }
         guard let rawReason = result["stopReason"]?.stringValue,
               let stopReason = AgentStopReason(rawValue: rawReason)
         else {
@@ -278,21 +292,24 @@ public actor ACPClient {
         }
     }
 
+    /// Keeps every update of a running prompt: the reply text for the
+    /// answer, and each event for the prompt's listener.
     private func receiveUpdate(_ params: JSONValue) {
         guard let sessionID = params["sessionId"]?.stringValue,
               let transcript = transcripts[sessionID],
               let update = params["update"],
-              update["sessionUpdate"]?.stringValue == "agent_message_chunk",
-              update["content"]?["type"]?.stringValue == "text",
-              let text = update["content"]?["text"]?.stringValue
+              let event = ACPSessionUpdates.event(from: update)
         else {
             return
         }
-        transcripts[sessionID] = transcript + text
-        listeners[sessionID]?(text)
+        if case let .message(text) = event {
+            transcripts[sessionID] = transcript + text
+        }
+        listeners[sessionID]?(event)
     }
 
-    /// Answers a request from the agent. Permission is always refused.
+    /// Answers a request from the agent. Permission is always refused, and
+    /// the refusal is reported to the session's listener.
     private func answer(method: String, params: JSONValue) -> Result<JSONValue, JSONRPCError> {
         guard method == "session/request_permission" else {
             return .failure(.methodNotFound(method))
@@ -301,6 +318,9 @@ public actor ACPClient {
         let reject = ["reject_once", "reject_always"].lazy.compactMap { kind in
             options.first { $0["kind"]?.stringValue == kind }?["optionId"]
         }.first
+        if let sessionID = params["sessionId"]?.stringValue, let listener = listeners[sessionID] {
+            listener(.permissionRequest(ACPSessionUpdates.permissionRequest(params, answer: reject)))
+        }
         if let reject {
             return .success(["outcome": ["outcome": "selected", "optionId": reject]])
         }

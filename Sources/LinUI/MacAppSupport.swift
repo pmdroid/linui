@@ -125,11 +125,11 @@
     enum AgentSessionsPanelHost {
         private static var controller: AgentSessionsPanelController?
 
-        static func install(center: AgentSessionsCenter, linkOpener: LinkOpener) {
+        static func install(center: AgentSessionsCenter, inbox: AppInbox, linkOpener: LinkOpener) {
             guard controller == nil else {
                 return
             }
-            controller = AgentSessionsPanelController(center: center) { view in
+            controller = AgentSessionsPanelController(center: center, inbox: inbox) { view in
                 AnyView(view.environment(center).linkOpener(linkOpener))
             }
         }
