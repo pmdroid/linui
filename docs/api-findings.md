@@ -25,6 +25,7 @@ The plan canvas could not be opened from the spike runner, so this list is the i
 | GitHub PR attachments use `sourceType == "github"` | **Not verified** | `sourceType` is a free-form `String`. Filtering on `sourceType: { eq: "github" }` is valid in the schema. Needs `api-spike.sh read`. |
 | PR URL format `https://github.com/{owner}/{repo}/pull/{n}` | **Not verified** | `PullRequestLinksQuery` relies on it. Needs `api-spike.sh read`. |
 | A PR notification can be mapped to a GitHub URL | **At risk** | `PullRequestNotification` exposes only an opaque `pullRequestId`. No public type or query resolves it. See [Pull request notifications](#pull-request-notifications). |
+| Team vs direct review requests | Linear: **no** (live introspection). GitHub: yes | No public Linear field, enum or setting carries it. GitHub's `user-review-requested:@me` and `GET /pulls/{n}/requested_reviewers` do. See [review-requests.md](review-requests.md) (PAS-3046). |
 | Inbox mutations need `write` and work with it | **Not verified** | The schema does not encode scopes. Docs say `read` is always granted and `write` covers general writes. Needs `api-spike.sh mutate` with a read-only and a read,write token. |
 | Refresh: `expires_in`, rotation | Documented, **not verified live** | See [OAuth tokens](#oauth-tokens). Needs `api-spike.sh refresh`. |
 | Rate-limit headers | Documented, **not verified live** | See [Rate limits](#rate-limits). Unauthenticated 401 responses carry no rate-limit headers (live). |
@@ -118,6 +119,8 @@ Not verified yet: whether a group stays in `inboxNotifications` after only its r
 The review pane gets GitHub URLs from issue attachments. `Attachment` has `url: String!`, `sourceType: String`, `metadata: JSONObject!`, `title`, `subtitle` and `issue: Issue!`. `PullRequestLinksQuery` looks attachments up with `attachments(filter: { url: { in: $urls } })`. `in` is an exact match, so it depends on the stored URL format.
 
 `api-spike.sh read` checks whether `pullRequestId` matches an attachment `id`, or appears anywhere in attachment metadata. If neither matches, a PR notification on its own cannot open the review pane, and LinUI reaches a PR only through an issue's attachment or GitHub's review requests (the Reviews bucket).
+
+Live introspection of `api.linear.app` (2026-12-01, no token needed for `__type`) confirms the same field list on the live API: the `PullRequestNotification` fields are the interface fields plus `pullRequestId` and `pullRequestCommentId`, and there is no `PullRequest` type. Whether a review request came from a GitHub team is not exposed either. See [review-requests.md](review-requests.md).
 
 ## GitHub attachments
 
