@@ -1,133 +1,189 @@
 import LinUICore
 import SwiftUI
 
-/// The floating Agent sessions panel (⌥⌘A): a header, the Linear agents and
-/// Local agent tabs, and the selected tab. The app hosts it in a
-/// non-activating `NSPanel` (`AgentSessionsPanelController`).
-public struct AgentSessionsPanel: View {
-    @Bindable private var center: AgentSessionsCenter
+#if os(macOS)
+    import LinUIAgent
 
-    public init(center: AgentSessionsCenter) {
-        _center = Bindable(center)
+    public struct AgentSessionsPanelActions {
+        /// Brings the inbox window forward.
+        public var openInbox: @MainActor () -> Void
+        public var copy: @MainActor (String) -> Void
+        public var openSettings: @MainActor () -> Void
+
+        public init(
+            openInbox: @escaping @MainActor () -> Void,
+            copy: @escaping @MainActor (String) -> Void,
+            openSettings: @escaping @MainActor () -> Void
+        ) {
+            self.openInbox = openInbox
+            self.copy = copy
+            self.openSettings = openSettings
+        }
+
+        /// Does nothing, for previews and snapshots.
+        public static var none: AgentSessionsPanelActions {
+            AgentSessionsPanelActions(openInbox: {}, copy: { _ in }, openSettings: {})
+        }
     }
 
-    public var body: some View {
-        VStack(spacing: 0) {
-            header
-            tabBar
-            Divider().overlay(LinUITheme.hairline)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(minWidth: 360, idealWidth: 420, minHeight: 420, idealHeight: 640)
-        .background(LinUITheme.list)
-        .onChange(of: center.tab) { (_: AgentSessionsTab, _: AgentSessionsTab) in
-            center.tabChanged()
-        }
-    }
+    /// The floating Agent sessions panel (⌥⌘A): a header, the Linear agents and
+    /// Local agent tabs, and the selected tab. The app hosts it in a
+    /// non-activating `NSPanel` (`AgentSessionsPanelController`).
+    public struct AgentSessionsPanel: View {
+        @Bindable private var center: AgentSessionsCenter
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(LinUITheme.accent)
-            Text("Agent sessions")
-                .font(.headline)
-            Text("⌥⌘A")
-                .font(.caption.monospaced())
-                .foregroundStyle(LinUITheme.secondaryText)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LinUITheme.hairline))
-                .accessibilityLabel("Shortcut: Option Command A")
-            Spacer()
-            Text(center.tab == .linear ? "Workspace" : "This Mac")
-                .font(.caption)
-                .foregroundStyle(LinUITheme.secondaryText)
-            Toggle(isOn: $center.keepsPanelOnTop) {
-                Image(systemName: center.keepsPanelOnTop ? "pin.fill" : "pin")
+        private let inbox: AppInbox
+        private let actions: AgentSessionsPanelActions
+
+        public init(center: AgentSessionsCenter, inbox: AppInbox, actions: AgentSessionsPanelActions) {
+            _center = Bindable(center)
+            self.inbox = inbox
+            self.actions = actions
+        }
+
+        public var body: some View {
+            VStack(spacing: 0) {
+                header
+                tabBar
+                Divider().overlay(LinUITheme.hairline)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .toggleStyle(.button)
-            .buttonStyle(.borderless)
-            .help(center.keepsPanelOnTop ? "Stop keeping the panel on top" : "Keep the panel on top")
-            .accessibilityLabel("Keep on top")
+            .frame(minWidth: 360, idealWidth: 420, minHeight: 420, idealHeight: 640)
+            .background(LinUITheme.list)
+            .onChange(of: center.tab) { (_: AgentSessionsTab, _: AgentSessionsTab) in
+                center.tabChanged()
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
 
-    private var tabBar: some View {
-        HStack(spacing: 16) {
-            ForEach(AgentSessionsTab.allCases) { tab in
-                Button {
-                    center.tab = tab
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(tab.title)
-                            .font(.callout.weight(center.tab == tab ? .semibold : .regular))
-                        if tab == .linear, center.runningCount > 0 {
-                            Text("\(center.runningCount)")
-                                .font(.caption2.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .background(Capsule().fill(LinUITheme.accentFill))
-                                .accessibilityLabel("\(center.runningCount) running")
-                        }
-                    }
-                    .padding(.vertical, 6)
-                    .overlay(alignment: .bottom) {
-                        if center.tab == tab {
-                            Rectangle()
-                                .fill(LinUITheme.accent)
-                                .frame(height: 2)
-                        }
-                    }
-                    .contentShape(Rectangle())
+        private var header: some View {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(LinUITheme.accent)
+                Text("Agent sessions")
+                    .font(.headline)
+                Text("⌥⌘A")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(LinUITheme.secondaryText)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LinUITheme.hairline))
+                    .accessibilityLabel("Shortcut: Option Command A")
+                Spacer()
+                Text(center.tab == .linear ? "Workspace" : inbox.agent.settings.backend.title)
+                    .font(.caption)
+                    .foregroundStyle(LinUITheme.secondaryText)
+                Toggle(isOn: $center.keepsPanelOnTop) {
+                    Image(systemName: center.keepsPanelOnTop ? "pin.fill" : "pin")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(center.tab == tab ? Color.primary : LinUITheme.secondaryText)
-                .accessibilityAddTraits(center.tab == tab ? .isSelected : [])
+                .toggleStyle(.button)
+                .buttonStyle(.borderless)
+                .help(center.keepsPanelOnTop ? "Stop keeping the panel on top" : "Keep the panel on top")
+                .accessibilityLabel("Keep on top")
             }
-            Spacer()
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
         }
-        .padding(.horizontal, 14)
-    }
 
-    @ViewBuilder private var content: some View {
-        switch center.tab {
-        case .linear:
-            if let store = center.linear {
-                LinearAgentsTab(center: center, store: store)
-            } else {
-                ContentUnavailableView(
-                    "Not signed in",
-                    systemImage: "person.crop.circle.badge.questionmark",
-                    description: Text("Sign in to Linear to watch the agents working on your issues.")
+        private var tabBar: some View {
+            HStack(spacing: 16) {
+                ForEach(AgentSessionsTab.allCases) { tab in
+                    let running = tab == .linear ? center.linearRunningCount : center.localRunningCount
+                    Button {
+                        center.tab = tab
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(tab.title)
+                                .font(.callout.weight(center.tab == tab ? .semibold : .regular))
+                            if running > 0 {
+                                Text("\(running)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .background(Capsule().fill(LinUITheme.accentFill))
+                                    .accessibilityLabel("\(running) running")
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) {
+                            if center.tab == tab {
+                                Rectangle()
+                                    .fill(LinUITheme.accent)
+                                    .frame(height: 2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(center.tab == tab ? Color.primary : LinUITheme.secondaryText)
+                    .accessibilityAddTraits(center.tab == tab ? .isSelected : [])
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+        }
+
+        @ViewBuilder private var content: some View {
+            switch center.tab {
+            case .linear:
+                if let store = center.linear {
+                    LinearAgentsTab(center: center, store: store)
+                } else {
+                    ContentUnavailableView(
+                        "Not signed in",
+                        systemImage: "person.crop.circle.badge.questionmark",
+                        description: Text("Sign in to Linear to watch the agents working on your issues.")
+                    )
+                }
+            case .local:
+                LocalAgentSessionsView(
+                    runs: inbox.agentRuns,
+                    offReason: GuideGenerator.agentOffReason(for: inbox.agent.settings),
+                    actions: actions
                 )
             }
-        case .local:
-            LocalAgentTab()
         }
     }
-}
 
-/// The Local agent tab: Codex runs LinUI starts itself (triage, Guides,
-/// review suggestions). Their transcripts are not recorded yet.
-struct LocalAgentTab: View {
-    var body: some View {
-        ContentUnavailableView(
-            "No local agent runs",
-            systemImage: "desktopcomputer",
-            description: Text(
-                "Triage, Guide and review suggestion runs on this Mac will show here. "
-                    + "Agents delegated in Linear are on the Linear agents tab."
-            )
-        )
+    struct AgentSessionsMessage<Accessory: View>: View {
+        let systemImage: String
+        let title: String
+        let detail: String
+        @ViewBuilder var accessory: Accessory
+
+        var body: some View {
+            VStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(LinUITheme.secondaryText)
+                Text(title)
+                    .font(.headline)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(LinUITheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                accessory
+            }
+            .padding(24)
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
-}
 
-/// The toolbar's agent indicator: a sparkle, plus the number of Linear
+    extension AgentSessionsMessage where Accessory == EmptyView {
+        init(systemImage: String, title: String, detail: String) {
+            self.init(systemImage: systemImage, title: title, detail: detail) {
+                EmptyView()
+            }
+        }
+    }
+
+#endif
+
+/// The toolbar's agent indicator: a sparkle, plus the number of
 /// sessions running when there are any. Opens and closes the panel.
 public struct AgentSessionsToolbarButton: View {
     private let center: AgentSessionsCenter

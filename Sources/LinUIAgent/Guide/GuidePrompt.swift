@@ -106,10 +106,29 @@ public enum GuidePrompt {
                 body: body(for: file, budget: &budget)
             ))
         }
+        if let note = steeringItem(input.steering) {
+            context.append(note)
+        }
         return AgentPrompt(
             instructions: instructions,
             context: context,
             outputSchema: GuideSchema.outputSchema
+        )
+    }
+
+    /// The reviewer's note from the Agent sessions panel, as the prompt's
+    /// last item. It can change the grouping and wording, not the rules.
+    public static func steeringItem(_ note: String?) -> AgentContextItem? {
+        guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else {
+            return nil
+        }
+        return AgentContextItem(
+            title: "Reviewer's note",
+            body: """
+            The reviewer asked for this. Follow it wherever the rules and the reply format above allow:
+
+            \(note)
+            """
         )
     }
 

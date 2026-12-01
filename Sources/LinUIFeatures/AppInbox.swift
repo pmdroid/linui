@@ -57,6 +57,9 @@ public final class AppInbox {
     /// exactly when `triage` is.
     public private(set) var guides: GuideSummaryCoordinator?
     public let debugCapture: InboxResponseCapture
+    /// Local agent runs (triage, Guides, suggestions) for the Agent sessions
+    /// panel. Records only while the agent is active; scoped to the user.
+    public let agentRuns: AgentRunLog
 
     @ObservationIgnored private let notifier: InboxNotifier?
     /// The GitHub account pull request heads and diffs are read with.
@@ -88,12 +91,15 @@ public final class AppInbox {
     ///     rows. Nil leaves them off.
     ///   - guideStore: where Guides are kept. Nil uses
     ///     `FileGuideStore.standard()` (in Caches, purged on sign-out).
+    ///   - agentRunStore: where finished agent runs are saved (under
+    ///     Account, purged on sign-out). Nil keeps them in memory.
     public init(
         session: AuthSession,
         notifier: InboxNotifier? = nil,
         defaults: UserDefaults = .standard,
         githubTokens: GitHubTokenStore? = nil,
-        guideStore: (any GuideStore)? = nil
+        guideStore: (any GuideStore)? = nil,
+        agentRunStore: (any AgentRunStore)? = FileAgentRunStore.standard()
     ) {
         self.session = session
         self.notifier = notifier
@@ -102,6 +108,7 @@ public final class AppInbox {
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))
         agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
+        agentRuns = AgentRunLog(store: agentRunStore)
         ruleSuggestions = MuteRuleSuggester(rules: rules, store: MuteRuleSuggestionStore(defaults: defaults))
         configuration = Self.configuration(from: defaults)
         debugCapture = InboxResponseCapture(isEnabled: DebugPreferences.developerMode(in: defaults))
@@ -218,6 +225,7 @@ public final class AppInbox {
         if let userID {
             rules.claim(userID: userID)
             agent.claim(userID: userID)
+            agentRuns.claim(userID: userID)
             ruleSuggestions.claim(userID: userID)
             if session.state == .signedIn {
                 triage?.claim(viewerID: userID)
@@ -237,6 +245,7 @@ public final class AppInbox {
                 self.followAgent()
             }
         }
+        agentRuns.configure(isRecording: settings.isActive, keepsDiffs: settings.keepsSessionDiffs)
         applyAgentSettings(settings)
     }
 
@@ -253,7 +262,7 @@ public final class AppInbox {
         let made = AgentBackends.make(for: settings)
         agentBackend = made
         triage.setBackend(made, agentName: settings.backend.agentName)
-        guides?.setGenerator(GuideGenerator(settings: settings, backend: made))
+        guides?.setGenerator(GuideGenerator(settings: settings, backend: made, runs: agentRuns))
     }
 
     /// Hands edited rules and shown-anyway exceptions to the controller as
@@ -280,6 +289,7 @@ public final class AppInbox {
                 // Sign-out deleted the saved rules and agent settings with the account data.
                 rules.reset()
                 agent.reset()
+                agentRuns.reset()
                 ruleSuggestions.reset()
             }
         }
@@ -410,21 +420,7 @@ public final class AppInbox {
         )
         let cached = snapshot?.issues ?? [:]
         triage.issueDetails = { cached[$0] }
-        return triage
-    }
-
-    /// The sample workspace triages offline with the fake backend, so the
-    /// feature can be shown without an agent installed.
-    private static func sampleTriage(for controller: InboxController) -> TriageCoordinator {
-        let triage = TriageCoordinator(
-            inbox: controller,
-            backend: SampleTriageBackend(),
-            agentName: "Sample agent",
-            assigner: SampleIssueAssigner(),
-            planner: TriagePlanner(batchSpacing: .milliseconds(300))
-        )
-        triage.issueDetails = { SampleWorkspace.details[$0] }
-        triage.claim(viewerID: SampleWorkspace.viewer.id)
+        triage.runs = agentRuns
         return triage
     }
 

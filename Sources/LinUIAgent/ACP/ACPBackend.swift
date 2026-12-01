@@ -80,6 +80,13 @@ struct ACPSession: AgentSession {
         try await client.prompt(sessionID: id, prompt, onText: onText)
     }
 
+    func prompt(
+        _ prompt: AgentPrompt,
+        events: @escaping @Sendable (AgentSessionEvent) -> Void
+    ) async throws -> AgentReply {
+        try await client.prompt(sessionID: id, prompt, onEvent: events)
+    }
+
     func cancel() async {
         await client.cancel(sessionID: id)
     }

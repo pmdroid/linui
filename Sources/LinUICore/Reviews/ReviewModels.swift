@@ -5,7 +5,7 @@ import Foundation
 /// GitHub treats owner and repository names case-insensitively, so two keys
 /// are equal when they differ only in case. `owner` and `repo` keep the
 /// spelling they were created with for display.
-public struct PullRequestKey: Hashable, Sendable, CustomStringConvertible {
+public struct PullRequestKey: Hashable, Sendable, Codable, CustomStringConvertible {
     public let owner: String
     public let repo: String
     public let number: Int

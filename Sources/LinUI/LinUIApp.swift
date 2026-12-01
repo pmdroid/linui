@@ -46,11 +46,6 @@ struct LinUIApp: App {
         // under it next to the others.
         let signIn = LinearSignIn(config: config, tokenClient: client, grants: grants)
         let session = AuthSession(workspaces: workspaces, signIn: signIn)
-        // Linear agent sessions follow the sign-in, like the inbox.
-        let agentSessions = AgentSessionsCenter(session: session)
-        agentSessions.start()
-        _agentSessions = State(initialValue: agentSessions)
-
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(
             persistence: KeychainGitHubCredentialPersistence(),
@@ -73,6 +68,9 @@ struct LinUIApp: App {
         // the window, so they keep running after the window closes, and an iOS
         // background refresh launch has an inbox to poll.
         let inbox = AppInbox(session: session, notifier: notifier, githubTokens: githubStore)
+        let agentSessions = AgentSessionsCenter(session: session, localRuns: inbox.agentRuns)
+        agentSessions.start()
+        _agentSessions = State(initialValue: agentSessions)
         inbox.start()
         #if os(macOS)
             let frames = LiveWindowFrames()
@@ -81,7 +79,7 @@ struct LinUIApp: App {
             _liveWindows = State(initialValue: liveWindows)
             let linkOpener = LinkOpener(liveWindows: liveWindows)
             _linkOpener = State(initialValue: linkOpener)
-            AgentSessionsPanelHost.install(center: agentSessions, linkOpener: linkOpener)
+            AgentSessionsPanelHost.install(center: agentSessions, inbox: inbox, linkOpener: linkOpener)
             AppActivityObserver.shared.observe(inbox, liveWindows: liveWindows)
         #endif
         _inbox = State(initialValue: inbox)

@@ -315,15 +315,15 @@ A comment or mention notification has a reply box under the notified comment, an
 **View › Agent Sessions** (⌥⌘A), the sparkle in the main window's toolbar and the menu bar popover open one floating panel with two tabs:
 
 - **Linear agents**: the sessions of agents delegated or mentioned in Linear, such as Paws, Cursor or Codex.
-- **Local agent**: Codex runs LinUI starts itself for triage, Guides and review suggestions. The tab is a placeholder for now.
+- **Local agent**: Codex runs LinUI starts itself for triage, Guides and review suggestions. See [local agent runs](#local-agent-runs) for controls and transcript storage.
 
-The panel is an `NSPanel` separate from the inbox window (`AgentSessionsPanelController`). It doesn't activate LinUI or take the keyboard unless you click into the reply field. It floats above other windows until you unpin it, it can be resized, and it reopens where you left it. Escape closes it.
+The panel is an `NSPanel` separate from the inbox window (`AgentSessionsPanelController`). It doesn't activate LinUI or take the keyboard unless you click into a reply or steering field. It floats above other windows until you unpin it, it can be resized, and it reopens where you left it. Escape closes it.
 
 The Linear agents tab lists the workspace's newest 50 sessions: agent, issue, title, age and a status pill worded like Linear's (`pending`, `active`, `stopping`, `awaitingInput`, `complete`, `error`, `stale`). The filters are **Mine** (sessions you started), **This issue** (the issue open in the main window), **All** and a status menu. Selecting a session shows its timeline: thoughts collapsed, actions with their results, responses as Markdown, errors, and the agent's open question under its plan. **Open in Linear** opens `session.url`, and each GitHub pull request in the session's `externalLinks` gets a button. The reply box posts a comment in the session's thread (`commentCreate` with the thread's top-level comment as `parentId`); Linear turns it into a prompt for the agent, and the next refresh shows it in the timeline.
 
-The toolbar sparkle and the menu bar button show how many sessions are `active` or `awaitingInput`. An issue with such a session shows a chip ("Paws working", or "Paws needs input") that opens the panel on it.
+The toolbar sparkle and the menu bar button show the combined count of running local sessions and Linear sessions that are `active` or `awaitingInput`. An issue with such a session shows a chip ("Paws working", or "Paws needs input") that opens the panel on it.
 
-There is no Stop button. Linear's public API has no mutation that lets a user's token stop or dismiss a session (its own Stop button sends a `stop` signal LinUI can't create), so stopping happens in Linear. LinUI needs no OAuth scope beyond `read,write`. Details, and why the panel polls rather than subscribes, are in [docs/agent-sessions.md](docs/agent-sessions.md).
+The Linear agents tab has no Stop button. Linear's public API has no mutation that lets a user's token stop or dismiss a session (its own Stop button sends a `stop` signal LinUI can't create), so stopping happens in Linear. LinUI needs no OAuth scope beyond `read,write`. Details, and why the panel polls rather than subscribes, are in [docs/agent-sessions.md](docs/agent-sessions.md).
 
 ## GraphQL client
 
@@ -521,6 +521,12 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 ### Guided review
 
 `LinUIAgent/Guide` makes LinUI's own Guide for a pull request: the changed files grouped into ordered sections (core change, supporting code, tests, config, generated and low-signal files), each with a title and a short explanation, plus an overview, risk notes and a reading order. Linear's own guided review has no API LinUI can call (docs/guided-review-spike.md). `GuideGenerator` sends `GuidePrompt` with `GuideSchema.outputSchema` through the same `AgentBackend`, only while the agent is on and the privacy note is acknowledged; otherwise it returns `.agentOff` and sends nothing. `GuideValidator` checks every reply against the diff and fails closed. The schema, the prompt and the validation rules are in [docs/guided-review.md](docs/guided-review.md). The issue's Review tab shows the Guide as ordered, collapsible groups (see [Pull request diff](#pull-request-diff) below). While the agent is on, an inbox row whose issue links a GitHub pull request shows one line from that pull request's Guide, the first sentence of its overview. The Review tab and the inbox rows share one Guide per push: it is stored on disk under the pull request's head commit and the Guide schema version, so the agent is asked at most once per push, and the Guide is still there after LinUI restarts (see [One line on inbox rows](docs/guided-review.md#one-line-on-inbox-rows)).
+
+### Local agent runs
+
+- **What is recorded.** Triage passes, Guides (Review tab and inbox row summaries) and review suggestions each become one run in `AgentRunLog`, with the job ("Guide · atlas-sync#1287"), status, duration and backend. `AgentRunLog.record` hands the job a wrapped backend, so every prompt and every ACP `session/update` lands in the run's transcript as it arrives: reply chunks (shown as Markdown), thoughts (collapsed), tool calls and their results, the plan, token or context use, and the `session/request_permission` requests LinUI refused. `AgentSession.prompt(_:events:)` delivers them as `AgentSessionEvent`s; `prompt(_:onText:)` still gets only the reply text.
+- **Controls.** Stop sends `session/cancel`, cancels the job's task and refuses it new sessions, so a Guide doesn't retry or move on to its next part. Retry runs the job again through its owner (the open review's Guide or suggestion, or triage). A steering note ("regroup tests separately") regenerates a Guide or suggestion with the note as the prompt's last item, replacing it the way Regenerate does. Copy puts the transcript on the clipboard, and Open goes to the pull request or the inbox. Nothing here writes to Linear or GitHub.
+- **Privacy.** Nothing is recorded while the agent is off or its privacy note isn't acknowledged; the tab says so. The last 20 finished runs are saved per Linear user under `Application Support/<bundle id>/Account/AgentSessions`, which sign-out deletes. Before saving, `AgentLogRedaction` drops the prompt's context bodies (diff, description, comments), code fences, diff hunks and long tool output, unless Settings › Agent › **Keep diffs in saved agent session logs** is on.
 
 ## Live windows
 

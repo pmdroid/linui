@@ -44,11 +44,20 @@ public struct ReviewSuggestionGenerator: Sendable {
 
     private let settings: AgentSettings
     private let backend: (any AgentBackend)?
+    private let runs: AgentRunLog?
 
-    public init(settings: AgentSettings, backend: (any AgentBackend)?, maxAttempts: Int = 2) {
+    /// - Parameter runs: where each suggestion is recorded as a run for the
+    ///   Agent sessions panel, which can also stop it. Nil records nothing.
+    public init(
+        settings: AgentSettings,
+        backend: (any AgentBackend)?,
+        maxAttempts: Int = 2,
+        runs: AgentRunLog? = nil
+    ) {
         self.settings = settings
         self.backend = backend
         self.maxAttempts = max(1, maxAttempts)
+        self.runs = runs
     }
 
     public func generate(_ input: ReviewSuggestionInput) async -> ReviewSuggestionResult {
@@ -58,6 +67,20 @@ public struct ReviewSuggestionGenerator: Sendable {
         guard let backend else {
             return .agentOff(.noBackend)
         }
+        return await AgentRunLog.record(
+            in: runs,
+            job: .suggestion(input.diff.ref.key),
+            note: input.steering,
+            backend: backend,
+            status: { $0.runStatus },
+            work: { backend in await suggest(input, backend: backend) }
+        )
+    }
+
+    private func suggest(
+        _ input: ReviewSuggestionInput,
+        backend: any AgentBackend
+    ) async -> ReviewSuggestionResult {
         let session: any AgentSession
         do {
             session = try await backend.startSession()
@@ -110,11 +133,19 @@ public struct ReviewSuggestionEngine: Sendable {
 
     /// True for the sample workspace's built-in suggestion.
     public let isSample: Bool
+    /// Where its suggestions are recorded for the Agent sessions panel.
+    public let runs: AgentRunLog?
     let offReason: GuideEngine.OffReason
     let run: Run
 
-    public init(isSample: Bool, offReason: @escaping GuideEngine.OffReason, run: @escaping Run) {
+    public init(
+        isSample: Bool,
+        runs: AgentRunLog? = nil,
+        offReason: @escaping GuideEngine.OffReason,
+        run: @escaping Run
+    ) {
         self.isSample = isSample
+        self.runs = runs
         self.offReason = offReason
         self.run = run
     }
@@ -137,20 +168,24 @@ public struct ReviewSuggestionEngine: Sendable {
     public static func agent(
         sharedBackend: @escaping @MainActor @Sendable (AgentSettings) -> (any AgentBackend)? = { _ in nil },
         makeBackend: @escaping @Sendable (AgentSettings)
-            -> (any AgentBackend)? = { AgentBackends.make(for: $0) }
+            -> (any AgentBackend)? = { AgentBackends.make(for: $0) },
+        runs: AgentRunLog? = nil
     ) -> ReviewSuggestionEngine {
         ReviewSuggestionEngine(
             isSample: false,
+            runs: runs,
             offReason: GuideGenerator.agentOffReason(for:)
         ) { input, settings in
             if let reason = GuideGenerator.agentOffReason(for: settings) {
                 return .agentOff(reason)
             }
             if let shared = await sharedBackend(settings) {
-                return await ReviewSuggestionGenerator(settings: settings, backend: shared).generate(input)
+                return await ReviewSuggestionGenerator(settings: settings, backend: shared, runs: runs)
+                    .generate(input)
             }
             let backend = makeBackend(settings)
-            let result = await ReviewSuggestionGenerator(settings: settings, backend: backend).generate(input)
+            let result = await ReviewSuggestionGenerator(settings: settings, backend: backend, runs: runs)
+                .generate(input)
             await backend?.shutdown()
             return result
         }

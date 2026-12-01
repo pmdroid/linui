@@ -1,5 +1,6 @@
 import Foundation
 import LinearAPI
+import LinUIAgent
 import LinUICore
 import Observation
 
@@ -60,13 +61,15 @@ public final class AgentSessionsCenter {
     public private(set) var isPanelVisible = false
 
     @ObservationIgnored public weak var presenter: (any AgentSessionsPanelPresenting)?
+    @ObservationIgnored private let localRuns: AgentRunLog?
     @ObservationIgnored private let session: AuthSession
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
     @ObservationIgnored private var isStarted = false
 
-    public init(session: AuthSession, defaults: UserDefaults = .standard) {
+    public init(session: AuthSession, defaults: UserDefaults = .standard, localRuns: AgentRunLog? = nil) {
         self.session = session
+        self.localRuns = localRuns
         self.defaults = defaults
         keepsPanelOnTop = defaults.object(forKey: Self.keepOnTopKey) as? Bool ?? true
     }
@@ -81,10 +84,16 @@ public final class AgentSessionsCenter {
         followViewer()
     }
 
-    /// Linear sessions that are active or awaiting input: the toolbar and
-    /// menu bar count.
     public var runningCount: Int {
+        linearRunningCount + localRunningCount
+    }
+
+    var linearRunningCount: Int {
         linear?.runningCount ?? 0
+    }
+
+    var localRunningCount: Int {
+        localRuns?.runningCount ?? 0
     }
 
     /// The agent working on `issueID`, for the issue's chip.
