@@ -13,7 +13,7 @@ enum GuideFixtures {
         acknowledgedPrivacyNote: AgentPrivacyNote.version
     )
 
-    /// The sample workspace's pull request (59 files) with ARC-482.
+    /// The sample workspace's pull request (60 files) with ARC-482.
     static func sampleInput() throws -> GuideInput {
         let snapshot = SamplePullRequest.snapshot(now: Date(timeIntervalSince1970: 1_800_000_000))
         let issue = try #require(SampleWorkspace.detail(forIssueID: "issue-arc-482"))

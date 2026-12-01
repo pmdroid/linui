@@ -1,8 +1,11 @@
 import GitHubAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// Every file's diff in one scroll view.
+/// Every file's diff in one scroll view: in the Guide's sections when
+/// `groups` is set (the Diff tab's Grouped view), in the pull request's
+/// file order otherwise.
 ///
 /// The stack is lazy all the way down: each patch line and each review
 /// thread is its own row, so a pull request with hundreds of files and long
@@ -19,6 +22,10 @@ struct PullRequestDiffList: View {
     var model: PullRequestReviewModel
     var layout: DiffLayout
     @Binding var selection: PullRequestFileDiff.ID?
+    /// The Guide's sections, each with its files, in the Guide's order.
+    var groups: [GuideDiffGroup]?
+    /// Why the Grouped view lists files by path for now.
+    var groupingUnavailable: String?
 
     /// Files expanded although viewed, or collapsed although not viewed.
     @State private var toggledFiles: Set<String> = []
@@ -34,17 +41,19 @@ struct PullRequestDiffList: View {
         return ScrollViewReader { proxy in
             ScrollView([.vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    ForEach(diff.files) { file in
-                        Section {
-                            if isExpanded(file) {
-                                fileContent(file, palette: palette)
+                    if let groupingUnavailable {
+                        GroupingNote(text: groupingUnavailable)
+                    }
+                    if let groups {
+                        ForEach(groups) { (group: GuideDiffGroup) in
+                            DiffGroupHeader(group: group)
+                            ForEach(group.files) { file in
+                                fileSection(file, palette: palette)
                             }
-                        } header: {
-                            header(file)
-                                .id(file.id)
-                                .task(id: highlightRequest(file)) {
-                                    await highlight(file)
-                                }
+                        }
+                    } else {
+                        ForEach(diff.files) { file in
+                            fileSection(file, palette: palette)
                         }
                     }
                     if !diff.otherThreads.isEmpty {
@@ -61,6 +70,31 @@ struct PullRequestDiffList: View {
                     proxy.scrollTo(fileID, anchor: .top)
                 }
             }
+            // Show in Diff from the Guide opens this tab with a file selected.
+            .onAppear {
+                guard let fileID = selection else {
+                    return
+                }
+                Task { @MainActor in
+                    // Let the files lay out before scrolling to one.
+                    try? await Task.sleep(for: .milliseconds(80))
+                    proxy.scrollTo(fileID, anchor: .top)
+                }
+            }
+        }
+    }
+
+    private func fileSection(_ file: PullRequestFileDiff, palette: HighlightPalette) -> some View {
+        Section {
+            if isExpanded(file) {
+                fileContent(file, palette: palette)
+            }
+        } header: {
+            header(file)
+                .id(file.id)
+                .task(id: highlightRequest(file)) {
+                    await highlight(file)
+                }
         }
     }
 
@@ -216,14 +250,54 @@ struct PullRequestDiffList: View {
     }
 }
 
-private struct HighlightRequest: Hashable {
+struct HighlightRequest: Hashable {
     var key: HighlightKey
     var isExpanded: Bool
 }
 
-private struct FileHighlight: Equatable {
+/// A finished highlighting pass for one file, and the revision it is for.
+struct FileHighlight: Equatable {
     var key: HighlightKey
     var diff: HighlightedDiff
+}
+
+/// A Guide section's title above its files in the Grouped diff.
+private struct DiffGroupHeader: View {
+    var group: GuideDiffGroup
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            GuideKindLabel(kind: group.kind)
+            Text(group.title)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(group.files.count == 1 ? "1 file" : "\(group.files.count) files")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            DiffStat(additions: group.additions, deletions: group.deletions)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Why Grouped shows files by path.
+private struct GroupingNote: View {
+    var text: String
+
+    var body: some View {
+        Label(text, systemImage: "rectangle.3.group")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }
 
 /// Threads on code that has changed since, behind a disclosure, as GitHub

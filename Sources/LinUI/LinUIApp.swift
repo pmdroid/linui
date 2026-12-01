@@ -118,6 +118,7 @@ struct LinUIApp: App {
                 if let request {
                     PullRequestWindow(request: request)
                         .environment(github)
+                        .environment(inbox)
                         // Counted like inbox windows, so LinUI keeps its Dock
                         // icon while a diff is open.
                         .onAppear {

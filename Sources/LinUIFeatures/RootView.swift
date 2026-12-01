@@ -34,6 +34,8 @@ public struct RootView: View {
                         // workspace starts a fresh window state.
                         .id(ObjectIdentifier(sync))
                         .environment(\.workspaceSwitcher, switcher)
+                        // The Guide tab reads and turns on the agent through it.
+                        .environment(inbox)
                 } else {
                     loading
                 }

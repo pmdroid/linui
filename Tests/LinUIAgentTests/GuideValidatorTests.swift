@@ -13,7 +13,7 @@ struct GuideValidatorTests {
             files: input.files
         )
 
-        #expect(input.files.count == 59)
+        #expect(input.files.count == 60)
         #expect(guide.paths.count == input.files.count)
         #expect(Set(guide.paths) == Set(input.files.map(\.file.filename)))
         #expect(guide.schemaVersion == GuideSchema.version)
@@ -29,10 +29,14 @@ struct GuideValidatorTests {
             files: input.files
         )
 
-        #expect(guide.sections.map(\.kind) == [.core, .supporting, .supporting, .generated])
+        #expect(guide.sections.map(\.kind) == [.core, .supporting, .supporting, .tests, .generated])
         // Within a kind the agent's order stays.
-        #expect(guide.sections.map(\.id) == ["vector-clocks", "call-sites", "legacy-clocks", "fixtures"])
-        #expect(guide.readingOrder == ["vector-clocks", "legacy-clocks", "call-sites", "fixtures"])
+        #expect(guide.sections.map(\.id) == [
+            "vector-clocks", "call-sites", "legacy-clocks", "clock-tests", "fixtures",
+        ])
+        #expect(guide.readingOrder == [
+            "vector-clocks", "legacy-clocks", "call-sites", "clock-tests", "fixtures",
+        ])
         #expect(guide.sectionsInReadingOrder.map(\.id) == guide.readingOrder)
     }
 
@@ -80,7 +84,9 @@ struct GuideValidatorTests {
         value = try edit(value, readingOrder: ["call-sites"])
         let guide = try GuideValidator.validate(value, files: input.files)
 
-        #expect(guide.readingOrder == ["call-sites", "vector-clocks", "legacy-clocks", "fixtures"])
+        #expect(guide.readingOrder == [
+            "call-sites", "vector-clocks", "legacy-clocks", "clock-tests", "fixtures",
+        ])
     }
 
     @Test func aGuideRoundTripsThroughCodable() throws {

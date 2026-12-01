@@ -1,8 +1,9 @@
 import GitHubAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// The issue's Review tab: one linked pull request's files, diff, review
+/// The issue's Review tab: one linked pull request's Guide and diff, review
 /// threads, drafts and submit bar, inline in the detail column. Several
 /// linked pull requests get a switcher above the diff.
 ///
@@ -39,12 +40,15 @@ struct IssueReviewView: View {
     /// The pane is as tall as the detail column, less the tab bar, so the
     /// diff scrolls inside it while the tab bar stays reachable.
     private func pane(for ref: PullRequestRef) -> some View {
-        InlinePullRequestReview(request: PullRequestWindowRequest(
-            ref: ref,
-            issueURL: detail.url,
-            issueIdentifier: detail.identifier,
-            usesSampleData: usesSampleData
-        ))
+        InlinePullRequestReview(
+            request: PullRequestWindowRequest(
+                ref: ref,
+                issueURL: detail.url,
+                issueIdentifier: detail.identifier,
+                usesSampleData: usesSampleData
+            ),
+            linkedIssue: GuideLinkedIssue(detail)
+        )
         .containerRelativeFrame(.vertical) { length, _ in
             max(length - Self.tabBarAllowance, Self.minimumPaneHeight)
         }

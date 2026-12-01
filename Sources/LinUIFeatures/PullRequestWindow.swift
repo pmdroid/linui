@@ -1,6 +1,7 @@
 import Foundation
 import GitHubAPI
 import LinearAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
@@ -61,40 +62,51 @@ public struct PullRequestWindow: View {
 /// starts a fresh model; drafts and viewed marks are saved per pull request.
 struct InlinePullRequestReview: View {
     var request: PullRequestWindowRequest
+    /// The issue whose Review tab this is, sent with the Guide prompt.
+    var linkedIssue: GuideLinkedIssue?
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
 
     var body: some View {
-        PullRequestReviewScreen(request: request, github: github, isEmbedded: true)
+        PullRequestReviewScreen(request: request, github: github, isEmbedded: true, linkedIssue: linkedIssue)
             .id(request)
     }
 }
 
-/// The review model and draft composer for one pull request: the sample
-/// pull request in the sample workspace, GitHub otherwise.
+/// The review model, draft composer and Guide for one pull request: the
+/// sample pull request and its fixture Guide in the sample workspace, GitHub
+/// and the agent from Settings › Agent otherwise.
 struct PullRequestReviewSession {
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
+    var guide: ReviewGuideModel
 
     @MainActor
-    init(request: PullRequestWindowRequest, github: GitHubConnection?) {
+    init(request: PullRequestWindowRequest, github: GitHubConnection?, linkedIssue: GuideLinkedIssue? = nil) {
         let submitter: any PullRequestReviewSubmitting
         if request.usesSampleData {
             model = PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
             submitter = SampleReviewSubmitter()
+            guide = ReviewGuideModel(engine: .sample(), linkedIssue: linkedIssue)
         } else if let github {
             let transport = GitHubAuthorizedTransport(
                 tokenStore: github.tokenStore,
                 base: URLSessionTransport()
             )
-            model = PullRequestReviewModel(
-                ref: request.ref,
-                client: PullRequestDiffClient(transport: transport)
-            )
+            let client = PullRequestDiffClient(transport: transport)
+            model = PullRequestReviewModel(ref: request.ref, client: client)
             submitter = PullRequestReviewClient(transport: transport)
+            guide = ReviewGuideModel(
+                engine: .agent(),
+                linkedIssue: linkedIssue,
+                memory: .shared,
+                // The Guide is made without commits when they don't load.
+                loadCommits: { ref in await (try? client.commits(ref)) ?? [] }
+            )
         } else {
             // Previews only: the app always provides the connection.
             model = PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
             submitter = SampleReviewSubmitter()
+            guide = ReviewGuideModel(engine: .agent(), linkedIssue: linkedIssue)
         }
         composer = PullRequestReviewComposer(ref: request.ref, submitter: submitter)
     }
@@ -112,14 +124,21 @@ struct PullRequestReviewScreen: View {
     /// Pending review drafts. They are saved per pull request, so a reopened
     /// review, or a restarted app, picks them up again.
     @State private var composer: PullRequestReviewComposer
+    @State private var guide: ReviewGuideModel
 
-    init(request: PullRequestWindowRequest, github: GitHubConnection?, isEmbedded: Bool = false) {
+    init(
+        request: PullRequestWindowRequest,
+        github: GitHubConnection?,
+        isEmbedded: Bool = false,
+        linkedIssue: GuideLinkedIssue? = nil
+    ) {
         self.request = request
         self.github = github
         self.isEmbedded = isEmbedded
-        let session = PullRequestReviewSession(request: request, github: github)
+        let session = PullRequestReviewSession(request: request, github: github, linkedIssue: linkedIssue)
         _model = State(initialValue: session.model)
         _composer = State(initialValue: session.composer)
+        _guide = State(initialValue: session.guide)
     }
 
     var body: some View {
@@ -134,6 +153,7 @@ struct PullRequestReviewScreen: View {
         PullRequestDiffPane(
             model: model,
             composer: composer,
+            guide: guide,
             isSample: request.usesSampleData,
             github: request.usesSampleData ? nil : github,
             issueURL: request.issueURL,
@@ -143,6 +163,9 @@ struct PullRequestReviewScreen: View {
         )
         .task {
             await model.load()
+        }
+        .onDisappear {
+            guide.cancel()
         }
         // Connecting GitHub from the prompt loads the pull request.
         .onChange(of: github?.account) { (_: GitHubAccount?, account: GitHubAccount?) in

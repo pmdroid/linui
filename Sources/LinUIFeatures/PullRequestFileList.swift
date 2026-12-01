@@ -1,4 +1,5 @@
 import GitHubAPI
+import LinUIAgent
 import SwiftUI
 
 /// Title, state, branches, totals and the submitted reviews.
@@ -102,21 +103,51 @@ struct DiffStat: View {
 }
 
 /// The changed files with their +/- counts, comment counts and local
-/// "viewed" checkboxes. `List` only builds the rows on screen.
+/// "viewed" checkboxes, under the Guide's section titles when `groups` is
+/// set. `List` only builds the rows on screen.
 struct PullRequestFileList: View {
     var diff: PullRequestDiff
     var model: PullRequestReviewModel
     @Binding var selection: PullRequestFileDiff.ID?
+    /// The Diff tab's Grouped view: the Guide's sections in order.
+    var groups: [GuideDiffGroup]?
 
     var body: some View {
         List(selection: $selection) {
-            Section("\(diff.files.count) files") {
-                ForEach(diff.files) { file in
-                    row(file)
-                        .tag(file.id)
+            if let groups {
+                ForEach(groups) { (group: GuideDiffGroup) in
+                    Section {
+                        rows(group.files)
+                    } header: {
+                        groupHeader(group)
+                    }
+                }
+            } else {
+                Section("\(diff.files.count) files") {
+                    rows(diff.files)
                 }
             }
         }
+    }
+
+    private func rows(_ files: [PullRequestFileDiff]) -> some View {
+        ForEach(files) { file in
+            row(file)
+                .tag(file.id)
+        }
+    }
+
+    private func groupHeader(_ group: GuideDiffGroup) -> some View {
+        HStack(spacing: 6) {
+            GuideKindLabel(kind: group.kind)
+            Text(group.title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Text("\(group.files.count)")
+                .monospacedDigit()
+        }
+        .help(group.title)
     }
 
     private func row(_ file: PullRequestFileDiff) -> some View {
