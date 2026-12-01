@@ -15,10 +15,10 @@
         static func actions(for inbox: AppInbox) -> DebugExportActions {
             DebugExportActions(
                 export: { ids in
-                    export(inbox: inbox, itemIDs: ids)
+                    Self.export(inbox: inbox, itemIDs: ids)
                 },
                 copy: { id in
-                    copy(inbox: inbox, itemID: id)
+                    Self.copy(inbox: inbox, itemID: id)
                 }
             )
         }
@@ -34,9 +34,9 @@
                         let bundle = try InboxDebugExporter.bundle(input)
                         return (bundle.suggestedFilename, bundle.zipData())
                     }.value
-                    save(data, suggestedName: name, rows: input.items.count)
+                    Self.save(data, suggestedName: name, rows: input.items.count)
                 } catch {
-                    showError(error)
+                    Self.showError(error)
                 }
             }
         }
@@ -54,7 +54,7 @@
                     pasteboard.clearContents()
                     pasteboard.setString(text, forType: .string)
                 } catch {
-                    showError(error)
+                    Self.showError(error)
                 }
             }
         }

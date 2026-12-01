@@ -28,10 +28,10 @@ enum DebugLog {
         await Task.detached(priority: .utility) {
             do {
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
-                let predicate = NSPredicate(format: "subsystem == %@", subsystem)
+                let predicate = NSPredicate(format: "subsystem == %@", DebugLog.subsystem)
                 var lines: [String] = []
                 for case let entry as OSLogEntryLog in try store.getEntries(matching: predicate) {
-                    lines.append(line(for: entry))
+                    lines.append(DebugLog.line(for: entry))
                 }
                 return Array(lines.suffix(limit))
             } catch {
