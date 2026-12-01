@@ -18,9 +18,17 @@ public struct LiveWindowsSettings {
     /// Open links in embedded Chrome. Only matters while the switch is on.
     public static let opensLinksInChromeKey = "experimental.liveWindows.openLinksInChrome"
     public static let opensLinksInChromeDefault = true
+    /// Panel width, tile split, zoom, hidden, collapsed and popped-out apps.
+    public static let layoutKey = "experimental.liveWindows.layout"
+    /// Set once LinUI has asked macOS for Accessibility, on a first
+    /// interaction with a picture.
+    public static let accessibilityRequestedKey = "experimental.liveWindows.accessibilityRequested"
+    public static let inputDeliveryKey = "experimental.liveWindows.inputDelivery"
 
-    /// Frames per second a stream delivers at most.
+    /// Frames per second a stream delivers at most while nobody interacts.
     public static let framesPerSecond = 15
+    /// Frames per second while you click or type in a picture.
+    public static let interactiveFramesPerSecond = 60
 
     private let defaults: UserDefaults
 
@@ -60,6 +68,25 @@ public struct LiveWindowsSettings {
     public var permissionRequested: Bool {
         get { defaults.bool(forKey: Self.permissionRequestedKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.permissionRequestedKey) }
+    }
+
+    public var accessibilityRequested: Bool {
+        get { defaults.bool(forKey: Self.accessibilityRequestedKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.accessibilityRequestedKey) }
+    }
+
+    /// Background posting until changed.
+    public var inputDelivery: LiveInputDelivery {
+        get {
+            defaults.string(forKey: Self.inputDeliveryKey)
+                .flatMap(LiveInputDelivery.init(rawValue:)) ?? .background
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.inputDeliveryKey) }
+    }
+
+    public var layout: LiveWindowsLayout {
+        get { decode(LiveWindowsLayout.self, forKey: Self.layoutKey) ?? LiveWindowsLayout() }
+        nonmutating set { encode(newValue, forKey: Self.layoutKey) }
     }
 
     /// The last window picked per watched app id.

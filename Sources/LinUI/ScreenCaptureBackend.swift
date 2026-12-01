@@ -68,8 +68,8 @@
             captures[tileID] = capture
         }
 
-        func resizeStream(tileID: String, size: LivePixelSize) async {
-            await captures[tileID]?.resize(size)
+        func resizeStream(tileID: String, size: LivePixelSize, framesPerSecond: Int) async {
+            await captures[tileID]?.resize(size, framesPerSecond: framesPerSecond)
         }
 
         func stopStream(tileID: String) async {
@@ -147,7 +147,10 @@
                     isOnScreen: window.isOnScreen,
                     width: Double(window.frame.width),
                     height: Double(window.frame.height),
-                    layer: window.windowLayer
+                    layer: window.windowLayer,
+                    // Top-left origin, the space CGEvent locations use.
+                    originX: Double(window.frame.minX),
+                    originY: Double(window.frame.minY)
                 )
             }
             return LiveWindowContent(apps: apps, windows: windows)
@@ -170,10 +173,11 @@
             scStream = newStream
         }
 
-        func resize(_ size: LivePixelSize) async {
+        func resize(_ size: LivePixelSize, framesPerSecond: Int) async {
             guard let running = scStream else {
                 return
             }
+            self.framesPerSecond = framesPerSecond
             let configuration = Self.configuration(size, framesPerSecond: framesPerSecond)
             try? await running.updateConfiguration(configuration)
         }
@@ -188,7 +192,10 @@
             try? await running.stopCapture()
         }
 
-        /// Panel-sized, throttled, no cursor, no audio.
+        /// View-sized, throttled, no cursor, no audio. The window is scaled
+        /// to fit keeping its aspect ratio, so after it is resized it sits
+        /// letterboxed in the frame until the next resize, and
+        /// `LiveStreamGeometry` lines the picture up with it.
         private static func configuration(
             _ size: LivePixelSize,
             framesPerSecond: Int
@@ -196,6 +203,8 @@
             let configuration = SCStreamConfiguration()
             configuration.width = size.width
             configuration.height = size.height
+            configuration.scalesToFit = true
+            configuration.preservesAspectRatio = true
             configuration.minimumFrameInterval = CMTime(
                 value: 1,
                 timescale: CMTimeScale(max(framesPerSecond, 1))

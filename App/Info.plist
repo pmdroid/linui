@@ -45,6 +45,8 @@
   <true/>
   <key>NSScreenCaptureUsageDescription</key>
   <string>LinUI shows a live picture of the windows you choose (Settings › Experimental › Live windows) inside LinUI. It doesn't record to disk and doesn't send frames off this Mac.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>LinUI sends your clicks, scrolls and typing in a live window picture (Settings › Experimental › Live windows) to that window. It asks only when you first click in a picture, and nothing is sent anywhere else.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>

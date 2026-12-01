@@ -54,8 +54,8 @@ public protocol LiveWindowBackend: AnyObject {
         _ request: LiveStreamRequest,
         onStop: @escaping @Sendable (String?) -> Void
     ) async throws
-    /// Changes the size a running stream captures at.
-    func resizeStream(tileID: String, size: LivePixelSize) async
+    /// Changes the size and frame rate a running stream captures at.
+    func resizeStream(tileID: String, size: LivePixelSize, framesPerSecond: Int) async
     /// Stops the tile's stream and releases it.
     func stopStream(tileID: String) async
     /// Brings the app (and, where possible, the window) to the front.
@@ -75,8 +75,9 @@ public enum LiveWindowsPermission: Equatable, Sendable {
 
 /// What a tile of the panel shows.
 public enum LiveWindowStatus: Equatable, Sendable {
-    /// Panel collapsed or off screen, LinUI inactive, or no permission:
-    /// nothing is captured.
+    /// Panel collapsed or off screen, LinUI inactive, the tile hidden or
+    /// collapsed, its overlay not visible, or no permission: nothing is
+    /// captured.
     case paused
     /// Looking up the app and its windows. Ends with any of the others.
     case looking

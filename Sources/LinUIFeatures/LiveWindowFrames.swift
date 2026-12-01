@@ -37,19 +37,38 @@
     }
 
     /// Shows the Live windows panel beside the content when Settings ›
-    /// Experimental › Live windows is on.
+    /// Experimental › Live windows is on. The bar between them sets the
+    /// panel's width.
     struct LiveWindowsColumn: ViewModifier {
         @Environment(LiveWindowsController.self) private var liveWindows: LiveWindowsController?
+        /// The panel's width when the drag started.
+        @State private var dragStartWidth: Double?
 
         func body(content: Content) -> some View {
             HStack(spacing: 0) {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let liveWindows, liveWindows.showsPanel {
-                    Divider()
+                    if liveWindows.isPanelExpanded {
+                        widthSplitter(liveWindows)
+                    } else {
+                        Divider()
+                    }
                     LiveWindowsPanel(liveWindows: liveWindows)
                 }
             }
+        }
+
+        private func widthSplitter(_ liveWindows: LiveWindowsController) -> some View {
+            LiveSplitter(axis: .horizontal) { translation in
+                let start = dragStartWidth ?? liveWindows.layout.panelWidth
+                dragStartWidth = start
+                liveWindows.setPanelWidth(start - translation, save: false)
+            } onEnd: {
+                dragStartWidth = nil
+                liveWindows.saveLayout()
+            }
+            .help("Drag to resize the Live windows panel")
         }
     }
 #endif

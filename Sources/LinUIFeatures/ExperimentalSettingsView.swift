@@ -44,6 +44,9 @@
                     }
                 }
                 linksSection
+                if liveWindows.isArmed {
+                    LiveWindowsInteractionSection(liveWindows: liveWindows)
+                }
                 appsSection
                 Section {
                     Text(LiveWindowsCopy.privacyNote)
@@ -206,11 +209,74 @@
         }
     }
 
+    /// Accessibility, which clicking and typing in a picture needs, and how
+    /// events are delivered. Shown while the switch is on; checking doesn't
+    /// prompt.
+    private struct LiveWindowsInteractionSection: View {
+        let liveWindows: LiveWindowsController
+        @Environment(\.openURL) private var openURL
+
+        var body: some View {
+            Section {
+                LabeledContent("Accessibility") {
+                    Text(status)
+                        .foregroundStyle(.secondary)
+                }
+                Picker("Send clicks and keys", selection: Binding(
+                    get: { liveWindows.inputDelivery },
+                    set: { liveWindows.setInputDelivery($0) }
+                )) {
+                    Text("In the background").tag(LiveInputDelivery.background)
+                    Text("Raise the window briefly").tag(LiveInputDelivery.raiseWindow)
+                }
+                Button("Open Accessibility Settings") {
+                    openURL(LiveWindowsCopy.accessibilitySettingsURL)
+                }
+            } header: {
+                Text("Interaction")
+            } footer: {
+                Text(LiveWindowsCopy.interactionNote)
+                    .foregroundStyle(.secondary)
+            }
+            .onAppear {
+                liveWindows.checkInputPermission()
+            }
+        }
+
+        private var status: String {
+            switch liveWindows.inputPermission {
+            case .granted:
+                "Allowed: clicks and keys in a picture go to its window"
+            case .denied:
+                "Off: pictures are view-only"
+            case .notRequested, .unknown:
+                "Asked the first time you click in a picture"
+            }
+        }
+    }
+
     /// The words Settings and the panel use.
     enum LiveWindowsCopy {
         static let summary = "Experimental. Shows live pictures of Google Chrome, Grok Bot and the other "
-            + "apps below in a panel beside the issue, so you can watch them while you review. "
-            + "Click a picture to bring that app to the front."
+            + "apps below in a panel beside the issue, so you can watch and use them while you review. "
+            + "Click a picture to click, scroll and type in that window; Esc gives the keyboard back. "
+            + "Pop a picture out into a floating window that stays on top."
+
+        static let interactionNote = "In the background, LinUI posts your clicks, scrolls and keys to the "
+            + "app without bringing it forward. Some apps ignore events while they aren't active: the "
+            + "fallback raises the window for each click or key and gives focus back to LinUI when you "
+            + "pause. Menus and pop-ups the app opens appear at its real window, not in the picture."
+
+        static func accessibilityReason(_ app: String) -> String {
+            "To send your clicks, scrolls and typing in this picture to \(app), LinUI needs Accessibility. "
+                + "macOS asks once; you can turn it off in System Settings › Privacy & Security › "
+                + "Accessibility. Without it the picture stays view-only and a click brings \(app) forward."
+        }
+
+        /// System Settings › Privacy & Security › Accessibility.
+        static let accessibilitySettingsURL = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        )!
 
         static let linksNote = "Links you click in LinUI open in Google Chrome in the background and show "
             + "in the panel, so you stay in LinUI. ⌘-click opens the default browser; ⌥-click opens "
@@ -220,9 +286,11 @@
             + "windows inside LinUI. It doesn't record to disk and doesn't send frames off this Mac."
 
         static let privacyNote = "Off by default. When on, LinUI captures only the chosen window of each "
-            + "watched app, about 15 times a second, at the size of the panel. Frames are drawn in the "
-            + "panel and dropped; they are never saved or sent anywhere. Capture stops when the panel "
-            + "is collapsed or closed, when LinUI isn't the active app, and when this switch is off."
+            + "watched app, about 15 times a second (60 while you interact with it), at the size it is "
+            + "shown. Frames are drawn and dropped; they are never saved or sent anywhere. Capture stops "
+            + "when the panel is collapsed or closed, when LinUI isn't the active app, when an app is "
+            + "hidden, and when this switch is off. A popped-out window keeps capturing while it is "
+            + "visible. Clicks and keys go only to the window you are interacting with."
 
         /// System Settings › Privacy & Security › Screen & System Audio Recording.
         static let screenRecordingSettingsURL = URL(
