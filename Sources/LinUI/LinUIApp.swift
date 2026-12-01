@@ -25,7 +25,8 @@ struct LinUIApp: App {
             clientID: config.linearClientID,
             transport: URLSessionTransport()
         )
-        // One Keychain item, token store and offline cache per Linear workspace.
+        // One token store and offline cache per Linear workspace. Their tokens
+        // and the GitHub credential share one Keychain item, read once.
         let grants = LinearWorkspaceGrants(vault: KeychainTokenVault(), client: client)
         let workspaces = LinearWorkspaces(grants: grants, caches: SwiftDataWorkspaceCaches())
         // PKCE with the public client ID; the token exchange sends no secret.

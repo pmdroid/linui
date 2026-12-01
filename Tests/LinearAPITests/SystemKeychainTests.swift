@@ -31,5 +31,24 @@
             try item.delete()
             #expect(try item.read() == nil)
         }
+
+        /// A test runner has no keychain access group, so this exercises the
+        /// login keychain fallback an ad-hoc build uses.
+        @Test func combinedItemRoundTripWithoutTheAccessGroup() throws {
+            let first = KeychainCredentials(backend: SystemKeychain(), service: service, legacyServices: [])
+            defer { try? first.item.delete() }
+
+            try first.write(Data("tokens".utf8), service: "linear", account: "org-1")
+            try first.write(Data("credential".utf8), service: "github", account: "github")
+
+            let relaunched = KeychainCredentials(
+                backend: SystemKeychain(),
+                service: service,
+                legacyServices: []
+            )
+            #expect(try relaunched.accounts(service: "linear") == ["org-1"])
+            #expect(try relaunched.read(service: "github", account: "github") == Data("credential".utf8))
+            #expect(try relaunched.item.readLocated()?.location == .login)
+        }
     }
 #endif

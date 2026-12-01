@@ -4,19 +4,24 @@
 
     /// The Security framework behind `KeychainItem`.
     ///
-    /// Login keychain items (macOS) get an access list that a rebuilt LinUI
-    /// can read:
-    /// - A team-signed build trusts its own designated requirement (bundle
-    ///   ID and team), which stays the same across builds.
-    /// - An ad-hoc build (`mise run build`, `codesign --sign -`) has no
-    ///   stable requirement: its only identity is the code hash, which every
-    ///   rebuild changes. Its items let any app of this user decrypt them
-    ///   without a prompt, like `security add-generic-password -A`, so the
-    ///   sign-in survives rebuilds. Release builds are team-signed and never
-    ///   do this.
+    /// Data protection items (macOS builds with LinUI's keychain access
+    /// group, and iOS) have no per-app access list, so reading them never
+    /// shows the keychain password prompt. They stay readable after first
+    /// unlock on this device only, and live in the build's default access
+    /// group, `W363QN58YY.com.pmdroid.linui` on macOS. A build without the
+    /// entitlement gets `errSecMissingEntitlement` (-34018).
     ///
-    /// Data protection items (iOS, and older macOS builds) stay readable
-    /// after first unlock on this device only.
+    /// Login keychain items (macOS builds without the access group) get an
+    /// access list:
+    /// - A team-signed build trusts its own designated requirement (bundle
+    ///   ID and team), which stays the same across builds, so Always Allow
+    ///   lasts.
+    /// - An ad-hoc build (`codesign --sign -`) has no stable requirement:
+    ///   its only identity is the code hash, which every rebuild changes. Its
+    ///   items let any app decrypt them, like `security add-generic-password
+    ///   -A`, but macOS still ties them to the writing binary through the
+    ///   item's partition list, so the next ad-hoc build is asked again.
+    ///   `KeychainCredentials` keeps that to one prompt per launch.
     public struct SystemKeychain: KeychainBackend {
         /// Stored in `kSecAttrGeneric` on login items written with the
         /// current access list. Items without it are from older builds.
@@ -292,13 +297,6 @@
         /// An item in the system Keychain.
         init(service: String, account: String, label: String) {
             self.init(service: service, account: account, label: label, backend: SystemKeychain())
-        }
-    }
-
-    public extension KeychainService {
-        /// A service in the system Keychain.
-        init(service: String, label: String) {
-            self.init(service: service, label: label, backend: SystemKeychain())
         }
     }
 #endif

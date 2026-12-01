@@ -28,3 +28,6 @@ Config/oauth.local.json
 # mise
 .mise/
 mise.local.toml
+
+# Local macOS development provisioning profile (see README › Keychain)
+Config/*.provisionprofile

@@ -27,7 +27,8 @@ public enum WorkspaceGrantEvent: Equatable, Sendable {
 }
 
 /// Every Linear workspace the user is signed in to, each with its own OAuth
-/// grant, `TokenStore` and Keychain item (account = workspace id).
+/// grant, `TokenStore` and entry in the combined Keychain item
+/// (`KeychainCredentials`, account = workspace id).
 ///
 /// - `restore()` loads every stored item at launch, including the one item
 ///   older builds kept under `KeychainTokenPersistence.legacyAccount`. That

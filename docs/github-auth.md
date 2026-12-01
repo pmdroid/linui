@@ -9,7 +9,7 @@ LinUI signs in with a **GitHub App user access token, obtained through the OAuth
 - The app sends only its client ID. GitHub doesn't require a client secret for the device flow, or for refreshing a token that came from it, so nothing secret ships in the binary.
 - The token can do only what both the GitHub App and the user can do, and only in repositories where the app is installed.
 - With token expiration on (GitHub's default for new apps), the access token lasts 8 hours and the single-use refresh token lasts 6 months. LinUI refreshes the access token shortly before it expires.
-- The token and the GitHub account (login, name, avatar) are one Keychain item: service `com.pmdroid.linui.github-oauth`, account `github`, named "LinUI GitHub sign-in". On macOS it is in the login keychain, next to the Linear item (`com.pmdroid.linui.linear-oauth`), and signing out of one leaves the other alone. README › Keychain describes the access list and the migration from the data protection keychain.
+- The token and the GitHub account (login, name, avatar) are one entry (service `com.pmdroid.linui.github-oauth`, account `github`) in LinUI's combined Keychain item, next to the Linear tokens. Signing out of one leaves the other alone. README › Keychain describes where the item lives (the data protection keychain in builds signed with the team's profile), the one read per launch, and the migration from the old per-service items.
 - GitHub is optional. Without it, the inbox and issue detail work as before, and an issue's Review tab (enabled when the issue has linked pull requests) shows a Connect GitHub prompt under them.
 
 ## Options compared
