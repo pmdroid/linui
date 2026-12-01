@@ -2,12 +2,17 @@
 
 import PackageDescription
 
-// Library modules build on any Swift 6 host. The SwiftUI app is compiled only
-// on macOS, where the platform SDK exists, so `swift test` stays headless.
-// LinearGraphQL (Apollo-generated models and LinearClient) is macOS-only too:
-// apollo-ios does not build on Linux (see README, GraphQL client).
-// `.macOS(.v14)` is the app's deployment target; it does not stop Linux hosts
-// from building the Foundation-only libraries.
+// Library modules build on any Swift 6 host. The SwiftUI layer is compiled only
+// when the manifest is read on a Mac, where the Apple SDKs exist, so `swift test`
+// stays headless on Linux. LinearGraphQL (Apollo-generated models and
+// LinearClient) is Apple-only too: apollo-ios does not build on Linux (see
+// README, GraphQL client). `.macOS(.v14)` and `.iOS(.v17)` are the app's
+// deployment targets; they do not stop Linux hosts from building the
+// Foundation-only libraries.
+//
+// The macOS app is the `LinUI` executable below. The iOS app is the Xcode
+// project generated from `iOS/project.yml`: it compiles the same
+// `Sources/LinUI` entry point and links `LinUIFeatures` from this package.
 
 var products: [Product] = [
     .library(name: "LinUICore", targets: ["LinUICore"]),
@@ -89,6 +94,7 @@ let package = Package(
     name: "LinUI",
     platforms: [
         .macOS(.v14),
+        .iOS(.v17),
     ],
     products: products,
     dependencies: [

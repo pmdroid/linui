@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import GitHubAPI
 import LinearAPI
@@ -6,12 +5,19 @@ import LinUICore
 import LinUIFeatures
 import SwiftUI
 
+/// The app on every platform. SwiftPM builds it as the macOS executable; the
+/// Xcode project from `iOS/project.yml` builds it for iPhone and iPad.
+/// AppKit pieces (menu bar, Dock, activation) are in `MacAppSupport.swift`,
+/// background refresh in `AppRefreshScheduler.swift`.
 @main
 struct LinUIApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #if os(macOS)
+        @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
     @State private var inbox: AppInbox
     @State private var github: GitHubConnection
     @State private var notifier: InboxNotifier
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let config = Self.oauthConfig()
@@ -36,16 +42,19 @@ struct LinUIApp: App {
         // Created here, before launch finishes, so the notification delegate
         // is in place when a banner click is what launched the app.
         let notifier = InboxNotifier { url in
-            MainWindowScene.open(url)
+            Self.openInboxLink(url)
         }
         _notifier = State(initialValue: notifier)
         Task { await notifier.start() }
 
         // Sign-in restore, polling and token refresh start here rather than in
-        // the window, so they keep running after the window closes.
+        // the window, so they keep running after the window closes, and an iOS
+        // background refresh launch has an inbox to poll.
         let inbox = AppInbox(session: session, notifier: notifier)
         inbox.start()
-        AppActivityObserver.shared.observe(inbox)
+        #if os(macOS)
+            AppActivityObserver.shared.observe(inbox)
+        #endif
         _inbox = State(initialValue: inbox)
     }
 
@@ -54,13 +63,16 @@ struct LinUIApp: App {
             RootView(inbox: inbox)
                 .environment(github)
                 .environment(notifier)
+            #if os(macOS)
                 .onAppear {
                     MainWindowScene.didOpen()
                 }
                 .onDisappear {
                     MainWindowScene.didClose()
                 }
+            #endif
         }
+        #if os(macOS)
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(after: .appSettings) {
@@ -72,19 +84,54 @@ struct LinUIApp: App {
             InboxCommands()
             InboxActionCommands()
         }
-
-        MenuBarExtra {
-            MenuBarContent(inbox: inbox)
-        } label: {
-            MenuBarLabel(inbox: inbox)
+        #else
+        .commands {
+            // iPad with a hardware keyboard: the same shortcuts as on the Mac.
+            InboxCommands()
+            InboxActionCommands()
         }
-        .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView(session: inbox.session)
-                .environment(github)
-                .environment(notifier)
+        .onChange(of: scenePhase, initial: true) { (_: ScenePhase, phase: ScenePhase) in
+            // On iOS the scene phase is the app's activity: polls run on the
+            // fast interval while LinUI is on screen.
+            inbox.setAppActive(phase == .active)
+            if phase == .background {
+                AppRefreshScheduler.submit(earliest: inbox.nextBackgroundRefreshDate())
+            }
         }
+        .backgroundTask(.appRefresh(BackgroundRefreshPolicy.taskIdentifier)) { [inbox] in
+            // iOS gives the task about 30 seconds and cancels it after that;
+            // a cancelled request counts as a failed poll.
+            let next = await inbox.refreshInBackground()
+            AppRefreshScheduler.submit(earliest: next)
+        }
+        #endif
+
+        #if os(macOS)
+            MenuBarExtra {
+                MenuBarContent(inbox: inbox)
+            } label: {
+                MenuBarLabel(inbox: inbox)
+            }
+            .menuBarExtraStyle(.window)
+
+            Settings {
+                SettingsView(session: inbox.session)
+                    .environment(github)
+                    .environment(notifier)
+            }
+        #endif
+    }
+
+    /// Opens a `linui://inbox[/<id>]` link from a notification. On macOS it
+    /// brings a window forward, creating one if every window is closed. On
+    /// iOS the scene's `onOpenURL` gets it.
+    @MainActor
+    private static func openInboxLink(_ url: URL) {
+        #if os(macOS)
+            MainWindowScene.open(url)
+        #else
+            AppLinks.open(url)
+        #endif
     }
 
     /// `Scripts/build.sh` copies `Config/oauth.json` into the app bundle when
@@ -98,100 +145,5 @@ struct LinUIApp: App {
             return .placeholder
         }
         return config
-    }
-}
-
-/// Keeps LinUI running as a menu bar app when its last window closes.
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
-        false
-    }
-}
-
-/// The main window's Dock presence. With every inbox window closed, LinUI
-/// leaves the Dock and the app switcher and lives in the menu bar; opening a
-/// window brings both back.
-@MainActor
-enum MainWindowScene {
-    private static var openCount = 0
-
-    static func didOpen() {
-        openCount += 1
-        NSApp.setActivationPolicy(.regular)
-    }
-
-    static func didClose() {
-        openCount = max(openCount - 1, 0)
-        if openCount == 0 {
-            NSApp.setActivationPolicy(.accessory)
-        }
-    }
-
-    /// Opens a `linui://inbox[/<id>]` link. Launch Services hands it to the
-    /// open window, or to a new one when every window is closed, and the
-    /// window selects the row.
-    static func open(_ url: URL) {
-        NSApp.setActivationPolicy(.regular)
-        _ = NSWorkspace.shared.open(url)
-        NSApp.activate()
-    }
-}
-
-/// The popover's contents, with the window and AppKit actions it needs.
-struct MenuBarContent: View {
-    let inbox: AppInbox
-    @Environment(\.openSettings) private var openSettings
-
-    var body: some View {
-        MenuBarPopover(
-            inbox: inbox,
-            actions: MenuBarActions(
-                openItem: { id in
-                    MainWindowScene.open(InboxDeepLink.url(itemID: id))
-                },
-                openApp: {
-                    MainWindowScene.open(InboxDeepLink.url(itemID: nil))
-                },
-                openSettings: {
-                    NSApp.activate()
-                    openSettings()
-                },
-                quit: {
-                    NSApp.terminate(nil)
-                }
-            )
-        )
-    }
-}
-
-/// Tells the inbox whether LinUI is the active app, which picks the fast or
-/// slow poll interval. `scenePhase` doesn't change when another app takes
-/// focus on macOS, and every window may be closed, so this listens to AppKit.
-@MainActor
-final class AppActivityObserver {
-    static let shared = AppActivityObserver()
-    private var tokens: [any NSObjectProtocol] = []
-
-    func observe(_ inbox: AppInbox) {
-        guard tokens.isEmpty else {
-            return
-        }
-        let center = NotificationCenter.default
-        tokens = [
-            center.addObserver(
-                forName: NSApplication.didBecomeActiveNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
-                MainActor.assumeIsolated { inbox.setAppActive(true) }
-            },
-            center.addObserver(
-                forName: NSApplication.didResignActiveNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
-                MainActor.assumeIsolated { inbox.setAppActive(false) }
-            },
-        ]
     }
 }

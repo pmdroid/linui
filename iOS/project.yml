@@ -1,0 +1,50 @@
+# XcodeGen spec for the iPhone and iPad app. The generated LinUI.xcodeproj is
+# not checked in: run `mise run ios-project` (or `xcodegen generate --spec
+# iOS/project.yml`) on a Mac, then open iOS/LinUI.xcodeproj.
+#
+# The app target compiles the same entry point as the macOS executable
+# (Sources/LinUI) and links the shared modules from the Swift package at the
+# repository root.
+name: LinUI
+options:
+  bundleIdPrefix: com.pmdroid
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  LinUI:
+    path: ..
+targets:
+  LinUI-iOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ../Sources/LinUI
+        group: Sources
+    dependencies:
+      - package: LinUI
+        product: LinUIFeatures
+      - package: LinUI
+        product: LinUICore
+      - package: LinUI
+        product: LinearAPI
+      - package: LinUI
+        product: GitHubAPI
+    settings:
+      base:
+        PRODUCT_NAME: LinUI
+        PRODUCT_BUNDLE_IDENTIFIER: com.pmdroid.linui
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        # iPhone and iPad.
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        CODE_SIGN_STYLE: Automatic
+    scheme: {}

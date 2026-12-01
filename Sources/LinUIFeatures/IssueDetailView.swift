@@ -47,6 +47,7 @@ struct IssueDetailView: View {
         }
         .background(LinUITheme.detail)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .compactNavigationTitle(item?.issueIdentifier ?? "Notification")
     }
 }
 
@@ -60,10 +61,15 @@ struct IssueDetailContent: View {
 
     @State private var snapshot: IssueDetailSnapshot?
     @State private var tab: IssueDetailTab
-    @State private var showsInspector = true
+    /// Nil until the Properties button is used: shown beside the issue in
+    /// regular width, hidden on iPhone, where the inspector is a sheet.
+    @State private var showsInspector: Bool?
     @State private var scrolledToCommentID: String?
 
     @Environment(\.openURL) private var openURL
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     init(
         item: InboxItem,
@@ -103,11 +109,11 @@ struct IssueDetailContent: View {
             if item.issueID != nil {
                 ToolbarItem {
                     Button {
-                        showsInspector.toggle()
+                        showsInspector = !isInspectorShown
                     } label: {
                         Label("Properties", systemImage: "sidebar.right")
                     }
-                    .help(showsInspector ? "Hide properties" : "Show properties")
+                    .help(isInspectorShown ? "Hide properties" : "Show properties")
                 }
             }
         }
@@ -337,9 +343,17 @@ struct IssueDetailContent: View {
 
     private var inspectorBinding: Binding<Bool> {
         Binding(
-            get: { showsInspector && item.issueID != nil },
-            set: { showsInspector = $0 }
+            get: { isInspectorShown && item.issueID != nil },
+            set: { (shown: Bool) in showsInspector = shown }
         )
+    }
+
+    private var isInspectorShown: Bool {
+        #if os(iOS)
+            showsInspector ?? (horizontalSizeClass != .compact)
+        #else
+            showsInspector ?? true
+        #endif
     }
 
     @ViewBuilder

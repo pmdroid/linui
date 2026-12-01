@@ -5,7 +5,8 @@
 .swiftpm/
 Packages/
 
-# Xcode
+# Xcode. The iOS project is generated from iOS/project.yml.
+iOS/*.xcodeproj/
 DerivedData/
 *.xcuserstate
 xcuserdata/

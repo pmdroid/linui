@@ -12,6 +12,7 @@ struct SidebarView: View {
     var reviewsUnreadCount: Int
     var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
+    @Environment(\.openLinUISettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,7 @@ struct SidebarView: View {
         }
         .background(LinUITheme.sidebar)
         .navigationSplitViewColumnWidth(min: 210, ideal: 236, max: 300)
+        .compactNavigationTitle("Inboxes")
     }
 
     private var bucketSelection: Binding<InboxBucketID?> {
@@ -103,6 +105,17 @@ struct SidebarView: View {
             .foregroundStyle(.secondary)
             .help("Refresh now")
             .accessibilityLabel("Refresh inbox")
+            if let openSettings {
+                Button {
+                    openSettings()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Settings")
+            }
             AvatarView(
                 person: Person(id: "viewer", displayName: SampleWorkspace.viewerName, avatarURL: nil),
                 size: 22

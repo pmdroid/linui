@@ -19,23 +19,71 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        TabView(selection: $tab) {
-            GeneralSettingsView()
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(Tab.general)
-            NotificationsSettingsTab()
-                .tabItem { Label("Notifications", systemImage: "bell.badge") }
-                .tag(Tab.notifications)
-            AccountsSettingsView(session: session)
-                .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
-                .tag(Tab.accounts)
-        }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        #if os(macOS)
+            TabView(selection: $tab) {
+                GeneralSettingsView()
+                    .tabItem { Label("General", systemImage: "gearshape") }
+                    .tag(Tab.general)
+                NotificationsSettingsTab()
+                    .tabItem { Label("Notifications", systemImage: "bell.badge") }
+                    .tag(Tab.notifications)
+                AccountsSettingsView(session: session)
+                    .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+                    .tag(Tab.accounts)
+            }
+            .frame(width: 480)
+            .fixedSize(horizontal: false, vertical: true)
+        #else
+            SettingsSheet(session: session)
+        #endif
     }
 }
 
-/// Poll intervals, inbox behaviour and Open at Login.
+#if os(iOS)
+    /// Settings on iPhone and iPad: a sheet with the same pages as the Mac
+    /// window's tabs.
+    struct SettingsSheet: View {
+        let session: AuthSession
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            NavigationStack {
+                List {
+                    NavigationLink {
+                        GeneralSettingsView()
+                            .navigationTitle("General")
+                    } label: {
+                        Label("General", systemImage: "gearshape")
+                    }
+                    NavigationLink {
+                        NotificationsSettingsTab()
+                            .navigationTitle("Notifications")
+                    } label: {
+                        Label("Notifications", systemImage: "bell.badge")
+                    }
+                    NavigationLink {
+                        AccountsSettingsView(session: session)
+                            .navigationTitle("Accounts")
+                    } label: {
+                        Label("Accounts", systemImage: "person.crop.circle")
+                    }
+                }
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+#endif
+
+/// Poll intervals, inbox behaviour and, on macOS, Open at Login.
 struct GeneralSettingsView: View {
     @AppStorage(PollSettings.activeIntervalKey)
     private var activeSeconds = PollConfiguration.default.activeInterval
@@ -152,7 +200,8 @@ struct AccountsSettingsView: View {
             } footer: {
                 if session.state == .signedIn {
                     Text("Signing out revokes LinUI's access at Linear and removes the saved sign-in "
-                        + "and cached inbox data from this Mac. Settings on this page stay.")
+                        +
+                        "and cached inbox data from \(LinUIPlatform.deviceName). Settings on this page stay.")
                         .foregroundStyle(.secondary)
                 }
             }

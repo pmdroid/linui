@@ -136,7 +136,7 @@ public final class AuthSession {
         let leftovers = purgeLocalData()
         state = .signedOut
         if !revoked {
-            notice = "Signed out on this Mac. Linear couldn't be reached to revoke the session."
+            notice = "Signed out on \(LinUIPlatform.deviceName). Linear couldn't be reached to revoke the session."
         } else if !leftovers.isEmpty {
             notice = "Signed out, but some cached files couldn't be deleted."
         } else {
