@@ -5,15 +5,15 @@ import Foundation
 /// Issue rows go to their project, or to No project when the issue has none.
 /// Project rows go to that project. Pull-request rows go to Reviews.
 /// Document, initiative, system, and unknown rows go to Other.
-/// Empty buckets are omitted. All is always present.
+/// Empty buckets are omitted. All is always present, and so is Muted.
+///
+/// `muted` rows (hidden by a mute rule) go to Muted only: they are not in
+/// All, a project, No project, Reviews or Other, so none of those unread
+/// badges count them.
 public enum InboxOrganizer {
-    public static func outline(for items: [InboxItem]) -> InboxOutline {
-        let sorted = items.sorted { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt > rhs.createdAt
-            }
-            return lhs.id < rhs.id
-        }
+    public static func outline(for items: [InboxItem], muted: [InboxItem] = []) -> InboxOutline {
+        let mutedIDs = Set(muted.map(\.id))
+        let sorted = newestFirst(mutedIDs.isEmpty ? items : items.filter { !mutedIDs.contains($0.id) })
 
         var groups: [String: ProjectGroup] = [:]
         var noProject: [InboxItem] = []
@@ -50,8 +50,18 @@ public enum InboxOrganizer {
             projects: projects,
             noProject: bucket(.noProject, name: "No project", items: noProject),
             reviews: bucket(.reviews, name: "Reviews", items: reviews),
-            other: bucket(.other, name: "Other", items: other)
+            other: bucket(.other, name: "Other", items: other),
+            muted: InboxBucket(id: .muted, name: "Muted", items: newestFirst(muted))
         )
+    }
+
+    private static func newestFirst(_ items: [InboxItem]) -> [InboxItem] {
+        items.sorted { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt > rhs.createdAt
+            }
+            return lhs.id < rhs.id
+        }
     }
 
     private enum Destination {
@@ -133,7 +143,7 @@ private extension InboxBucketID {
         switch self {
         case let .project(id):
             id
-        case .all, .noProject, .reviews, .other:
+        case .all, .noProject, .reviews, .other, .muted:
             ""
         }
     }

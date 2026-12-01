@@ -8,26 +8,29 @@ public struct MainWindow: View {
     private let sync: InboxSync
     /// Rows as shown: the latest poll with read, snooze, and archive changes on
     /// top. Shared with the menu bar through `AppInbox`.
-    @State private var controller: InboxController
+    @State var controller: InboxController
     /// Reply drafts live as long as the window, so they survive switching
     /// notifications.
-    @State private var replies: ReplyComposer
+    @State var replies: ReplyComposer
     /// Issue details, loaded when a notification is selected and cached for
     /// the life of the window.
-    @State private var issues: IssueDetailStore
+    @State var issues: IssueDetailStore
     /// Polls GitHub for the Reviews bucket. Nil shows the sample pull requests.
-    @State private var reviewSync: ReviewQueueSync?
+    @State var reviewSync: ReviewQueueSync?
+    /// The account's rules, changed from the Muted bucket. Nil in previews.
+    let rules: InboxRules?
 
     /// GitHub sign-in. Absent in previews.
-    @Environment(GitHubConnection.self) private var github: GitHubConnection?
+    @Environment(GitHubConnection.self) var github: GitHubConnection?
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
-    @State private var bucketID: InboxBucketID
-    @State private var itemID: InboxItem.ID?
+    @State var bucketID: InboxBucketID
+    /// The open row: a notification id, or in Muted a `MutedEntry.ID`.
+    @State var itemID: InboxItem.ID?
     @State private var filters = InboxFilters()
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
@@ -35,13 +38,16 @@ public struct MainWindow: View {
     /// Set while a bucket change made by `reveal(_:)` is applied, so the bucket
     /// change keeps that row selected instead of the bucket's first row.
     @State private var revealedID: InboxItem.ID?
-    @State private var reviewTab: ReviewTab = .reviewRequested
-    @State private var reviewRowID: ReviewRow.ID?
+    @State var reviewTab: ReviewTab = .reviewRequested
+    @State var reviewRowID: ReviewRow.ID?
     /// Seen marks for the sample pull requests, which have no `reviewSync`.
-    @State private var sampleReviewSeen = ReviewSeenMarks()
+    @State var sampleReviewSeen = ReviewSeenMarks()
+    @State var mutedMode: MutedListMode = .byRule
+    /// The rule the Muted bucket's Edit rule… opened.
+    @State var editingRule: InboxRuleDraft?
     /// The column on top when the split view collapses into a stack (iPhone,
     /// iPad Slide Over). Opens on the notification list.
-    @State private var compactColumn = NavigationSplitViewColumn.content
+    @State var compactColumn = NavigationSplitViewColumn.content
 
     /// - Parameters:
     ///   - sync: the polled inbox. `AppInbox` starts and stops it; the window
@@ -56,12 +62,15 @@ public struct MainWindow: View {
     ///     the sample workspace's issues.
     ///   - reviews: kept for the life of the window like `replies`. Nil shows
     ///     sample pull requests in the Reviews bucket.
+    ///   - rules: the rules Show anyway and Edit rule… change. Nil (previews)
+    ///     leaves those actions off.
     public init(
         sync: InboxSync,
         controller: InboxController? = nil,
         replies: ReplyComposer? = nil,
         issues: IssueDetailStore? = nil,
-        reviews: ReviewQueueSync? = nil
+        reviews: ReviewQueueSync? = nil,
+        rules: InboxRules? = nil
     ) {
         let controller = controller ?? InboxController(
             items: sync.items,
@@ -73,6 +82,7 @@ public struct MainWindow: View {
         _replies = State(initialValue: replies ?? .sample())
         _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
         _reviewSync = State(initialValue: reviews)
+        self.rules = rules
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
         _bucketID = State(initialValue: initialBucket)
@@ -82,7 +92,7 @@ public struct MainWindow: View {
     /// The body is split into small, separately typed pieces: as one modifier chain
     /// it was too large for the type checker to finish in time.
     public var body: some View {
-        reviewTracking(deepLinks(selectionTracking(actionChrome(splitView))))
+        ruleEditing(reviewTracking(deepLinks(selectionTracking(actionChrome(splitView)))))
             .modifier(CompactSplitTracking(
                 itemID: $itemID,
                 compactColumn: $compactColumn,
@@ -101,6 +111,7 @@ public struct MainWindow: View {
                 outline: outline,
                 status: sync.status,
                 reviewsUnreadCount: reviewQueue.unreadCount,
+                mutedCount: mutedInbox.count,
                 onRefresh: { sync.refreshNow() },
                 bucketID: $bucketID.showing(.content, in: $compactColumn)
             )
@@ -112,11 +123,13 @@ public struct MainWindow: View {
         .navigationSplitViewStyle(.balanced)
     }
 
-    /// The Reviews bucket lists GitHub pull requests; every other bucket lists
-    /// Linear notifications.
+    /// The Reviews bucket lists GitHub pull requests, Muted lists what the
+    /// rules hide, and every other bucket lists Linear notifications.
     @ViewBuilder
     private func contentView(_ outline: InboxOutline) -> some View {
-        if bucketID == .reviews {
+        if bucketID == .muted {
+            mutedList
+        } else if bucketID == .reviews {
             ReviewsListView(
                 queue: reviewQueue,
                 status: reviewSync?.status,
@@ -138,6 +151,8 @@ public struct MainWindow: View {
     private var detailView: some View {
         if bucketID == .reviews {
             ReviewPaneView(row: selectedReviewRow)
+        } else if bucketID == .muted {
+            detailToolbar(mutedDetail)
         } else {
             detailToolbar(IssueDetailView(item: selectedItem, store: issues, replies: replies))
         }
@@ -222,6 +237,7 @@ public struct MainWindow: View {
             }
             .onChange(of: itemID) { (_: InboxItem.ID?, newID: InboxItem.ID?) in
                 _ = controller.didOpen(id: newID, autoMarkRead: autoMarkRead)
+                openMutedReview(newID)
             }
     }
 
@@ -262,66 +278,8 @@ public struct MainWindow: View {
         itemID = id
     }
 
-    /// Runs the GitHub poller, feeds it the Linear inbox for read state, and
-    /// opens review rows. Restarts the poller when the GitHub account changes,
-    /// so connecting loads pull requests at once.
-    private func reviewTracking(_ content: some View) -> some View {
-        content
-            .task(id: github?.account?.login) {
-                await reviewSync?.run()
-            }
-            .onAppear {
-                reviewSync?.setRules(controller.rules)
-                reviewSync?.updateNotifications(controller.items)
-            }
-            .onChange(of: controller.rules) { (_: [InboxRule], rules: [InboxRule]) in
-                reviewSync?.setRules(rules)
-            }
-            .onChange(of: controller.items) { (_: [InboxItem], items: [InboxItem]) in
-                reviewSync?.updateNotifications(items)
-            }
-            .onChange(of: reviewTab) { (_: ReviewTab, newTab: ReviewTab) in
-                let rows: [ReviewRow] = reviewQueue.rows(for: newTab)
-                if let reviewRowID, rows.contains(where: { $0.id == reviewRowID }) {
-                    return
-                }
-                reviewRowID = nil
-            }
-            .onChange(of: reviewRowID) { (_: ReviewRow.ID?, newID: ReviewRow.ID?) in
-                if let newID {
-                    openReview(newID)
-                }
-            }
-    }
-
-    /// The Reviews bucket after the inbox rules ran.
-    private var reviewQueue: ReviewQueue {
-        if let reviewSync {
-            return reviewSync.queue
-        }
-        let sample: ReviewQueue = SampleWorkspace.reviewQueue(seen: sampleReviewSeen)
-        return InboxRuleEngine.filter(sample, rules: controller.rules).visible
-    }
-
-    private var selectedReviewRow: ReviewRow? {
-        reviewRowID.flatMap { reviewQueue.row(id: $0) }
-    }
-
-    /// Selecting a row opens its review pane, marks the pull request seen, and
-    /// marks its linked Linear review notifications read. Rows are never
-    /// selected automatically, so only an explicit open counts.
-    private func openReview(_ rowID: ReviewRow.ID) {
-        if let reviewSync {
-            for notificationID in reviewSync.markSeen(rowID: rowID) {
-                _ = controller.setRead(true, id: notificationID)
-            }
-        } else if let row: ReviewRow = reviewQueue.row(id: rowID) {
-            sampleReviewSeen.markSeen(row.pullRequest, at: Date())
-        }
-    }
-
     /// True while the split view is collapsed into a stack (iPhone).
-    private var isCompact: Bool {
+    var isCompact: Bool {
         #if os(iOS)
             horizontalSizeClass == .compact
         #else
@@ -332,7 +290,10 @@ public struct MainWindow: View {
     /// Columns open the first row of an inbox; a stack opens none, so it
     /// stays on the list.
     private func firstItem(in bucket: InboxBucketID) -> InboxItem.ID? {
-        isCompact ? nil : visibleItems(in: bucket).first?.id
+        if isCompact {
+            return nil
+        }
+        return bucket == .muted ? firstMutedEntry : visibleItems(in: bucket).first?.id
     }
 
     /// A filter change can hide the open row. Stay near it instead of jumping to the top.
@@ -365,7 +326,7 @@ public struct MainWindow: View {
         controller.dismissFailure()
     }
 
-    private var handlers: InboxActionHandlers {
+    var handlers: InboxActionHandlers {
         InboxActionHandlers(
             toggleRead: { id in _ = controller.toggleRead(id: id) },
             snooze: { id, preset in
@@ -410,7 +371,11 @@ public struct MainWindow: View {
     }
 
     /// Selects the next row before the current one leaves the list.
-    private func moveSelection(awayFrom removed: Set<InboxItem.ID>) {
+    func moveSelection(awayFrom removed: Set<InboxItem.ID>) {
+        if bucketID == .muted {
+            itemID = mutedInbox.next(after: itemID, mode: mutedMode, removing: removed)
+            return
+        }
         itemID = InboxSelection.next(after: itemID, in: visibleItems(in: bucketID), removing: removed)
     }
 

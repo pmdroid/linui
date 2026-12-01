@@ -176,7 +176,7 @@ Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `cate
 - a project update goes to that project
 - document, initiative, system, and unknown rows go to **Other**
 
-**All** lists every row. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden, except **Reviews**, which lists GitHub pull requests (below). Each unread badge counts the unread rows in that bucket's list.
+**All** lists every row a mute rule doesn't hide. Projects are sorted by their newest notification. Each one shows the project's emoji icon, or a dot in the project color when the icon is one of Linear's named icons. Buckets without rows are hidden, except **Reviews**, which lists GitHub pull requests (below), and **Muted**, which lists what the mute rules hide (see Inbox rules). Each unread badge counts the unread rows in that bucket's list.
 
 Linear pull-request notifications stay in **All**. Their `pullRequestId` is opaque and no public query resolves it, so they can't be matched to a pull request.
 
@@ -376,12 +376,24 @@ Local rules hide or archive notifications before LinUI shows them. **Settings �
 
 A rule matches on any mix of Linear's notification `type` (such as `issueStatusChanged`), LinUI's kind, project, Linear team, actor, bot actors, labels and how a review request reached you. Each condition that is set must match, and a condition the row has no data for doesn't match, so the row stays visible. A rule without conditions matches nothing. The inbox query loads each issue's `team` and its first 10 `labels` for this.
 
-- **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications. Turning the rule off brings them back.
+- **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications, and move to **Muted** (below). Turning the rule off brings them back.
 - **Archive in Linear** sends `notificationArchive` once per row, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
 
 The built-in rule, **Team and CODEOWNERS review requests**, is on by default. It can be edited or turned off but not deleted. It hides Review requested rows that reached you only through a GitHub team. A request that also names you stays, and so does any request LinUI can't classify. Linear's own review-request notifications can't be classified through its public API, so they always stay. Linear › Settings › Account › Code & reviews › **GitHub team review requests** stops them at the source.
 
-`InboxRules` saves the rules with the Linear user id under `account.inboxRules` in `UserDefaults`. Sign-out deletes them with the other account data, and a different user starts from the defaults. The model and evaluator (`InboxRule`, `InboxRuleEngine`) are in `LinUICore/Filters` and tested on Linux.
+### Muted
+
+The **Muted** bucket in the sidebar lists every row a mute rule hides, Linear notifications and GitHub Review requested rows together, so nothing a rule hides is lost. Its number is how many rows are muted, not an unread count, and no other badge counts them. The menu bar doesn't show Muted. The list groups rows by the rule that hid them (**By rule**) or shows them newest first (**All**).
+
+Opening a muted row shows the full message and issue, or the pull request, under a **Muted by rule** card that names the rule and says why it matched:
+
+- **Show anyway** puts this one row back in its inbox and leaves the rule on for every other row. The exception is saved with the rules (`InboxRules.shownAnyway`, at most 500).
+- **Unmute and turn off rule** turns the rule off, which brings back every row it hid.
+- **Edit rule…** opens the rule editor in the main window.
+
+Read, snooze and archive work on muted Linear rows as anywhere else, from the toolbar, the context menu and the keyboard. Rows an **Archive in Linear** rule matches are not in Muted: they are archived in Linear like any other notification. With nothing muted, the list explains what Muted is for, and **Edit Rules…** (also Return) opens **Settings › Filters**.
+
+`InboxRules` saves the rules with the Linear user id under `account.inboxRules` in `UserDefaults`. Sign-out deletes them with the other account data, and a different user starts from the defaults. The model, the evaluator and the Muted list model (`InboxRule`, `InboxRuleEngine`, `MutedInbox`) are in `LinUICore/Filters` and tested on Linux.
 
 ## Diff syntax highlighting
 

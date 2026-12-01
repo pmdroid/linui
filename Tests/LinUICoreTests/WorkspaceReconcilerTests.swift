@@ -199,7 +199,7 @@ struct CacheRecordTests {
     }
 
     @Test func bucketKeysRoundTrip() {
-        let ids: [InboxBucketID] = [.all, .project("p:1"), .noProject, .reviews, .other]
+        let ids: [InboxBucketID] = [.all, .project("p:1"), .noProject, .reviews, .other, .muted]
         for id in ids {
             #expect(BucketRecord.bucketID(forKey: BucketRecord.key(for: id)) == id)
         }
