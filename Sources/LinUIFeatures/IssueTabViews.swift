@@ -1,3 +1,4 @@
+import GitHubAPI
 import LinUICore
 import SwiftUI
 
@@ -126,18 +127,33 @@ struct IssueOverviewView: View {
     }
 }
 
-/// Linked pull requests, then the GitHub connect prompt or the connected
-/// account. The diff pane builds on the connection.
+/// Linked pull requests, each with Review changes, which opens its diff.
+/// Below them, the GitHub connect prompt or the connected account.
 struct IssueReviewView: View {
-    var pullRequests: [LinkedPullRequest]
+    var detail: IssueDetail
+
+    @Environment(\.reviewsUseSampleData) private var usesSampleData
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(pullRequests) { pullRequest in
-                PullRequestCard(pullRequest: pullRequest)
+            ForEach(detail.linkedPullRequests) { pullRequest in
+                VStack(alignment: .leading, spacing: 6) {
+                    PullRequestCard(pullRequest: pullRequest)
+                    if let ref = PullRequestRef(linked: pullRequest) {
+                        ReviewChangesButton(request: PullRequestWindowRequest(
+                            ref: ref,
+                            issueURL: detail.url,
+                            issueIdentifier: detail.identifier,
+                            usesSampleData: usesSampleData
+                        ))
+                        .controlSize(.small)
+                    }
+                }
             }
-            GitHubReviewStatus()
-                .padding(.top, 4)
+            if !usesSampleData {
+                GitHubReviewStatus()
+                    .padding(.top, 4)
+            }
         }
     }
 }

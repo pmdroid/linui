@@ -101,6 +101,8 @@ public struct RootView: View {
             )
         } else {
             MainWindow(sync: sync, controller: controller)
+                // Pull request diffs come from SamplePullRequest, not GitHub.
+                .environment(\.reviewsUseSampleData, true)
         }
     }
 }

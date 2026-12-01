@@ -109,6 +109,26 @@ struct LinUIApp: App {
         #endif
 
         #if os(macOS)
+            // Review changes opens a pull request's diff here. iOS shows it
+            // in a sheet instead.
+            WindowGroup("Pull Request", for: PullRequestWindowRequest.self) { $request in
+                if let request {
+                    PullRequestWindow(request: request)
+                        .environment(github)
+                        // Counted like inbox windows, so LinUI keeps its Dock
+                        // icon while a diff is open.
+                        .onAppear {
+                            MainWindowScene.didOpen()
+                        }
+                        .onDisappear {
+                            MainWindowScene.didClose()
+                        }
+                }
+            }
+            .defaultSize(width: 1280, height: 860)
+            // linui:// links go to the inbox window, never here.
+            .handlesExternalEvents(matching: [])
+
             MenuBarExtra {
                 MenuBarContent(inbox: inbox)
             } label: {

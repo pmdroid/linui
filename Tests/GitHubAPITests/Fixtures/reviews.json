@@ -1,0 +1,24 @@
+[
+  {
+    "id": 9001,
+    "user": { "login": "jweber" },
+    "body": "Two questions inline.",
+    "state": "COMMENTED",
+    "submitted_at": "2026-11-30T10:00:00Z",
+    "html_url": "https://github.com/northwind/atlas-sync/pull/1287#pullrequestreview-9001"
+  },
+  {
+    "id": 9002,
+    "user": { "login": "priya-r" },
+    "body": "",
+    "state": "CHANGES_REQUESTED",
+    "submitted_at": "2026-11-30T11:00:00Z"
+  },
+  {
+    "id": 9003,
+    "user": { "login": "someone" },
+    "body": null,
+    "state": "SOMETHING_NEW",
+    "submitted_at": null
+  }
+]

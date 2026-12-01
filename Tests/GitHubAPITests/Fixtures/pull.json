@@ -1,0 +1,17 @@
+{
+  "number": 1287,
+  "html_url": "https://github.com/northwind/atlas-sync/pull/1287",
+  "state": "open",
+  "draft": false,
+  "merged": false,
+  "merged_at": null,
+  "title": "fix: resolve conflicts with vector clocks",
+  "body": null,
+  "user": { "login": "maya-chen", "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4" },
+  "head": { "ref": "maya/vector-clocks", "sha": "9f3c2e1" },
+  "base": { "ref": "main", "sha": "1a2b3c4" },
+  "additions": 64,
+  "deletions": 12,
+  "changed_files": 2,
+  "commits": 3
+}

@@ -130,7 +130,7 @@ The data protection keychain needs a code-signed app with a team ID. An ad-hoc b
 
 The Review tab reads pull requests through GitHub, signed in with a GitHub App user token from the device flow. [docs/github-auth.md](docs/github-auth.md) records why this method was chosen over an OAuth App or a fine-grained PAT, how to set up the GitHub App, and how to check access with `Scripts/github-access-check.sh`.
 
-- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt.
+- GitHub is optional. Without it, the inbox and issues work, and an issue's Review tab (shown when it has linked pull requests) lists them above a **Connect GitHub** prompt, and their diffs show the same prompt.
 - `GitHubTokenStore` (in `GitHubAPI`) keeps the token, refresh token, expiry and account as one Keychain item (service `com.pmdroid.linui.github-oauth`), next to the Linear item. It refreshes the 8-hour access token before it expires, with no client secret.
 - **Settings › Accounts › GitHub** shows the connected account and **Sign Out…**, which deletes only the GitHub item.
 
@@ -142,7 +142,7 @@ Sources/LinUICore             Inbox models, bucket grouping, notification kinds,
 Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
 App/LinUI.entitlements        Associated domain for the https sign-in callback
@@ -396,6 +396,22 @@ Select your team under Signing & Capabilities to run it on a device. The menu ba
 - **Background refresh.** `AppInbox` starts at launch on iOS too, so polling runs while the app is open, on the fast interval while it is on screen. When the app moves to the background it asks iOS for a `BGAppRefreshTask` (`com.pmdroid.linui.inbox-refresh`). It asks for no sooner than the background poll interval from Settings, at least 15 minutes, and never inside a rate-limit backoff. When the task runs, `AppInbox.refreshInBackground()` waits up to 10 seconds for the saved sign-in and the offline cache to be restored (iOS may have launched the app just for the task). Then it polls once through the same scheduler (`PollScheduler.pollNow()`), or waits for a poll already running. The poll updates the rows, the SwiftData cache and the local notifications, then the next refresh is requested. iOS decides when the task runs, and skips it in Low Power Mode, with Background App Refresh off, and on the simulator. The Keychain items use `AfterFirstUnlockThisDeviceOnly`, so a refresh works while the phone is locked.
 - **Links.** `iOS/Info.plist` registers `linui://`, so a notification banner opens its row through the scene's `onOpenURL`, as on the Mac.
 - **Sign-in.** The same welcome screen and `WebAuthenticationSession` flow as on the Mac (see Signing in). The localhost listener runs while the sign-in sheet is open, so the development redirect works on the simulator.
+
+## Pull request diff
+
+The issue's **Review** tab lists its linked pull requests, each with **Review changes**. The review pane of a **Reviews** row has the same button. On macOS it opens the pull request in its own window; on iOS it opens a sheet. The pane is read-only. Submitting reviews is PAS-3032.
+
+- **Resolving the PR.** Linear stores a linked PR as an attachment with the URL `https://github.com/{owner}/{repo}/pull/{number}`. `PullRequestRef(linked:)` reads owner, repo and number from that URL, or from the attachment's `repository` metadata and number when the URL has another shape.
+- **Loading.** `PullRequestDiffClient` reads `GET /repos/{o}/{r}/pulls/{n}` first, so a missing or forbidden repository fails after one request. Then it loads `/files`, `/comments` (inline review comments) and `/reviews` in parallel, 100 per page, following `Link: rel="next"` up to GitHub's 3,000-file cap. Requests go through `GitHubAuthorizedTransport`, like the Reviews bucket, so they carry the connected account's token and refresh it.
+- **Parsing.** `PatchParser` turns each file's `patch` into hunks with base and head line numbers. It handles `\ No newline at end of file`, CRLF line endings and missing hunk counts. A file without a patch is shown as renamed without changes, binary or empty, or too large for the API, based on its status and line counts.
+- **Threads.** Replies are grouped under their first comment. A thread is placed under the line its `side` (`LEFT` = base, `RIGHT` = head) and `line` point to, in both layouts. Whole-file comments and comments on lines the patch doesn't show sit at the top of the file. Outdated comments (`line: null`) sit behind a disclosure at the end of the file.
+- **Layout.** Choose **Unified** or **Split** in the toolbar. The choice is remembered. In split view, each run of deletions is paired line by line with the additions that follow it. On iOS the file list is behind the **Files** button.
+- **Big pull requests.** Patches are parsed and laid out off the main thread. The diff is one lazy stack where every line and thread is its own row, and the file list is a `List`, so only the rows on screen are built. A test builds 3,000 files of 120 lines each.
+- **Viewed.** The checkbox next to each file is stored on this device (`UserDefaults`, keys `account.github.viewedFiles.*`, cleared on sign-out). It is keyed by the file's blob SHA, so a file that changes after you viewed it is unchecked again, as on GitHub. Viewed files collapse to their header.
+- **Errors.** Without a GitHub account the pane shows the connect prompt and loads once you connect. A 401 after the token refresh asks you to connect again. 404, and 403 without a rate limit, mean the account can't read the repository, and the pane explains what access the GitHub App needs. A 403 with `X-GitHub-SSO` offers the SAML authorization link. A rate limit shows when to retry.
+- **Open in Linear.** Opens the issue in Linear for features that only Linear has, such as Guided Reviews. **Open on GitHub** opens the pull request.
+
+In the sample workspace, ARC-482 links the fictional `northwind/atlas-sync#1287`, which loads from `SamplePullRequest` without network or a GitHub account: 59 files, including a rename, a binary file and a patch too large for the API, plus review threads on both sides. The other sample pull requests have no diff.
 
 ## Continuous integration
 
