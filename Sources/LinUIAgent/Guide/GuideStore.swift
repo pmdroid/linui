@@ -26,6 +26,13 @@ public struct GuideCacheKey: Hashable, Sendable, CustomStringConvertible {
         return raw + ".json"
     }
 
+    /// The start of every file name for `pullRequest`: `owner~repo~number~`.
+    public static func filePrefix(for pullRequest: PullRequestKey) -> String {
+        [pullRequest.owner, pullRequest.repo, String(
+            pullRequest.number
+        )].map(safe).joined(separator: "~") + "~"
+    }
+
     public var description: String {
         "\(pullRequest)@\(headSHA.prefix(12)) v\(schemaVersion)"
     }
@@ -38,44 +45,96 @@ public struct GuideCacheKey: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
+/// A Guide the store holds, with what it was made for and when it was saved.
+public struct StoredGuide: Equatable, Sendable {
+    public var guide: Guide
+    public var key: GuideCacheKey
+    public var savedAt: Date
+
+    public init(guide: Guide, key: GuideCacheKey, savedAt: Date) {
+        self.guide = guide
+        self.key = key
+        self.savedAt = savedAt
+    }
+}
+
 /// Keeps validated Guides by `GuideCacheKey`. A store is a cache: reads that
 /// fail return nil and writes that fail are dropped, and the caller makes
-/// the Guide again.
+/// the Guide again. Only validated Guides go in, so a failed generation
+/// never replaces a stored one.
 public protocol GuideStore: Sendable {
-    func guide(for key: GuideCacheKey) async -> Guide?
+    /// The Guide stored for exactly `key`.
+    func entry(for key: GuideCacheKey) async -> StoredGuide?
+    /// The newest Guide stored for `pullRequest` at any head commit, with
+    /// `schemaVersion`. When the head moved, this is the Guide of an older
+    /// push, which the Guide tab shows as out of date.
+    func latest(for pullRequest: PullRequestKey, schemaVersion: Int) async -> StoredGuide?
+    /// Stores `guide` under `key`, replacing what was there.
     func save(_ guide: Guide, for key: GuideCacheKey) async
+}
+
+public extension GuideStore {
+    func guide(for key: GuideCacheKey) async -> Guide? {
+        await entry(for: key)?.guide
+    }
+
+    func latest(for pullRequest: PullRequestKey) async -> StoredGuide? {
+        await latest(for: pullRequest, schemaVersion: GuideSchema.version)
+    }
 }
 
 /// Guides for this run only. For tests, previews and as a fallback.
 public actor InMemoryGuideStore: GuideStore {
-    private var guides: [GuideCacheKey: Guide]
+    private var entries: [GuideCacheKey: StoredGuide] = [:]
+    /// Save order, so `latest` is exact when saves share a time.
+    private var order: [GuideCacheKey: Int] = [:]
+    private var saves = 0
+    /// `save` calls so far, for tests.
+    public private(set) var saveCount = 0
+    private let now: @Sendable () -> Date
 
-    public init(_ guides: [GuideCacheKey: Guide] = [:]) {
-        self.guides = guides
+    public init(_ guides: [GuideCacheKey: Guide] = [:], now: @escaping @Sendable () -> Date = { Date() }) {
+        self.now = now
+        for (key, guide) in guides.sorted(by: { $0.key.headSHA < $1.key.headSHA }) {
+            saves += 1
+            entries[key] = StoredGuide(guide: guide, key: key, savedAt: now())
+            order[key] = saves
+        }
     }
 
-    public func guide(for key: GuideCacheKey) -> Guide? {
-        guides[key]
+    public func entry(for key: GuideCacheKey) -> StoredGuide? {
+        entries[key]
+    }
+
+    public func latest(for pullRequest: PullRequestKey, schemaVersion: Int) -> StoredGuide? {
+        entries.values
+            .filter { $0.key.pullRequest == pullRequest && $0.key.schemaVersion == schemaVersion }
+            .max { ($0.savedAt, order[$0.key] ?? 0) < ($1.savedAt, order[$1.key] ?? 0) }
     }
 
     public func save(_ guide: Guide, for key: GuideCacheKey) {
-        guides[key] = guide
+        saves += 1
+        saveCount += 1
+        entries[key] = StoredGuide(guide: guide, key: key, savedAt: now())
+        order[key] = saves
     }
 
     public var count: Int {
-        guides.count
+        entries.count
     }
 }
 
 /// One JSON file per Guide in `directory`. The app uses
 /// `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the
 /// account's local data (`LocalAccountData`), and which macOS may clear when
-/// disk space runs low.
+/// disk space runs low. A file's modification date is when it was saved.
 public actor FileGuideStore: GuideStore {
     public nonisolated let directory: URL
+    private let now: @Sendable () -> Date
 
-    public init(directory: URL) {
+    public init(directory: URL, now: @escaping @Sendable () -> Date = { Date() }) {
         self.directory = directory
+        self.now = now
     }
 
     /// `Caches/<bundle id>/Guides`, or nil without a Caches folder.
@@ -98,21 +157,43 @@ public actor FileGuideStore: GuideStore {
 
     /// Nil when there is no file, it can't be read, or it holds a Guide of
     /// another schema version.
-    public func guide(for key: GuideCacheKey) -> Guide? {
-        guard let data = try? Data(contentsOf: url(for: key)),
-              let guide = try? JSONDecoder().decode(Guide.self, from: data),
-              guide.schemaVersion == key.schemaVersion
-        else {
+    public func entry(for key: GuideCacheKey) -> StoredGuide? {
+        read(url(for: key), key: key)
+    }
+
+    public func latest(for pullRequest: PullRequestKey, schemaVersion: Int) -> StoredGuide? {
+        let prefix = GuideCacheKey.filePrefix(for: pullRequest)
+        let suffix = "~v\(schemaVersion).json"
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
             return nil
         }
-        return guide
+        let found = names.filter { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }.compactMap { name in
+            let head = String(name.dropFirst(prefix.count).dropLast(suffix.count))
+            let key = GuideCacheKey(pullRequest: pullRequest, headSHA: head, schemaVersion: schemaVersion)
+            return read(directory.appendingPathComponent(name, isDirectory: false), key: key)
+        }
+        return found.max { ($0.savedAt, $0.key.headSHA) < ($1.savedAt, $1.key.headSHA) }
     }
 
     public func save(_ guide: Guide, for key: GuideCacheKey) {
         guard let data = try? JSONEncoder().encode(guide) else {
             return
         }
+        let url = url(for: key)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: url(for: key), options: .atomic)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: url.path)
+    }
+
+    private func read(_ url: URL, key: GuideCacheKey) -> StoredGuide? {
+        guard let data = try? Data(contentsOf: url),
+              let guide = try? JSONDecoder().decode(Guide.self, from: data),
+              guide.schemaVersion == key.schemaVersion
+        else {
+            return nil
+        }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let savedAt = attributes?[.modificationDate] as? Date ?? .distantPast
+        return StoredGuide(guide: guide, key: key, savedAt: savedAt)
     }
 }

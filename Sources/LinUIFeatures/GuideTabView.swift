@@ -18,6 +18,10 @@ struct GuideTabView: View {
     var body: some View {
         if let outline = guide.outline, let generated = guide.generated {
             VStack(spacing: 0) {
+                if guide.isStale {
+                    GuideStaleBanner(guide: guide, generated: generated)
+                    Divider()
+                }
                 GuideOutlineView(outline: outline, diff: diff, layout: layout, showInDiff: showInDiff)
                     // A new Guide starts with its own sections open.
                     .id(generated.createdAt)
@@ -27,6 +31,53 @@ struct GuideTabView: View {
         } else {
             GuideStatusView(guide: guide, agent: agent, showDiff: showDiff)
         }
+    }
+}
+
+/// Over a Guide made for an older head commit: which commit it describes,
+/// and Regenerate for the loaded one. The Guide stays readable meanwhile.
+private struct GuideStaleBanner: View {
+    var guide: ReviewGuideModel
+    var generated: GeneratedGuide
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundStyle(LinUITheme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Out of date: this guide is for \(GuideTabText.shortSHA(generated.headSHA)).")
+                    .font(.callout.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if guide.isGenerating {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Button("Regenerate") {
+                    guide.regenerate()
+                }
+                .disabled(!guide.canRegenerate)
+                .help(guide.canRegenerate
+                    ? "Ask the agent for a guide of the latest commit"
+                    : "Turn the agent on in Settings › Agent to make a new guide")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(LinUITheme.warning.opacity(0.08))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        let head = GuideTabText.shortSHA(guide.headSHA)
+        if guide.canRegenerate || guide.isGenerating {
+            return "The pull request has new commits (now \(head)). Files changed since are listed at the end."
+        }
+        return "The pull request has new commits (now \(head)). Turn the agent on to regenerate it."
     }
 }
 
@@ -82,6 +133,9 @@ private struct GuideFooter: View {
         if generated.isSample {
             return "Sample guide\(head)"
         }
+        if guide.isStale {
+            return "Out of date\(head)"
+        }
         if generated.isCached {
             return "Cached\(head)"
         }
@@ -124,7 +178,9 @@ private struct GuideStatusView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .generating(progress):
             progressView(GuideProgressText.text(progress))
-        case .waitingForDiff, .lookingUp, .idle, .ready:
+        case .lookingUp:
+            progressView("Looking for a saved guide…")
+        case .waitingForDiff, .idle, .ready:
             progressView("Preparing the guide…")
         }
     }
@@ -151,11 +207,28 @@ enum GuideProgressText {
         switch progress {
         case nil, .startingAgent:
             "Starting the agent…"
-        case let .waitingForAgent(_, _, attempt):
-            attempt > 1 ? "Asking the agent to correct its guide…" : "The agent is grouping the change…"
+        case let .splitting(files, parts):
+            "Splitting \(files.formatted()) files into \(parts) parts…"
+        case let .waitingForAgent(part, parts, attempt):
+            prefix(part, parts) + (attempt > 1 ? "Asking the agent to correct its guide…" : "Grouping files…")
+        case let .writing(part, parts, section):
+            prefix(part, parts) + (section.map { "\($0.title)…" } ?? "Grouping files…")
         case .validating:
             "Checking the guide against the diff…"
+        case let .merging(parts):
+            "Merging \(parts) parts into one guide…"
         }
+    }
+
+    /// "Part 3 of 6 · " for a split pull request.
+    private static func prefix(_ part: Int, _ parts: Int) -> String {
+        parts > 1 ? "Part \(part) of \(parts) · " : ""
+    }
+}
+
+enum GuideTabText {
+    static func shortSHA(_ sha: String?) -> String {
+        sha.map { String($0.prefix(7)) } ?? "an earlier commit"
     }
 }
 

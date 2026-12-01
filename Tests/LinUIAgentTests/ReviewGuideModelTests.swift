@@ -140,7 +140,9 @@ struct ReviewGuideModelTests {
         #expect(factory.madeCount == 0)
     }
 
-    @Test func aGuideStoredForAnotherHeadIsNotShown() async throws {
+    /// A Guide stored only for an older head is never shown as current: it
+    /// shows marked out of date, with the commit it was made for (PAS-3077).
+    @Test func aGuideStoredForAnotherHeadIsShownOutOfDate() async throws {
         let guide = try #require(SampleGuide.guide(for: diff))
         let store = try InMemoryGuideStore([key: guide])
         let model = ReviewGuideModel(engine: .agent(makeBackend: BackendFactory().make), store: store)
@@ -150,8 +152,10 @@ struct ReviewGuideModelTests {
         model.update(diff: pushed, settings: AgentSettings(), autoStart: true)
         await waitUntilSettled(model)
 
-        #expect(model.outline == nil)
-        #expect(model.phase == .agentOff(.disabled))
+        #expect(model.isStale)
+        #expect(model.generated?.headSHA == diff.metadata.headSHA)
+        #expect(model.phase == .ready)
+        #expect(!model.canRegenerate)
     }
 
     /// With a backend the app already runs (triage's), the Guide uses it
@@ -233,7 +237,9 @@ struct ReviewGuideModelTests {
         #expect(model.canRegenerate)
     }
 
-    @Test func aNewPushDropsTheOldGuide() async {
+    /// A push keeps the Guide on screen, marked out of date, rather than
+    /// dropping or silently replacing it (PAS-3077).
+    @Test func aNewPushKeepsTheOldGuideMarkedOutOfDate() async {
         let factory = BackendFactory()
         let model = ReviewGuideModel(engine: .agent(makeBackend: factory.make))
         model.update(diff: diff, settings: GuideFixtures.activeSettings, autoStart: true)
@@ -243,8 +249,11 @@ struct ReviewGuideModelTests {
 
         model.update(diff: pushed, settings: AgentSettings(), autoStart: true)
 
-        #expect(model.outline == nil)
-        #expect(model.phase == .agentOff(.disabled))
+        #expect(model.isStale)
+        #expect(model.generated?.headSHA == diff.metadata.headSHA)
+        #expect(model.outline != nil)
+        #expect(model.phase == .ready)
+        #expect(!model.canRegenerate)
     }
 
     /// A push while the Guide is made: the old head's Guide is stored under

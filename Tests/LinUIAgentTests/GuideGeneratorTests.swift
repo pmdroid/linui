@@ -202,8 +202,9 @@ struct GuideGeneratorTests {
         }
         let backend = ACPBackend(kind: .codexACP, workingDirectory: "/tmp/linui-agent") { agent }
         let generator = GuideGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let log = ProgressLog()
 
-        let result = await generator.generate(input)
+        let result = await generator.generate(input) { log.record($0) }
         await backend.shutdown()
 
         guard case let .ready(guide) = result else {
@@ -217,5 +218,12 @@ struct GuideGeneratorTests {
         let text = try #require(sent.first?["text"]?.stringValue)
         #expect(text == GuidePrompt.prompt(for: input).text)
         #expect(text.contains(#""readingOrder""#))
+        // The chunks stream progress while the agent writes (PAS-3077).
+        #expect(log.all.contains { progress in
+            if case .writing(_, _, .some) = progress {
+                return true
+            }
+            return false
+        })
     }
 }

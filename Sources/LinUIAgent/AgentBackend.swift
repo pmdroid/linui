@@ -30,9 +30,24 @@ public protocol AgentSession: Sendable {
     /// cancelled.
     func prompt(_ prompt: AgentPrompt) async throws -> AgentReply
 
+    /// Like `prompt(_:)`, and calls `onText` with each piece of the reply as
+    /// the agent writes it, for progress. The reply is still only usable once
+    /// it is complete. Sessions that can't stream call `onText` never.
+    func prompt(_ prompt: AgentPrompt, onText: @escaping @Sendable (String) -> Void) async throws
+        -> AgentReply
+
     /// Asks the agent to stop the prompt in progress. Does nothing when no
     /// prompt is running.
     func cancel() async
+}
+
+public extension AgentSession {
+    func prompt(
+        _ prompt: AgentPrompt,
+        onText _: @escaping @Sendable (String) -> Void
+    ) async throws -> AgentReply {
+        try await self.prompt(prompt)
+    }
 }
 
 /// What LinUI asks: instructions, the context they are about, and,

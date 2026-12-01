@@ -1,6 +1,6 @@
 # Guided review: the Guide
 
-PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt, the checks, and the Review tab's Guide tab (PAS-3076).
+PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt, the checks, and the Review tab's Guide tab (PAS-3076), with stored, regenerated and chunked Guides (PAS-3077).
 
 A Guide groups a pull request's changed files into ordered sections, so a reviewer reads the change by what it does instead of file by file:
 
@@ -26,6 +26,8 @@ All of it is in `Sources/LinUIAgent/Guide`, Foundation-only and tested on Linux:
 | `GuideFileClassifier.swift` | Path rules for low-signal files, tests and config. |
 | `GuideValidator.swift`, `GuideProblem.swift` | The checks that turn the agent's JSON into a `Guide` or reject it. |
 | `GuideGenerator.swift` | Runs the prompt through an `AgentBackend` and returns `.agentOff`, `.ready(Guide)` or `.failed`. |
+| `GuideChunking.swift` | Splits a large pull request into parts (`GuideChunking`) and merges the parts' Guides (`GuideMerger`). |
+| `GuideProgress.swift` | `GuideProgress`, and `GuideReplyWatcher`, which reads the streamed reply for the section being written. |
 | `GuideInput.swift` | What a Guide is made from: the loaded `PullRequestDiff`, the commits and the linked Linear issue. |
 
 `PullRequestDiffClient.commits(_:)` in GitHubAPI loads the commits (`GET /repos/{owner}/{repo}/pulls/{n}/commits`, 100 per page; GitHub lists at most 250). The Review tab loads them only when it asks the agent for a Guide.
@@ -115,8 +117,12 @@ Nothing else goes out: no tokens, no review comments, reviews or reviewers, no a
 `GuideGenerator(settings:backend:)`:
 
 1. **Opt-in.** Unless `AgentSettings.isActive` holds (agent on, current `AgentPrivacyNote` acknowledged, a backend this build can run), it returns `.agentOff(reason)` without touching the backend. Reasons: `.disabled`, `.privacyNoteNotAcknowledged`, `.backendUnavailable`, `.noBackend`. Each has a `message` for the Review tab.
-2. It starts a session and sends the prompt. It reports `GuideProgress` along the way: `.startingAgent`, `.waitingForAgent(part:of:attempt:)`, `.validating`.
-3. If the reply isn't JSON or fails validation, it sends one follow-up in the same session that lists the problems (`GuidePrompt.correction`) and asks for the whole corrected Guide. If that fails too, the result is `.failed(.invalidGuide(problems))`. Agent errors (not installed, signed out, timed out, cancelled) are `.failed(.agent(AgentError))`.
+2. **Parts.** `GuideChunking.parts` splits a pull request over one prompt's limits (`.standard`: 120 files, or about `GuidePrompt.totalPatchBudget` characters of file context) into parts. Files are ordered source and config first, then tests, then low-signal files, each in diff order, so the first part holds the main code. A pull request that fits is one part in diff order, and its prompt is the same as before.
+3. Each part gets its own session and `GuidePrompt.prompt(for:files:part:)`, which says "This is part 3 of 6", asks for those files only and for an overview of the whole pull request. The reply validates against a `GuideDiffIndex` of that part's files.
+4. If a reply isn't JSON or fails validation, it sends one follow-up in the same session that lists the problems (`GuidePrompt.correction`) and asks for the whole corrected Guide. If that fails too, the result is `.failed(.invalidGuide(problems))`, for the whole pull request: there is no Guide from some of the parts. Agent errors (not installed, signed out, timed out, cancelled) are `.failed(.agent(AgentError))`.
+5. **Merge.** `GuideMerger.merge` joins the parts' Guides: sections of the same kind and title become one (one "Lockfiles" section, not one per part), ids that repeat across parts get `-<part>`, sections are sorted core, supporting, tests, config, generated, and the reading order follows that. The overview is part 1's; risks are taken from the parts in turn, up to `GuideSchema.maxRisks`. `GuideMerger.coverageProblems` then checks the merged Guide like the validator does (every file once, classified files in their kind) and rejects it otherwise.
+
+It reports `GuideProgress` along the way: `.startingAgent`, `.splitting(files:parts:)`, `.waitingForAgent(part:of:attempt:)`, `.writing(part:of:section:)`, `.validating` and `.merging(parts:)`. `.writing` comes from the agent's reply as it streams: `AgentSession.prompt(_:onText:)` passes each ACP `agent_message_chunk` on, and `GuideReplyWatcher` reports the kind of the last `"kind": "…"` it has seen, only when it changes. Sessions that can't stream (the default implementation) skip `.writing`. The Guide schema is unchanged.
 
 The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note.
 
@@ -131,7 +137,8 @@ The Guide tab is the grouped story, not a list of links into the file-ordered di
 - Core starts open; tests and generated files start collapsed; supporting and config sections follow the agent's `collapsedByDefault`. The chevron opens and collapses a group.
 - Clicking a group's title, a hunk's header or a risk note's file link opens the group, scrolls to it and highlights the hunks (the group's, or the one).
 - Hunks are the Diff tab's `PatchRowView` rows, cut out of the file's rows with `PatchRow.rows(inHunk:of:)`, so review threads, pending drafts and the comment button work on them as in the Diff.
-- The footer has **Regenerate**, where the Guide came from (the sample, or when it was made) and the head commit.
+- The footer has **Regenerate**, where the Guide came from (the sample, or when it was made) and the head commit, and while a Guide is made, the progress line: "Starting the agent…", "Splitting 3,000 files into 25 parts…", "Part 3 of 25 · Core change…", "Merging 25 parts into one guide…".
+- A Guide made for an older head commit has a banner over it: "Out of date: this guide is for 1a2b3c4", the loaded head, and **Regenerate** (disabled with the agent off).
 
 The Diff tab's **Grouped** view uses `GuideOutline.diffGroups`: the Guide's sections in the same order with the same files, in the file list and in the diff, each under its section's title. Files pushed after the Guide was made go in a last "Not in the guide" group. Without a Guide, Grouped lists files by path and says why.
 
@@ -143,29 +150,21 @@ All logic is in LinUIAgent and tested on Linux; the views are in LinUIFeatures.
 | --- | --- |
 | `GuideOutline` | A Guide laid over the loaded diff: sections with their files' parsed diffs and inline hunks, risks placed on the section they concern, `diffGroups` for the Diff tab, and what a focus highlights and scrolls to. |
 | `GuideExpansion`, `GuideFocus` | Which groups are open (from `collapsedByDefault`), and the section or hunk clicked last. |
-| `ReviewGuideModel` | The tab's state: `.waitingForDiff`, `.agentOff(reason)`, `.idle`, `.generating(progress)`, `.ready`, `.failed`. The pane calls `update(diff:settings:autoStart:)` when the diff loads or Settings › Agent changes. |
+| `ReviewGuideModel` | The tab's state: `.waitingForDiff`, `.lookingUp`, `.agentOff(reason)`, `.idle`, `.generating(progress)`, `.ready`, `.failed`, plus `isStale` when the Guide shown is for another head. The pane calls `update(diff:settings:autoStart:)` when the diff loads or Settings › Agent changes. |
 | `GuideEngine` | `.agent(sharedBackend:)` runs `GuideGenerator` on the backend `AppInbox` already runs for triage and Guide summaries (`AppInbox.sharedAgentBackend(for:)`), and leaves it running. Without one for the current settings it makes one with `AgentBackends.make` and shuts it down after. `.sample()` returns `SampleGuide`. |
-| `GuideStore` | `AppInbox.guideStore`, the same `FileGuideStore` as the inbox's one-line summaries, keyed by `GuideCacheKey` (pull request, head SHA, schema version). `PullRequestReviewSession` hands it to `ReviewGuideModel`. |
+| `GuideStore` | `AppInbox.guideStore`, the same `FileGuideStore` as the inbox's one-line summaries, keyed by `GuideCacheKey` (pull request, head SHA, schema version), with `latest(for:)` for the newest Guide at any head. `PullRequestReviewSession` hands it to `ReviewGuideModel`. |
 | `SampleGuide` | The sample workspace's Guide for `SamplePullRequest`, the same JSON as `guide-sample-pr.json`, checked by `GuideValidator`. |
 
 ### When a Guide is made
 
 - **Stored Guide**: with a store, the model first reads the Guide stored for the head commit (`.lookingUp`). One is there when the Review tab or an inbox row's summary made it for this push, in this run or an earlier one. It shows with "Cached" and the head in the footer, whatever the agent settings: showing it sends nothing.
 - **Agent off** (Settings › Agent off, the current privacy note not acknowledged, or a backend this build can't run) and nothing stored: the tab explains why with `GuideAgentOffReason.message`, shows the privacy note, and offers **Turn On Agent…** (or **Review Privacy Note…**), the same confirmation and `AgentPreferences.enable` as Settings › Agent, plus Agent Settings… and Show Diff. No backend is made and nothing is sent. A Guide already made stays on screen; Regenerate is disabled.
-- **Agent on**: the Guide is made once per head commit while the Guide tab or the Grouped diff is on screen, with the commits from `PullRequestDiffClient.commits` (none if they fail to load) and the linked issue. The tab shows the progress, and Show Diff Meanwhile. It is saved to the store under the head it was made from, so reopening the issue, the inbox row's one-line summary and a restarted LinUI use it without asking again. A push (new head) drops it, and the new head's Guide is read from the store or made. A failure is shown with Try Again and isn't retried on its own.
-- **Regenerate** asks again; the old Guide stays until the new one is ready, and the new one replaces it in the store.
+- **Agent on, nothing stored**: the Guide is made once per head commit while the Guide tab or the Grouped diff is on screen, with the commits from `PullRequestDiffClient.commits` (none if they fail to load) and the linked issue. The tab shows the progress, and Show Diff Meanwhile. A valid Guide is saved to the store under the head it was made from, so reopening the issue, the inbox row's one-line summary and a restarted LinUI use it without asking again. A failure is shown with Try Again and isn't retried on its own.
+- **New commits.** When the loaded head differs from the Guide's (a push while the pane is open, or only an older head's Guide is stored), the Guide stays readable but is marked out of date with the commit it was made for, and files it doesn't know are listed as "Not in the guide". It isn't replaced on its own: swapping the groups while someone reads them is worse than one click, and the agent isn't asked for every push of a pull request nobody reopens. **Regenerate** makes the Guide for the new head and stores it under that head. With the agent off an out-of-date Guide is still shown, and Regenerate is disabled. A push that lands while the first Guide is still being made, with nothing on screen yet, moves on to the new head's Guide by itself (the finished one is stored under its own head).
+- **Regenerate** asks again for the loaded head. The Guide on screen and the stored one are replaced only by a valid new Guide; when it fails, the footer says why and the previous Guide stays, on screen and in the store.
 - **Sample workspace**: `SampleGuide`, whatever the agent settings. Nothing leaves the Mac, and nothing is read from or saved to the store.
 
 "Open guided review in Linear" stays in the pane's bar as a secondary action.
-
-### Room for caching and chunking
-
-`AgentSession.prompt` is all-or-nothing today, so one generation is one part. The pieces are set up so that a later change can split large pull requests and stream progress without changing the schema:
-
-- `GuidePrompt.prompt(for:files:)` takes the files to cover, so a large pull request can be prompted in parts.
-- File refs and sections are self-contained. Each part's Guide validates against a `GuideDiffIndex` of its own files, and parts merge by kind.
-- `GuideProgress.waitingForAgent(part:of:attempt:)` already has the part count.
-- `Guide` is Codable and stores `schemaVersion`. `GuideStore` (below) already keys Guides by pull request, head SHA and `GuideSchema.version`.
 
 ## One line on inbox rows
 

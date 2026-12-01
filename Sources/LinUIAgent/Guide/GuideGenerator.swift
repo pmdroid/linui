@@ -1,4 +1,5 @@
 import Foundation
+import GitHubAPI
 
 /// Why the Guide can't use the agent. The Review tab shows `message` and a
 /// way to Settings › Agent; nothing is sent anywhere.
@@ -24,14 +25,6 @@ public enum GuideAgentOffReason: Equatable, Sendable {
             "The agent is off. It hasn't started yet."
         }
     }
-}
-
-/// Where a generation is, for a progress line. A later version that splits
-/// large pull requests reports one `waitingForAgent` per part.
-public enum GuideProgress: Equatable, Sendable {
-    case startingAgent
-    case waitingForAgent(part: Int, of: Int, attempt: Int)
-    case validating
 }
 
 /// Why no Guide was made although the agent is on.
@@ -71,21 +64,36 @@ public enum GuideResult: Equatable, Sendable {
 /// (`GuidePrompt.correction`); when that fails too, the result is
 /// `.failed(.invalidGuide)`. There is never a partial Guide.
 ///
+/// A pull request too large for one prompt is split by `chunking`: each part
+/// is its own session and prompt, validated against that part's files, and
+/// the parts' Guides are merged by `GuideMerger` into one that covers every
+/// file once. When any part fails, the whole generation fails.
+///
+/// Progress is reported as it goes: the part being asked, and, while the
+/// agent streams its reply, the section kind it is writing.
+///
 /// It only runs while `AgentSettings.isActive` holds, the same opt-in and
 /// privacy note as triage. Otherwise it returns `.agentOff` without
 /// touching the backend. The backend only answers; nothing here writes to
 /// Linear or GitHub, and `GuideInput` carries no tokens.
 public struct GuideGenerator: Sendable {
-    /// Prompts per generation: the first, plus corrections.
+    /// Prompts per part: the first, plus corrections.
     public var maxAttempts: Int
+    public var chunking: GuideChunking
 
     private let settings: AgentSettings
     private let backend: (any AgentBackend)?
 
-    public init(settings: AgentSettings, backend: (any AgentBackend)?, maxAttempts: Int = 2) {
+    public init(
+        settings: AgentSettings,
+        backend: (any AgentBackend)?,
+        maxAttempts: Int = 2,
+        chunking: GuideChunking = .standard
+    ) {
         self.settings = settings
         self.backend = backend
         self.maxAttempts = max(1, maxAttempts)
+        self.chunking = chunking
     }
 
     /// Why `settings` keep the agent off, or nil when it may run.
@@ -109,7 +117,7 @@ public struct GuideGenerator: Sendable {
 
     public func generate(
         _ input: GuideInput,
-        progress: @Sendable (GuideProgress) -> Void = { _ in }
+        progress: @escaping @Sendable (GuideProgress) -> Void = { _ in }
     ) async -> GuideResult {
         if let reason = Self.agentOffReason(for: settings) {
             return .agentOff(reason)
@@ -121,42 +129,78 @@ public struct GuideGenerator: Sendable {
             return .failed(.noFiles)
         }
         progress(.startingAgent)
+        let parts = chunking.parts(input.files)
+        if parts.count > 1 {
+            progress(.splitting(files: input.files.count, parts: parts.count))
+        }
+        var guides: [Guide] = []
+        for (offset, files) in parts.enumerated() {
+            let part = GuidePart(number: offset + 1, count: parts.count, totalFiles: input.files.count)
+            switch await generatePart(input, files: files, part: part, backend: backend, progress: progress) {
+            case let .success(guide):
+                guides.append(guide)
+            case let .failure(failure):
+                return .failed(failure)
+            }
+        }
+        guard guides.count > 1 else {
+            return guides.first.map(GuideResult.ready) ?? .failed(.noFiles)
+        }
+        progress(.merging(parts: guides.count))
+        let merged = GuideMerger.merge(guides)
+        let problems = GuideMerger.coverageProblems(of: merged, index: GuideDiffIndex(files: input.files))
+        guard problems.isEmpty else {
+            return .failed(.invalidGuide(GuideValidationError(problems: problems)))
+        }
+        return .ready(merged)
+    }
+
+    /// One part: its own session, the prompt for its files, and corrections
+    /// until a reply validates against those files.
+    private func generatePart(
+        _ input: GuideInput,
+        files: [PullRequestFileDiff],
+        part: GuidePart,
+        backend: any AgentBackend,
+        progress: @escaping @Sendable (GuideProgress) -> Void
+    ) async -> Result<Guide, GuideFailure> {
         let session: any AgentSession
         do {
             session = try await backend.startSession()
         } catch {
-            return .failed(.agent(Self.agentError(error)))
+            return .failure(.agent(Self.agentError(error)))
         }
-        let index = GuideDiffIndex(files: input.files)
-        var prompt = GuidePrompt.prompt(for: input)
+        let index = GuideDiffIndex(files: files)
+        var prompt = GuidePrompt.prompt(for: input, files: files, part: part.count > 1 ? part : nil)
         var lastProblems: [GuideProblem] = []
         for attempt in 1 ... maxAttempts {
             if Task.isCancelled {
-                return .failed(.agent(.cancelled))
+                return .failure(.agent(.cancelled))
             }
-            progress(.waitingForAgent(part: 1, of: 1, attempt: attempt))
+            progress(.waitingForAgent(part: part.number, of: part.count, attempt: attempt))
+            let writing = GuideWritingReporter(part: part.number, of: part.count, progress: progress)
             let reply: AgentReply
             do {
-                reply = try await session.prompt(prompt)
+                reply = try await session.prompt(prompt) { writing.receive($0) }
             } catch AgentError.invalidOutput {
                 lastProblems = [.notAnObject]
                 prompt = GuidePrompt.correction(lastProblems)
                 continue
             } catch {
-                return .failed(.agent(Self.agentError(error)))
+                return .failure(.agent(Self.agentError(error)))
             }
             progress(.validating)
             do throws(GuideValidationError) {
                 guard let structured = reply.structured else {
                     throw GuideValidationError(problems: [.notAnObject])
                 }
-                return try .ready(GuideValidator.validate(structured, index: index))
+                return try .success(GuideValidator.validate(structured, index: index))
             } catch {
                 lastProblems = error.problems
                 prompt = GuidePrompt.correction(lastProblems)
             }
         }
-        return .failed(.invalidGuide(GuideValidationError(problems: lastProblems)))
+        return .failure(.invalidGuide(GuideValidationError(problems: lastProblems)))
     }
 
     private static func agentError(_ error: any Error) -> AgentError {
