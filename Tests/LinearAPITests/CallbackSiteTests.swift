@@ -93,6 +93,22 @@ struct CallbackSiteTests {
         let domains = plist["com.apple.developer.associated-domains"] as? [String]
         #expect(domains == ["webcredentials:\(LinearRedirect.callbackHost)"])
     }
+
+    /// The access group the data protection keychain items live in, which
+    /// `Scripts/codesign-app.sh` signs with when a profile allows it.
+    @Test func entitlementsGrantTheAppsKeychainAccessGroup() throws {
+        let url = repositoryRoot().appendingPathComponent("App/LinUI.entitlements")
+        let plist = try plistDictionary(Data(contentsOf: url))
+        #expect(plist["keychain-access-groups"] as? [String] == [AppIdentity.applicationIdentifier])
+        #expect(plist["com.apple.application-identifier"] as? String == AppIdentity.applicationIdentifier)
+        #expect(plist["com.apple.developer.team-identifier"] as? String == AppIdentity.teamID)
+        let script = try String(
+            contentsOf: repositoryRoot().appendingPathComponent("Scripts/codesign-app.sh"),
+            encoding: .utf8
+        )
+        #expect(script.contains("team_id=\"\(AppIdentity.teamID)\""))
+        #expect(script.contains("bundle_id=\"\(AppIdentity.bundleID)\""))
+    }
 }
 
 private func siteFile(_ path: String) -> URL {

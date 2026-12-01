@@ -166,7 +166,9 @@ struct LinearWorkspacesTests {
         #expect(try harness.storedTokens("org-1") == grant("w1"))
         #expect(try harness.storedTokens("org-2") == grant("w2"))
         #expect(try harness.storedTokens(KeychainTokenPersistence.legacyAccount) == nil)
-        #expect(harness.keychain.record(account: "org-1", in: .login) != nil)
+        // Both grants are in the one sign-in item.
+        let stored = try harness.keychain.signIns(in: .dataProtection)
+        #expect(stored?.items[KeychainTokenPersistence.defaultService]?.keys.sorted() == ["org-1", "org-2"])
         #expect(harness.workspaces.workspaces.map(\.id) == ["org-1", "org-2"])
         #expect(harness.workspaces.workspaces.map(\.account?.workspaceName) == ["Workspace 1", "Workspace 2"])
         // The newest sign-in is shown.

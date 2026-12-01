@@ -22,10 +22,18 @@ public struct KeychainLayout: Equatable, Sendable {
         self.legacy = legacy
     }
 
-    /// macOS: the login keychain, so ad-hoc signed `mise run build` builds
-    /// can read it and the items show under login in Keychain Access. Items
-    /// from builds that used the data protection keychain move over.
-    public static let macOS = KeychainLayout(primary: .login, legacy: [.dataProtection])
+    /// macOS: the data protection keychain, which has no per-app access
+    /// list and so never asks for the keychain password. It needs the
+    /// `keychain-access-groups` entitlement (`W363QN58YY.com.pmdroid.linui`),
+    /// which only a build signed for the team with a provisioning profile
+    /// has. Items that builds before it left in the login keychain move over.
+    /// A build without the entitlement gets `errSecMissingEntitlement` and
+    /// uses `withoutDataProtection` instead.
+    public static let macOS = KeychainLayout(primary: .dataProtection, legacy: [.login])
+    /// macOS builds without the keychain access group (ad hoc, or signed
+    /// without a provisioning profile): the login keychain only. Nothing is
+    /// moved or deleted, since the data protection keychain can't be read.
+    public static let macOSLoginOnly = KeychainLayout(primary: .login, legacy: [])
     /// iOS has only the data protection keychain.
     public static let iOS = KeychainLayout(primary: .dataProtection, legacy: [])
 
@@ -35,6 +43,21 @@ public struct KeychainLayout: Equatable, Sendable {
         #else
             .iOS
         #endif
+    }
+
+    /// The layout to use when the data protection keychain answers
+    /// `errSecMissingEntitlement`: the login keychain alone, when this
+    /// layout uses it at all. Nil otherwise (iOS).
+    public var withoutDataProtection: KeychainLayout? {
+        guard primary == .dataProtection, legacy.contains(.login) else {
+            return nil
+        }
+        return .macOSLoginOnly
+    }
+
+    /// Every location this layout reads, primary first.
+    public var locations: [KeychainLocation] {
+        [primary] + legacy.filter { $0 != primary }
     }
 }
 
@@ -135,11 +158,12 @@ public enum TokenSaveStatus: Equatable, Sendable {
 
 /// One generic-password item: a `service` and `account` pair.
 ///
-/// On macOS it lives in the login keychain, with an access list that
-/// rebuilt LinUI apps can read (see `SystemKeychain`). A copy left in the
-/// data protection keychain by an older build, or a login item written
-/// before the current access list, is moved into the current layout on
-/// first read and the old copy deleted, so the two stores can't diverge.
+/// On macOS it lives in the data protection keychain when the build has
+/// LinUI's keychain access group, and in the login keychain otherwise
+/// (`KeychainLayout.withoutDataProtection`). A copy in a legacy location
+/// (the login keychain, for an entitled build) is moved to the primary one
+/// on first read and the old copy deleted, so the two can't diverge. A build
+/// without the entitlement never deletes login items.
 public struct KeychainItem: Sendable {
     public var service: String
     public var account: String
@@ -165,8 +189,61 @@ public struct KeychainItem: Sendable {
     /// The stored bytes, or nil when there is no item. Migrates an item from
     /// a legacy location or layout on the way.
     public func read() throws -> Data? {
+        try readLocated()?.data
+    }
+
+    /// The stored bytes and the location they are in now: the primary one,
+    /// unless moving them there failed.
+    public func readLocated() throws -> (data: Data, location: KeychainLocation)? {
+        try withFallback { try read(in: $0) }
+    }
+
+    /// Writes the bytes to the primary location and removes copies left in
+    /// legacy locations. Throws when the primary write fails. Returns where
+    /// the bytes went.
+    @discardableResult
+    public func write(_ data: Data) throws -> KeychainLocation {
+        try withFallback { layout in
+            try backend.write(data, service: service, account: account, label: label, in: layout.primary)
+            for location in layout.legacy {
+                try? backend.delete(service: service, account: account, in: location)
+            }
+            return layout.primary
+        }
+    }
+
+    /// Removes the item from every location. Succeeds when there is nothing
+    /// to remove.
+    public func delete() throws {
+        try withFallback { layout in
+            try backend.delete(service: service, account: account, in: layout.primary)
+            for location in layout.legacy {
+                do {
+                    try backend.delete(service: service, account: account, in: location)
+                } catch let error as KeychainError where error.isMissingEntitlement {
+                    continue
+                }
+            }
+        }
+    }
+
+    /// Runs `body` with `layout`, and once more with the login-only layout
+    /// when this build can't use the data protection keychain.
+    private func withFallback<T>(_ body: (KeychainLayout) throws -> T) throws -> T {
+        do {
+            return try body(layout)
+        } catch let error as KeychainError where error.isMissingEntitlement {
+            guard let fallback = layout.withoutDataProtection else {
+                throw error
+            }
+            return try body(fallback)
+        }
+    }
+
+    private func read(in layout: KeychainLayout) throws -> (data: Data, location: KeychainLocation)? {
         let current = try backend.read(service: service, account: account, in: layout.primary)
         var newest = current
+        var newestLocation = layout.primary
         var legacyCopies: [KeychainLocation] = []
         for location in layout.legacy {
             let record: KeychainRecord?
@@ -188,6 +265,7 @@ public struct KeychainItem: Sendable {
             legacyCopies.append(location)
             if Self.isNewer(record, than: newest) {
                 newest = record
+                newestLocation = location
             }
         }
         guard let newest else {
@@ -204,40 +282,18 @@ public struct KeychainItem: Sendable {
                 )
             } catch {
                 // Keep every copy so a later launch can try again.
-                return newest.data
+                return (newest.data, newestLocation)
             }
         }
         for location in legacyCopies {
             try? backend.delete(service: service, account: account, in: location)
         }
-        return newest.data
-    }
-
-    /// Writes the bytes to the primary location and removes copies left in
-    /// legacy locations. Throws when the primary write fails.
-    public func write(_ data: Data) throws {
-        try backend.write(data, service: service, account: account, label: label, in: layout.primary)
-        for location in layout.legacy {
-            try? backend.delete(service: service, account: account, in: location)
-        }
-    }
-
-    /// Removes the item from every location. Succeeds when there is nothing
-    /// to remove.
-    public func delete() throws {
-        try backend.delete(service: service, account: account, in: layout.primary)
-        for location in layout.legacy {
-            do {
-                try backend.delete(service: service, account: account, in: location)
-            } catch let error as KeychainError where error.isMissingEntitlement {
-                continue
-            }
-        }
+        return (newest.data, layout.primary)
     }
 
     /// A legacy record replaces the primary one only when it was modified
     /// later. Without dates the primary copy wins.
-    private static func isNewer(_ record: KeychainRecord, than other: KeychainRecord?) -> Bool {
+    static func isNewer(_ record: KeychainRecord, than other: KeychainRecord?) -> Bool {
         guard let other else {
             return true
         }
@@ -245,60 +301,6 @@ public struct KeychainItem: Sendable {
             return false
         }
         return date > otherDate
-    }
-}
-
-/// All items under one service name, such as the Linear sign-in. Each
-/// account (one per Linear workspace once there are several) is its own
-/// `KeychainItem`.
-public struct KeychainService: Sendable {
-    public var service: String
-    public var label: String
-    public var layout: KeychainLayout
-    private let backend: any KeychainBackend
-
-    public init(
-        service: String,
-        label: String,
-        backend: any KeychainBackend,
-        layout: KeychainLayout = .current
-    ) {
-        self.service = service
-        self.label = label
-        self.backend = backend
-        self.layout = layout
-    }
-
-    public func item(account: String) -> KeychainItem {
-        KeychainItem(service: service, account: account, label: label, backend: backend, layout: layout)
-    }
-
-    /// The accounts stored under this service in any location, sorted.
-    public func accounts() throws -> [String] {
-        var found = try Set(backend.accounts(service: service, in: layout.primary))
-        for location in layout.legacy {
-            do {
-                try found.formUnion(backend.accounts(service: service, in: location))
-            } catch let error as KeychainError where error.isMissingEntitlement {
-                continue
-            }
-        }
-        return found.sorted()
-    }
-
-    /// Moves every account found in a legacy location into the primary one.
-    /// Best effort: an item that can't be moved stays where it is and is
-    /// tried again on its next read.
-    public func migrateLegacyItems() {
-        var legacyAccounts = Set<String>()
-        for location in layout.legacy {
-            if let accounts = try? backend.accounts(service: service, in: location) {
-                legacyAccounts.formUnion(accounts)
-            }
-        }
-        for account in legacyAccounts.sorted() {
-            _ = try? item(account: account).read()
-        }
     }
 }
 
