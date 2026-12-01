@@ -1,0 +1,139 @@
+# Guided review: the Guide
+
+PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt and the checks. The Review tab doesn't show Guides yet.
+
+A Guide groups a pull request's changed files into ordered sections, so a reviewer reads the change by what it does instead of file by file:
+
+| Order | `kind` | What goes in it | `collapsedByDefault` |
+| --- | --- | --- | --- |
+| 1 | `core` | The change the pull request exists for. Usually one section, sometimes two or three. | always `false` |
+| 2 | `supporting` | Code that adapts to or wires up the core change: call sites, plumbing, renames, moved files, assets, docs. | the agent's call |
+| 3 | `tests` | Test code and test helpers. | always `true` |
+| 4 | `config` | Build, CI, package manager and tool settings. | the agent's call |
+| 5 | `generated` | Lockfiles, snapshots, recorded fixtures, generated code, vendored code: files a reviewer only skims. | always `true` |
+
+Each section has a title, a short explanation of what changed and why, and the files it owns. The Guide also has an overview, risk notes and a suggested reading order.
+
+## Code
+
+All of it is in `Sources/LinUIAgent/Guide`, Foundation-only and tested on Linux:
+
+| File | What it is |
+| --- | --- |
+| `Guide.swift` | The Swift model: `Guide`, `GuideSection`, `GuideSectionKind`, `GuideFileRef`, `GuideHunkRef`, `GuideRisk`. Codable, for a later cache. |
+| `GuideSchema.swift` | The JSON Schema sent as `AgentPrompt.outputSchema`, and the text limits. |
+| `GuidePrompt.swift` | The instructions and the context LinUI sends. |
+| `GuideFileClassifier.swift` | Path rules for low-signal files, tests and config. |
+| `GuideValidator.swift`, `GuideProblem.swift` | The checks that turn the agent's JSON into a `Guide` or reject it. |
+| `GuideGenerator.swift` | Runs the prompt through an `AgentBackend` and returns `.agentOff`, `.ready(Guide)` or `.failed`. |
+| `GuideInput.swift` | What a Guide is made from: the loaded `PullRequestDiff`, the commits and the linked Linear issue. |
+
+`PullRequestDiffClient.commits(_:)` in GitHubAPI loads the commits (`GET /repos/{owner}/{repo}/pulls/{n}/commits`, 100 per page; GitHub lists at most 250). The diff pane doesn't load them.
+
+## The JSON the agent writes
+
+```json
+{
+  "overview": "Replaces last-writer-wins conflict resolution with vector clocks, so offline edits merge.",
+  "sections": [
+    {
+      "id": "vector-clocks",
+      "kind": "core",
+      "title": "Vector clocks decide which edit wins",
+      "explanation": "ConflictResolver compares per-device vector clocks …",
+      "collapsedByDefault": false,
+      "files": [
+        { "path": "Sources/Sync/VectorClock.swift" },
+        { "path": "Sources/Sync/ConflictResolver.swift", "hunks": [0, 1] }
+      ]
+    }
+  ],
+  "risks": [
+    { "note": "maxRetries goes from 3 to 5 …", "refs": [{ "path": "Sources/Sync/ConflictResolver.swift", "hunk": 1 }] }
+  ],
+  "readingOrder": ["vector-clocks"]
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `overview` | string, required | Two to four sentences. Clipped to 1,200 characters. |
+| `sections` | array, at least one | |
+| `sections[].id` | string, required | A unique slug (`^[a-z0-9][a-z0-9-]*$`, 64 characters at most). |
+| `sections[].kind` | enum, required | `core`, `supporting`, `tests`, `config`, `generated`. |
+| `sections[].title` | string, required | Says what the group does. Clipped to 120 characters. |
+| `sections[].explanation` | string, required | What changed and why. Clipped to 1,500 characters. |
+| `sections[].collapsedByDefault` | boolean, required | LinUI overrides it for `core`, `tests` and `generated` (table above). |
+| `sections[].files` | array, at least one | |
+| `sections[].files[].path` | string, required | Exactly as in the diff. |
+| `sections[].files[].hunks` | array of integers, optional | `PatchHunk.id`s (0-based position in the file's patch) worth reading, in reading order. Omitted means the whole file. |
+| `risks` | array, required (may be empty) | At most 8; extra ones are dropped. |
+| `risks[].note` | string, required | Clipped to 600 characters. |
+| `risks[].refs` | array, optional | `{ "path", "hunk"? }`. |
+| `readingOrder` | array of section ids, required | |
+
+A section owns its files whole. `hunks` only says where to look first, so a file is never split across sections. In the Swift model each hunk ref carries the hunk's id, its `@@` header and its old and new line ranges, copied from the diff.
+
+`GuideSchema.version` (now 1) is stored in each `Guide`. Bump it when the shape changes, so cached Guides are made again.
+
+## The checks
+
+`GuideValidator` collects every problem in a reply, not only the first. Any problem rejects the whole reply: there is no partial Guide.
+
+- Required fields are present and of the right type. `kind` is one of the five kinds.
+- Section ids are unique.
+- Every `path` is a changed file of the diff the Guide is for, and every hunk id exists in that file. This applies to risk refs too.
+- Every changed file is in exactly one section.
+- Files `GuideFileClassifier` classifies must be in their kind: low-signal files in `generated`, tests in `tests`.
+- `readingOrder` names only real sections, each once.
+
+What it accepts, it normalizes. It trims and clips text, and sorts sections by kind (keeping the agent's order within a kind). It forces `collapsedByDefault` for core, tests and generated, and appends sections missing from `readingOrder` in kind order.
+
+### Classifier rules
+
+Path rules only, and conservative, because a classified file in the wrong section rejects the Guide. They are checked in this order:
+
+1. **Low-signal** (`generated`): lockfiles by name (`Package.resolved`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `Cargo.lock`, `Gemfile.lock`, `go.sum`, `poetry.lock`, `uv.lock` and others, plus any `*.lock`), `project.pbxproj`, anything under `Generated/`, `generated/`, `__generated__/`, `node_modules/`, `vendor/`, `third_party/`, `Pods/`, `Carthage/`, `__snapshots__/`, `__Snapshots__/`, generated suffixes (`.generated.swift`, `.pb.go`, `.pb.swift`, `_pb2.py`, `.g.dart`, `.min.js`, `.snap` and similar), and data files (`.json`, `.yaml`, `.txt`, …) under `Fixtures/`, `fixtures/`, `testdata/` or recordings folders.
+2. **Tests** (`tests`): anything under `Tests/`, `tests/`, `test/`, `__tests__/`, `spec/` and similar, and names like `*Tests.swift`, `*.test.ts`, `*.spec.js`, `*_test.go`, `test_*.py`. Suffixes match case-sensitively, so `Contest.swift` isn't a test.
+3. **Config** (a hint only): dotfiles, `.github/` and other CI folders, `Package.swift`, `package.json`, `tsconfig.json`, `Dockerfile`, `Makefile`, `Info.plist`, `.toml`, `.yml`, `.plist`, `.xcconfig` and similar.
+
+The prompt tells the agent about these: a classified file's context has `mustBeIn` (low-signal, tests) or `suggestedKind` (config).
+
+## The prompt
+
+`GuidePrompt.instructions` is the full instruction text. The context items are:
+
+1. **Pull request**: repository, number, title, description (first 4,000 characters), base and head branch, line counts, file count.
+2. **Linked Linear issue**, when there is one: identifier, title, description (first 3,000 characters).
+3. **Commits**, when loaded: up to 100, short SHA and message (first 600 characters each).
+4. **Changed files**, then one item per file: a JSON line with `path`, `status`, `previousPath`, `additions`, `deletions`, `hunks` (`id` and header), `mustBeIn` or `suggestedKind`, and a `note` for files without a text diff, followed by the patch in a fence. A patch is cut at a line end after 12,000 characters (`patchClipped`), and a prompt carries at most 160,000 characters of patch. Later files get their hunk headers only (`patchOmitted`). Low-signal files never send their patch.
+
+Nothing else goes out: no tokens, no review comments, reviews or reviewers, no avatars, no files outside the diff. `GuideInput` has no credential fields, and the generator has no network access of its own. The backend only answers; it can't write to Linear or GitHub (see `AgentBackend`).
+
+## Generating
+
+`GuideGenerator(settings:backend:)`:
+
+1. **Opt-in.** Unless `AgentSettings.isActive` holds (agent on, current `AgentPrivacyNote` acknowledged, a backend this build can run), it returns `.agentOff(reason)` without touching the backend. Reasons: `.disabled`, `.privacyNoteNotAcknowledged`, `.backendUnavailable`, `.noBackend`. Each has a `message` for the Review tab.
+2. It starts a session and sends the prompt. It reports `GuideProgress` along the way: `.startingAgent`, `.waitingForAgent(part:of:attempt:)`, `.validating`.
+3. If the reply isn't JSON or fails validation, it sends one follow-up in the same session that lists the problems (`GuidePrompt.correction`) and asks for the whole corrected Guide. If that fails too, the result is `.failed(.invalidGuide(problems))`. Agent errors (not installed, signed out, timed out, cancelled) are `.failed(.agent(AgentError))`.
+
+The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note.
+
+### Room for caching and chunking
+
+`AgentSession.prompt` is all-or-nothing today, so one generation is one part. The pieces are set up so that a later change can split large pull requests and stream progress without changing the schema:
+
+- `GuidePrompt.prompt(for:files:)` takes the files to cover, so a large pull request can be prompted in parts.
+- File refs and sections are self-contained. Each part's Guide validates against a `GuideDiffIndex` of its own files, and parts merge by kind.
+- `GuideProgress.waitingForAgent(part:of:attempt:)` already has the part count.
+- `Guide` is Codable and stores `schemaVersion`. A cache key can be the head SHA plus `GuideSchema.version`.
+
+## Fixtures
+
+In `Tests/LinUIAgentTests/Fixtures`:
+
+- `guide-sample-pr.json`: a Guide for `SamplePullRequest` (59 files) with ARC-482.
+- `guide-invalid.json`: a rejected payload with a dangling hunk, an unknown file, an unknown kind, a file in two sections, a fixture in core, and an unknown reading-order id.
+- `github-pr7-pull.json`, `github-pr7-files.json`: pmdroid/linui#7 recorded from GitHub. Patches are trimmed to the first lines of each hunk. It has a TypeScript server, a Swift client, tests in both languages, CI and package config, and `relay/bun.lock`. Its commits are `Tests/GitHubAPITests/Fixtures/pull-commits.json`.
+- `guide-pr7.json`: a Guide for it.

@@ -69,6 +69,17 @@
                         }
                     }
                 ))
+                if settings.isEnabled, !settings.hasAcknowledgedPrivacyNote {
+                    // An older note was acknowledged: the agent stays off until this one is.
+                    Label(
+                        "The privacy note changed. The agent is off until you read and accept it.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .foregroundStyle(.orange)
+                    Button("Review Privacy Note…") {
+                        confirmsEnable = true
+                    }
+                }
                 if settings.isEnabled, !settings.backend.isAvailable {
                     Label(
                         "\(settings.backend.title) isn't available yet. Choose Codex via ACP to use the agent.",

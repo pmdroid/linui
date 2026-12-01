@@ -1,0 +1,58 @@
+[
+  {
+    "author": {
+      "login": "paws-helper[bot]"
+    },
+    "commit": {
+      "author": {
+        "date": "2026-12-01T00:11:55Z",
+        "name": "Paws"
+      },
+      "message": "Add the optional APNs push relay server\n\nLinear has no per-user inbox webhook, so iOS push needs a server that\nholds a Linear grant and polls inboxNotifications. relay/ is a small\nBun + TypeScript service:\n\n- POST /v1/sessions exchanges a PKCE authorization code for the relay's\n  own grant. Linear rotates refresh tokens, so sharing the app's token\n  would sign one side out.\n- Linear credentials and APNs device tokens are sealed with AES-256-GCM\n  (HKDF subkeys, row-bound associated data); session secrets are stored\n  only as SHA-256 hashes; SQLite secure_delete is on.\n- Sessions with a device are polled every 30 s (10-50 s allowed), so a\n  push leaves within about 32 s of a notification. An optional signed\n  Linear webhook pulls the next poll forward.\n- APNs uses ES256 provider tokens over HTTP/2 and drops dead tokens.\n- DELETE /v1/session stops polling, deletes every row, then revokes the\n  grant at Linear.\n\nCo-authored-by: Pascal Matthiesen <434505+pmdroid@users.noreply.github.com>"
+    },
+    "html_url": "https://github.com/pmdroid/linui/commit/f9fb722ab59a45131fb6d2a5af07958945137114",
+    "sha": "f9fb722ab59a45131fb6d2a5af07958945137114"
+  },
+  {
+    "author": {
+      "login": "paws-helper[bot]"
+    },
+    "commit": {
+      "author": {
+        "date": "2026-12-01T00:13:07Z",
+        "name": "Paws"
+      },
+      "message": "Retire relay sessions nobody can receive pushes for\n\nA session whose devices are all gone, or whose grant Linear revoked,\nstill held a Linear grant at rest. An hourly sweep now revokes and\ndeletes such sessions after 30 days. Sign-out and the sweep share one\nretire path that is safe to run twice.\n\nCo-authored-by: Pascal Matthiesen <434505+pmdroid@users.noreply.github.com>"
+    },
+    "html_url": "https://github.com/pmdroid/linui/commit/5dc01b572883039b4752a052ec85e1407e36e3b8",
+    "sha": "5dc01b572883039b4752a052ec85e1407e36e3b8"
+  },
+  {
+    "author": {
+      "login": "paws-helper[bot]"
+    },
+    "commit": {
+      "author": {
+        "date": "2026-12-01T00:17:21Z",
+        "name": "Paws"
+      },
+      "message": "Document the push relay and add its Swift client and CI job\n\n- relay/THREAT_MODEL.md lists what the relay stores, the trust\n  boundaries, each threat with its mitigation, deletion, and the risks\n  we accept. relay/README.md covers config, API, latency, and the app\n  flow.\n- Sources/PushRelay is the app's client for the relay. A nil config\n  means no relay, and nothing else in LinUI depends on the module.\n  It builds the read-only authorize request for the relay's own grant,\n  registers devices, and signs out.\n- CI gets an Ubuntu job that typechecks and tests relay/ with Bun 1.4.4,\n  and mise has a relay-test task.\n\nCo-authored-by: Pascal Matthiesen <434505+pmdroid@users.noreply.github.com>"
+    },
+    "html_url": "https://github.com/pmdroid/linui/commit/9ab5ec22209268295f5a6091cbcee95f2d6e2a9e",
+    "sha": "9ab5ec22209268295f5a6091cbcee95f2d6e2a9e"
+  },
+  {
+    "author": {
+      "login": "paws-helper[bot]"
+    },
+    "commit": {
+      "author": {
+        "date": "2026-12-01T00:20:09Z",
+        "name": "Paws"
+      },
+      "message": "Treat Linear's HTTP 400 RATELIMITED as a rate limit in the relay\n\nLinear can report RATELIMITED with HTTP 400. The relay judged the\nstatus first and backed off as if Linear were down, ignoring\nRetry-After. It now reads the GraphQL error codes first. The threat\nmodel also notes that Linear's 30-minute refresh replay window lets a\nrestart recover from a crash during token rotation.\n\nCo-authored-by: Pascal Matthiesen <434505+pmdroid@users.noreply.github.com>"
+    },
+    "html_url": "https://github.com/pmdroid/linui/commit/afffedb0ae5465f26a83ecf7908225f602fd321f",
+    "sha": "afffedb0ae5465f26a83ecf7908225f602fd321f"
+  }
+]

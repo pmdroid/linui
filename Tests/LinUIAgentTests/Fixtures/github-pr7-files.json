@@ -1,0 +1,245 @@
+[
+  {
+    "sha": "ab3c4f18824845c2cf66a010b367f9769ac06b70",
+    "filename": ".github/workflows/ci.yml",
+    "status": "modified",
+    "additions": 21,
+    "deletions": 0,
+    "changes": 21,
+    "patch": "@@ -52,3 +52,24 @@ jobs:\n \n       - name: Test\n         run: mise run test\n+"
+  },
+  {
+    "sha": "cddf3c963b7f9e5bf0693095dd2a820083fc27e5",
+    "filename": "Package.swift",
+    "status": "modified",
+    "additions": 4,
+    "deletions": 0,
+    "changes": 4,
+    "patch": "@@ -11,6 +11,7 @@ var products: [Product] = [\n     .library(name: \"LinUICore\", targets: [\"LinUICore\"]),\n     .library(name: \"LinearAPI\", targets: [\"LinearAPI\"]),\n     .library(name: \"GitHubAPI\", targets: [\"GitHubAPI\"]),\n+    .library(name: \"PushRelay\", targets: [\"PushRelay\"]),\n@@ -23,12 +24,15 @@ var targets: [Target] = [\n         ]\n     ),\n     .target(name: \"GitHubAPI\"),\n+    // Client for the optional push relay in relay/. Nothing else depends on it."
+  },
+  {
+    "sha": "2c38a209b9339efe40eb8dbf64e725fec95d057e",
+    "filename": "README.md",
+    "status": "modified",
+    "additions": 11,
+    "deletions": 4,
+    "changes": 15,
+    "patch": "@@ -12,7 +12,7 @@ This repository is the project skeleton. Inbox sync, Keychain token storage, and\n \n - macOS 14 or later to run the app\n - Xcode 16 or later (Swift 6) on a Mac\n-- [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, and the Linux Swift toolchain\n@@ -41,6 +41,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want\n | Lint | `mise run lint` | Runs SwiftLint in strict mode. |\n | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |\n | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |\n+| Relay test | `mise run relay-test` | Typechecks and tests the optional push relay with Bun. |\n@@ -51,15 +52,17 @@ Package.swift                 Swift package: libraries, tests, and the macOS app\n Sources/LinUICore             Inbox models, bucket grouping, sample workspace\n Sources/LinearAPI             OAuth + PKCE, GraphQL inbox and issue decoders\n Sources/GitHubAPI             Pull request URL parsing and file JSON\n+Sources/PushRelay             Client for the optional push relay\n@@ -68,9 +71,13 @@ Inbox rows are grouped client-side:\n - a pull-request notification goes to **Reviews**\n - document, initiative, system, and unknown rows go to **Other**\n \n+## Push relay (optional)"
+  },
+  {
+    "sha": "eaa2d86d4716785711497daefd1a8d9dc19ff27f",
+    "filename": "Sources/PushRelay/PushRelayClient.swift",
+    "status": "added",
+    "additions": 173,
+    "deletions": 0,
+    "changes": 173,
+    "patch": "@@ -0,0 +1,173 @@\n+import Foundation\n+#if canImport(FoundationNetworking)\n+    import FoundationNetworking\n+#endif"
+  },
+  {
+    "sha": "351e5756350c89ea7d35ec14cc7b0b14c2f311c1",
+    "filename": "Sources/PushRelay/PushRelayModels.swift",
+    "status": "added",
+    "additions": 145,
+    "deletions": 0,
+    "changes": 145,
+    "patch": "@@ -0,0 +1,145 @@\n+import Foundation\n+import LinearAPI\n+\n+/// Where the optional push relay lives. LinUI runs without one: when no relay is"
+  },
+  {
+    "sha": "a93f97a0a32e89b3bbf56d4315cfe6a6b44859c2",
+    "filename": "Tests/PushRelayTests/PushRelayTests.swift",
+    "status": "added",
+    "additions": 188,
+    "deletions": 0,
+    "changes": 188,
+    "patch": "@@ -0,0 +1,188 @@\n+import Foundation\n+import LinearAPI\n+@testable import PushRelay\n+import Testing"
+  },
+  {
+    "sha": "df5bc66e0fb0264e2f6a465d72b380fb181f1c76",
+    "filename": "mise.toml",
+    "status": "modified",
+    "additions": 7,
+    "deletions": 0,
+    "changes": 7,
+    "patch": "@@ -3,6 +3,8 @@ min_version = \"2025.1.0\"\n [tools]\n swiftlint = \"0.65.1\"\n swiftformat = \"0.64.7\"\n+# Optional push relay in relay/.\n@@ -29,3 +31,8 @@ run = \"swiftformat .\"\n [tasks.\"format-check\"]\n description = \"Fail if Swift sources are not formatted\"\n run = \"swiftformat --lint .\"\n+"
+  },
+  {
+    "sha": "575dbded255b0131b5d6ec6a20a1de996959c024",
+    "filename": "relay/.gitignore",
+    "status": "added",
+    "additions": 6,
+    "deletions": 0,
+    "changes": 6,
+    "patch": "@@ -0,0 +1,6 @@\n+node_modules/\n+data/\n+*.sqlite\n+*.sqlite-*"
+  },
+  {
+    "sha": "dd54876cca79c337a586a0222a61b2536acda3fa",
+    "filename": "relay/README.md",
+    "status": "added",
+    "additions": 98,
+    "deletions": 0,
+    "changes": 98,
+    "patch": "@@ -0,0 +1,98 @@\n+# LinUI push relay\n+\n+An optional server that sends Apple push notifications when something new lands in your Linear inbox. Linear has no webhook for a user's inbox, so the relay holds a read-only Linear grant per user, polls `inboxNotifications`, and calls APNs.\n+"
+  },
+  {
+    "sha": "c50471d051dd2792844d20f07a8dad6110a1aa45",
+    "filename": "relay/THREAT_MODEL.md",
+    "status": "added",
+    "additions": 115,
+    "deletions": 0,
+    "changes": 115,
+    "patch": "@@ -0,0 +1,115 @@\n+# Push relay threat model\n+\n+The relay exists because Linear has no per-user inbox webhook. To push a new inbox notification to an iPhone, something has to hold a Linear grant for that user and poll. That something is a server we run, so it is also a place where a leak hurts. This document says what the relay holds, who might want it, what stops them, and what we accept.\n+"
+  },
+  {
+    "sha": "a14d4495a794189d2eaead600c343ac592725775",
+    "filename": "relay/bun.lock",
+    "status": "added",
+    "additions": 24,
+    "deletions": 0,
+    "changes": 24,
+    "patch": "@@ -0,0 +1,24 @@\n+{\n+  \"lockfileVersion\": 2,\n+  \"configVersion\": 1,\n+  \"workspaces\": {"
+  },
+  {
+    "sha": "3de5ac91121589eb5dbbe5f18111cdbdd7f0ad7e",
+    "filename": "relay/package.json",
+    "status": "added",
+    "additions": 17,
+    "deletions": 0,
+    "changes": 17,
+    "patch": "@@ -0,0 +1,17 @@\n+{\n+  \"name\": \"linui-push-relay\",\n+  \"version\": \"0.1.0\",\n+  \"private\": true,"
+  },
+  {
+    "sha": "f656236dc4f308fef60c071dadc4039693958843",
+    "filename": "relay/src/apns.ts",
+    "status": "added",
+    "additions": 202,
+    "deletions": 0,
+    "changes": 202,
+    "patch": "@@ -0,0 +1,202 @@\n+import { createPrivateKey, sign, type KeyObject } from \"node:crypto\";\n+import http2 from \"node:http2\";\n+import type { ApnsCredentials } from \"./config.ts\";\n+import type { ApnsEnvironment } from \"./store.ts\";"
+  },
+  {
+    "sha": "264ac7b69375ba812e9b1a3aba5b31ddd2c025a9",
+    "filename": "relay/src/config.ts",
+    "status": "added",
+    "additions": 121,
+    "deletions": 0,
+    "changes": 121,
+    "patch": "@@ -0,0 +1,121 @@\n+import { readFileSync } from \"node:fs\";\n+\n+export type PushContent = \"minimal\" | \"full\";\n+"
+  },
+  {
+    "sha": "47f9874e6905853e60695771406a64de1eef50ee",
+    "filename": "relay/src/crypto.ts",
+    "status": "added",
+    "additions": 91,
+    "deletions": 0,
+    "changes": 91,
+    "patch": "@@ -0,0 +1,91 @@\n+import {\n+  createCipheriv,\n+  createDecipheriv,\n+  createHash,"
+  },
+  {
+    "sha": "7e3a4ac3fb9c7aaa6966ae90465129fb89b27231",
+    "filename": "relay/src/linear.ts",
+    "status": "added",
+    "additions": 262,
+    "deletions": 0,
+    "changes": 262,
+    "patch": "@@ -0,0 +1,262 @@\n+import type { Credentials } from \"./store.ts\";\n+\n+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;\n+"
+  },
+  {
+    "sha": "25f558cb85abc388d12d969d45ee6e192f8c7697",
+    "filename": "relay/src/main.ts",
+    "status": "added",
+    "additions": 60,
+    "deletions": 0,
+    "changes": 60,
+    "patch": "@@ -0,0 +1,60 @@\n+import { ApnsSender, LoggingSender, type PushSender } from \"./apns.ts\";\n+import { ConfigError, loadConfig } from \"./config.ts\";\n+import { Vault } from \"./crypto.ts\";\n+import { LinearClient } from \"./linear.ts\";"
+  },
+  {
+    "sha": "73ac7500fc184d77d660a7054f4cee4e46953ff6",
+    "filename": "relay/src/notifications.ts",
+    "status": "added",
+    "additions": 105,
+    "deletions": 0,
+    "changes": 105,
+    "patch": "@@ -0,0 +1,105 @@\n+import type { AlertPayload } from \"./apns.ts\";\n+import type { PushContent } from \"./config.ts\";\n+import type { InboxNotification } from \"./linear.ts\";\n+import type { Watermark } from \"./store.ts\";"
+  },
+  {
+    "sha": "3081d24cf7e57f98772970167e7ba6a7600f7afb",
+    "filename": "relay/src/poller.ts",
+    "status": "added",
+    "additions": 213,
+    "deletions": 0,
+    "changes": 213,
+    "patch": "@@ -0,0 +1,213 @@\n+import type { AlertPayload, PushSender } from \"./apns.ts\";\n+import { SCHEDULER_TICK_MS, type PushContent } from \"./config.ts\";\n+import {\n+  LinearAuthError,"
+  },
+  {
+    "sha": "40fdc7684a4032485128c868aa51c88af1fe41df",
+    "filename": "relay/src/server.ts",
+    "status": "added",
+    "additions": 245,
+    "deletions": 0,
+    "changes": 245,
+    "patch": "@@ -0,0 +1,245 @@\n+import type { PushContent } from \"./config.ts\";\n+import { hashSecret, newId, newSecret } from \"./crypto.ts\";\n+import {\n+  LinearAuthError,"
+  },
+  {
+    "sha": "954804654b01ba162a25abf729a4d6c935f7d33e",
+    "filename": "relay/src/store.ts",
+    "status": "added",
+    "additions": 321,
+    "deletions": 0,
+    "changes": 321,
+    "patch": "@@ -0,0 +1,321 @@\n+import { Database } from \"bun:sqlite\";\n+import { mkdirSync } from \"node:fs\";\n+import { dirname } from \"node:path\";\n+import type { Vault } from \"./crypto.ts\";"
+  },
+  {
+    "sha": "969b8b369bd0b852f007195445bb8ad522674461",
+    "filename": "relay/src/webhooks.ts",
+    "status": "added",
+    "additions": 48,
+    "deletions": 0,
+    "changes": 48,
+    "patch": "@@ -0,0 +1,48 @@\n+import { createHmac, timingSafeEqual } from \"node:crypto\";\n+\n+/** Linear webhooks older than this are treated as replays. */\n+export const WEBHOOK_MAX_AGE_MS = 60_000;"
+  },
+  {
+    "sha": "72025c030c4f4f304f3b97430913cf10ef52cd82",
+    "filename": "relay/test/fakes.ts",
+    "status": "added",
+    "additions": 262,
+    "deletions": 0,
+    "changes": 262,
+    "patch": "@@ -0,0 +1,262 @@\n+import type { AlertPayload, PushSender, SendResult } from \"../src/apns.ts\";\n+import { Vault } from \"../src/crypto.ts\";\n+import { LinearClient } from \"../src/linear.ts\";\n+import { Poller } from \"../src/poller.ts\";"
+  },
+  {
+    "sha": "99d93e70a9516b0083ee48d87d5c1e2d706d4f3d",
+    "filename": "relay/test/http2.test.ts",
+    "status": "added",
+    "additions": 43,
+    "deletions": 0,
+    "changes": 43,
+    "patch": "@@ -0,0 +1,43 @@\n+import { afterAll, beforeAll, expect, test } from \"bun:test\";\n+import http2 from \"node:http2\";\n+import type { AddressInfo } from \"node:net\";\n+import { Http2Transport } from \"../src/apns.ts\";"
+  },
+  {
+    "sha": "20e7cc3e5004895bdfd49891abcae7a721fbea12",
+    "filename": "relay/test/relay.test.ts",
+    "status": "added",
+    "additions": 371,
+    "deletions": 0,
+    "changes": 371,
+    "patch": "@@ -0,0 +1,371 @@\n+import { describe, expect, test } from \"bun:test\";\n+import { createHmac } from \"node:crypto\";\n+import { mkdtempSync, readdirSync, readFileSync, rmSync } from \"node:fs\";\n+import { tmpdir } from \"node:os\";"
+  },
+  {
+    "sha": "41ae83406914afa5073f2c0c3d8db06b2402c09a",
+    "filename": "relay/test/units.test.ts",
+    "status": "added",
+    "additions": 282,
+    "deletions": 0,
+    "changes": 282,
+    "patch": "@@ -0,0 +1,282 @@\n+import { describe, expect, test } from \"bun:test\";\n+import { generateKeyPairSync, verify } from \"node:crypto\";\n+import { ApnsSender, type ApnsRequest, type ApnsResponse, type ApnsTransport } from \"../src/apns.ts\";\n+import { ConfigError, loadConfig } from \"../src/config.ts\";"
+  },
+  {
+    "sha": "7f740b7bf9c57c975ae253cc25b0d31b3773177a",
+    "filename": "relay/tsconfig.json",
+    "status": "added",
+    "additions": 14,
+    "deletions": 0,
+    "changes": 14,
+    "patch": "@@ -0,0 +1,14 @@\n+{\n+  \"compilerOptions\": {\n+    \"target\": \"ESNext\",\n+    \"module\": \"Preserve\","
+  }
+]

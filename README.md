@@ -167,7 +167,7 @@ Sources/LinUICore             Inbox models, bucket grouping, notification kinds,
 Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers, diff loading and patch parsing, review drafts and the review submit client
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIAgent            AgentBackend protocol for triage agents, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
+Sources/LinUIAgent            AgentBackend protocol for triage and guided-review agents, the Guide model, prompt and validator, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, inline pull request review and the optional pull request window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
@@ -444,7 +444,7 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 - The default backend is [`codex-acp`](https://github.com/agentclientprotocol/codex-acp) (`npm install -g @agentclientprotocol/codex-acp`, then `codex login` once). LinUI starts it with `INITIAL_AGENT_MODE=read-only`. Apps opened from the Dock don't get the shell's `PATH`, so `AgentBinaryLocator` also looks in the Homebrew, npm, Bun, Volta, mise and nvm folders, and puts the binary's folder first in the agent's `PATH` so its `node` is found. If the binary is missing, Settings shows how to install it and the rest of LinUI works as before.
 - Claude Code over ACP, an OpenAI-compatible API and Apple's on-device model are listed in Settings as **Later**. Each one needs an `AgentBackend` and a case in `AgentBackends.make`.
 
-**Settings › Agent** turns the agent on and picks the backend, the binary path (empty means `codex-acp` from the folders above), extra arguments (split like a shell) and shows whether the binary was found. The privacy note says what triage sends: notification text, issue titles, descriptions and comments, and pull request metadata when you review. Codex runs on the Mac but usually sends that text on to OpenAI through your Codex, ChatGPT or API login. Turning the agent on shows the note and asks you to acknowledge it. `AgentPreferences` saves the settings with the Linear user id under `account.agent` in `UserDefaults`, so they are per account and sign-out deletes them.
+**Settings › Agent** turns the agent on and picks the backend, the binary path (empty means `codex-acp` from the folders above), extra arguments (split like a shell) and shows whether the binary was found. The privacy note says what the agent gets: for triage, notification text, issue titles, descriptions and comments, and linked pull request metadata; for guided review, the pull request's title, description, commit messages and diff, and the linked issue. The note is versioned (`AgentPrivacyNote.version`, now 2); when it changes, an older acknowledgement no longer counts, and Settings asks you to read the new note before the agent runs again. Codex runs on the Mac but usually sends that text on to OpenAI through your Codex, ChatGPT or API login. Turning the agent on shows the note and asks you to acknowledge it. `AgentPreferences` saves the settings with the Linear user id under `account.agent` in `UserDefaults`, so they are per account and sign-out deletes them.
 
 ### Inbox triage
 
@@ -456,6 +456,10 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 - **Failures are quiet.** A failed prompt marks its rows "Triage unavailable", the list banner says why and offers Retry, and triage waits 5 minutes before trying on its own. The inbox works the same with triage on, off or failing.
 - Results are kept per Linear user under `account.triage` in `UserDefaults`, so a relaunch doesn't send the same rows again and sign-out deletes them.
 - The sample workspace uses `SampleTriageBackend`, a built-in rule-of-thumb agent, so triage can be shown offline without Codex.
+
+### Guided review
+
+`LinUIAgent/Guide` makes LinUI's own Guide for a pull request: the changed files grouped into ordered sections (core change, supporting code, tests, config, generated and low-signal files), each with a title and a short explanation, plus an overview, risk notes and a reading order. Linear's own guided review has no API LinUI can call (docs/guided-review-spike.md). `GuideGenerator` sends `GuidePrompt` with `GuideSchema.outputSchema` through the same `AgentBackend`, only while the agent is on and the privacy note is acknowledged; otherwise it returns `.agentOff` and sends nothing. `GuideValidator` checks every reply against the diff and fails closed. The schema, the prompt and the validation rules are in [docs/guided-review.md](docs/guided-review.md). The Review tab doesn't show Guides yet.
 
 ## Diff syntax highlighting
 
