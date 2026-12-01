@@ -1,0 +1,203 @@
+import Foundation
+import LinUICore
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+public struct LinearHTTPError: Error, Equatable, Sendable, LocalizedError {
+    public var statusCode: Int
+    public var message: String
+
+    public init(statusCode: Int, message: String) {
+        self.statusCode = statusCode
+        self.message = message
+    }
+
+    public var errorDescription: String? {
+        message
+    }
+}
+
+/// Fetches the whole of `inboxNotifications` for `PollScheduler`.
+///
+/// One poll requests `first: 50` and follows `endCursor` until
+/// `hasNextPage` is false, so rows past the first 50 reach the sidebar.
+/// Pass an `AuthorizedTransport` so requests carry the bearer token. The
+/// newest page's rate-limit headers come back with the result.
+/// HTTP 429, or a GraphQL error with code `RATELIMITED` (Linear sends those
+/// with HTTP 400), throws `RateLimitedError` with the `Retry-After` value.
+public struct LinearInboxClient: InboxFetching {
+    private let transport: any HTTPTransport
+    private let endpoint: URL
+    private let pageSize: Int
+    private let paginator: InboxPaginator
+    private let now: @Sendable () -> Date
+
+    public init(
+        transport: any HTTPTransport,
+        endpoint: URL = LinearEndpoint.graphql,
+        pageSize: Int = InboxPaginator.pageSize,
+        paginator: InboxPaginator = InboxPaginator(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.transport = transport
+        self.endpoint = endpoint
+        self.pageSize = pageSize
+        self.paginator = paginator
+        self.now = now
+    }
+
+    /// Fields match `InboxNotificationsDecoder`. `__typename` picks the
+    /// sidebar bucket. `category` is Linear's notification reason (mentions,
+    /// reviews, …) and only picks the row icon. Project `color` and `icon`
+    /// draw the sidebar marker. The issue comment's `id` and `parent` let the
+    /// detail pane reply in its thread.
+    public static let inboxQuery = """
+    query LinUIInbox($first: Int!, $after: String) {
+      inboxNotifications(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          id
+          type
+          category
+          url
+          readAt
+          snoozedUntilAt
+          createdAt
+          actor { id displayName avatarUrl }
+          botActor { id name avatarUrl }
+          ... on IssueNotification {
+            reactionEmoji
+            comment { ...LinUIComment parent { ...LinUIComment } }
+            parentComment { ...LinUIComment }
+            issue { id identifier title url project { ...LinUIProject } }
+          }
+          ... on ProjectNotification {
+            reactionEmoji
+            comment { ...LinUIComment parent { ...LinUIComment } }
+            parentComment { ...LinUIComment }
+            project { ...LinUIProject }
+            projectUpdate { body url createdAt user { id displayName avatarUrl } }
+          }
+          ... on PullRequestNotification {
+            pullRequestId
+          }
+          ... on DocumentNotification {
+            documentId
+          }
+          ... on InitiativeNotification {
+            initiative { id name }
+          }
+        }
+      }
+    }
+
+    fragment LinUIProject on Project {
+      id
+      name
+      url
+      color
+      icon
+    }
+
+    fragment LinUIComment on Comment {
+      id
+      body
+      url
+      createdAt
+      user { id displayName avatarUrl }
+    }
+    """
+
+    public func fetchInbox() async throws -> InboxFetchResult {
+        try await paginator.loadAll { cursor in
+            try await fetchPage(after: cursor)
+        }
+    }
+
+    /// One page of `inboxNotifications(first:after:)`. `after` is nil for the first page.
+    public func fetchPage(after cursor: String?) async throws -> InboxPage {
+        let request = try makeRequest(after: cursor)
+        let (data, response) = try await transport.send(request)
+        let headers = Self.headers(of: response)
+        let snapshot = RateLimitHeaders.snapshot(from: headers)
+
+        if response.statusCode == 429 || Self.isRateLimited(data) {
+            throw RateLimitedError(
+                retryAfter: RateLimitHeaders.retryAfter(from: headers, now: now()),
+                snapshot: snapshot
+            )
+        }
+        do {
+            var page = try InboxNotificationsDecoder.decode(data)
+            page.rateLimit = snapshot
+            return page
+        } catch let error as LinearDecodingError where !(200 ..< 300).contains(response.statusCode) {
+            throw LinearHTTPError(statusCode: response.statusCode, message: error.message)
+        }
+    }
+
+    func makeRequest(after cursor: String? = nil) throws -> URLRequest {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body = GraphQLRequest(
+            query: Self.inboxQuery,
+            variables: InboxVariables(first: pageSize, after: cursor)
+        )
+        request.httpBody = try JSONEncoder().encode(body)
+        return request
+    }
+
+    static func isRateLimited(_ data: Data) -> Bool {
+        guard let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data) else {
+            return false
+        }
+        return envelope.errors?.contains { $0.extensions?.code == "RATELIMITED" } ?? false
+    }
+
+    static func headers(of response: HTTPURLResponse) -> [String: String] {
+        var headers: [String: String] = [:]
+        for (key, value) in response.allHeaderFields {
+            if let key = key as? String, let value = value as? String {
+                headers[key] = value
+            }
+        }
+        return headers
+    }
+}
+
+private struct GraphQLRequest: Encodable {
+    var query: String
+    var variables: InboxVariables
+}
+
+private struct InboxVariables: Encodable {
+    var first: Int
+    var after: String?
+
+    enum CodingKeys: String, CodingKey {
+        case first
+        case after
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(first, forKey: .first)
+        // An explicit null keeps the first request the same shape as later ones.
+        try container.encode(after, forKey: .after)
+    }
+}
+
+private struct ErrorEnvelope: Decodable {
+    var errors: [ErrorEntry]?
+}
+
+private struct ErrorEntry: Decodable {
+    var extensions: ErrorExtensions?
+}
+
+private struct ErrorExtensions: Decodable {
+    var code: String?
+}

@@ -1,0 +1,107 @@
+# One page of the signed-in user's inbox, newest first. inboxNotifications is what Linear's inbox
+# shows: archived and snoozed notifications are left out, and related activity is grouped into one.
+query Inbox($first: Int!, $after: String) {
+  inboxNotifications(first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      ...InboxNotification
+    }
+  }
+}
+
+# Notification is an interface. Each concrete type the inbox can show gets its own type case;
+# the rest arrive with only the shared fields.
+fragment InboxNotification on Notification {
+  id
+  type
+  category
+  readAt
+  snoozedUntilAt
+  archivedAt
+  createdAt
+  updatedAt
+  actor {
+    ...UserSummary
+  }
+  botActor {
+    id
+    name
+    avatarUrl
+  }
+  externalUserActor {
+    id
+    name
+    avatarUrl
+  }
+  ... on IssueNotification {
+    reactionEmoji
+    # parent is set when the comment is a reply; replies go to the thread's top-level comment.
+    comment {
+      id
+      body
+      parent {
+        id
+      }
+    }
+    issue {
+      id
+      identifier
+      title
+      url
+      project {
+        id
+        name
+      }
+      team {
+        id
+        key
+      }
+    }
+  }
+  ... on ProjectNotification {
+    reactionEmoji
+    comment {
+      id
+      body
+    }
+    project {
+      id
+      name
+    }
+    projectUpdate {
+      id
+      body
+    }
+  }
+  ... on PullRequestNotification {
+    pullRequestId
+    pullRequestCommentId
+  }
+  ... on DocumentNotification {
+    documentId
+    commentId
+  }
+  ... on InitiativeNotification {
+    comment {
+      id
+      body
+    }
+    initiative {
+      id
+      name
+    }
+    initiativeUpdate {
+      id
+      body
+    }
+  }
+}
+
+fragment UserSummary on User {
+  id
+  displayName
+  avatarUrl
+}

@@ -1,4 +1,5 @@
 import Foundation
+import LinUICore
 
 public struct PullRequestRef: Equatable, Sendable, Hashable {
     public var owner: String
@@ -11,6 +12,14 @@ public struct PullRequestRef: Equatable, Sendable, Hashable {
         self.repo = repo
         self.number = number
         self.url = url
+    }
+
+    public init(key: PullRequestKey) {
+        self.init(owner: key.owner, repo: key.repo, number: key.number, url: key.url)
+    }
+
+    public var key: PullRequestKey {
+        PullRequestKey(owner: owner, repo: repo, number: number)
     }
 
     public var pullsPath: String {
@@ -27,23 +36,7 @@ public enum PullRequestURLParser {
     }
 
     public static func parse(_ url: URL) -> PullRequestRef? {
-        guard let host = url.host?.lowercased(), host == "github.com" || host == "www.github.com" else {
-            return nil
-        }
-        let parts = url.path.split(separator: "/").map(String.init)
-        guard parts.count >= 4, parts[2] == "pull" else {
-            return nil
-        }
-        let numberToken = parts[3].split(separator: ".").first.map(String.init) ?? parts[3]
-        guard let number = Int(numberToken), number > 0 else {
-            return nil
-        }
-        let owner = parts[0]
-        let repo = parts[1]
-        guard let canonical = URL(string: "https://github.com/\(owner)/\(repo)/pull/\(number)") else {
-            return nil
-        }
-        return PullRequestRef(owner: owner, repo: repo, number: number, url: canonical)
+        PullRequestKey(url: url).map(PullRequestRef.init(key:))
     }
 }
 

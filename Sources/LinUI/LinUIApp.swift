@@ -1,12 +1,149 @@
+import Foundation
+import GitHubAPI
+import LinearAPI
+import LinUICore
 import LinUIFeatures
 import SwiftUI
 
+/// The app on every platform. SwiftPM builds it as the macOS executable; the
+/// Xcode project from `iOS/project.yml` builds it for iPhone and iPad.
+/// AppKit pieces (menu bar, Dock, activation) are in `MacAppSupport.swift`,
+/// background refresh in `AppRefreshScheduler.swift`.
 @main
 struct LinUIApp: App {
+    #if os(macOS)
+        @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
+    @State private var inbox: AppInbox
+    @State private var github: GitHubConnection
+    @State private var notifier: InboxNotifier
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let config = Self.oauthConfig()
+        let client = OAuthTokenClient(
+            clientID: config.linearClientID,
+            transport: URLSessionTransport()
+        )
+        let tokenStore = TokenStore(persistence: KeychainTokenPersistence(), client: client)
+        let cache = WorkspaceCacheSync(cache: SwiftDataWorkspaceCache())
+        let session = AuthSession(tokenStore: tokenStore, cache: cache)
+
+        let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
+        let githubStore = GitHubTokenStore(
+            persistence: KeychainGitHubCredentialPersistence(),
+            client: githubClient
+        )
+        let github = GitHubConnection(client: githubClient, tokenStore: githubStore)
+        _github = State(initialValue: github)
+        // GitHub state is app-wide: the main window and Settings both show it.
+        Task { await github.run() }
+
+        // Created here, before launch finishes, so the notification delegate
+        // is in place when a banner click is what launched the app.
+        let notifier = InboxNotifier { url in
+            Self.openInboxLink(url)
+        }
+        _notifier = State(initialValue: notifier)
+        Task { await notifier.start() }
+
+        // Sign-in restore, polling and token refresh start here rather than in
+        // the window, so they keep running after the window closes, and an iOS
+        // background refresh launch has an inbox to poll.
+        let inbox = AppInbox(session: session, notifier: notifier)
+        inbox.start()
+        #if os(macOS)
+            AppActivityObserver.shared.observe(inbox)
+        #endif
+        _inbox = State(initialValue: inbox)
+    }
+
     var body: some Scene {
         WindowGroup {
-            MainWindow()
+            RootView(inbox: inbox)
+                .environment(github)
+                .environment(notifier)
+            #if os(macOS)
+                .onAppear {
+                    MainWindowScene.didOpen()
+                }
+                .onDisappear {
+                    MainWindowScene.didClose()
+                }
+            #endif
         }
+        #if os(macOS)
         .defaultSize(width: 1280, height: 800)
+        .commands {
+            CommandGroup(after: .appSettings) {
+                Button("Sign Out") {
+                    Task { await inbox.session.signOut() }
+                }
+                .disabled(!inbox.session.canSignOut)
+            }
+            InboxCommands()
+            InboxActionCommands()
+        }
+        #else
+        .commands {
+            // iPad with a hardware keyboard: the same shortcuts as on the Mac.
+            InboxCommands()
+            InboxActionCommands()
+        }
+        .onChange(of: scenePhase, initial: true) { (_: ScenePhase, phase: ScenePhase) in
+            // On iOS the scene phase is the app's activity: polls run on the
+            // fast interval while LinUI is on screen.
+            inbox.setAppActive(phase == .active)
+            if phase == .background {
+                AppRefreshScheduler.submit(earliest: inbox.nextBackgroundRefreshDate())
+            }
+        }
+        .backgroundTask(.appRefresh(BackgroundRefreshPolicy.taskIdentifier)) { [inbox] in
+            // iOS gives the task about 30 seconds and cancels it after that;
+            // a cancelled request counts as a failed poll.
+            let next = await inbox.refreshInBackground()
+            AppRefreshScheduler.submit(earliest: next)
+        }
+        #endif
+
+        #if os(macOS)
+            MenuBarExtra {
+                MenuBarContent(inbox: inbox)
+            } label: {
+                MenuBarLabel(inbox: inbox)
+            }
+            .menuBarExtraStyle(.window)
+
+            Settings {
+                SettingsView(session: inbox.session)
+                    .environment(github)
+                    .environment(notifier)
+            }
+        #endif
+    }
+
+    /// Opens a `linui://inbox[/<id>]` link from a notification. On macOS it
+    /// brings a window forward, creating one if every window is closed. On
+    /// iOS the scene's `onOpenURL` gets it.
+    @MainActor
+    private static func openInboxLink(_ url: URL) {
+        #if os(macOS)
+            MainWindowScene.open(url)
+        #else
+            AppLinks.open(url)
+        #endif
+    }
+
+    /// `Scripts/build.sh` copies `Config/oauth.json` into the app bundle when
+    /// it exists. Without it the checked-in placeholders are used, and
+    /// sign-in explains that no client ID is configured.
+    private static func oauthConfig() -> OAuthClientConfig {
+        guard let url = Bundle.main.url(forResource: "oauth", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let config = try? OAuthClientConfig.load(from: data)
+        else {
+            return .placeholder
+        }
+        return config
     }
 }

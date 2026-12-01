@@ -16,12 +16,16 @@
   <string>LinUI</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
-  <key>CFBundleVersion</key>
-  <string>1</string>
   <key>CFBundleURLTypes</key>
   <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.pmdroid.linui.inbox</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>linui</string>
+      </array>
+    </dict>
     <dict>
       <key>CFBundleURLName</key>
       <string>com.pmdroid.linui.oauth</string>
@@ -31,6 +35,10 @@
       </array>
     </dict>
   </array>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

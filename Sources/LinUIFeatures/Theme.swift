@@ -1,3 +1,4 @@
+import LinUICore
 import SwiftUI
 
 enum LinUITheme {
@@ -10,6 +11,23 @@ enum LinUITheme {
     static let unread = Color(red: 0.353, green: 0.541, blue: 0.980)
     static let hairline = Color.white.opacity(0.08)
     static let card = Color.white.opacity(0.05)
+    static let link = Color(red: 0.55, green: 0.62, blue: 1.0)
+    static let mention = Color(red: 0.62, green: 0.67, blue: 1.0)
+    static let mentionBackground = Color(red: 0.369, green: 0.416, blue: 0.824).opacity(0.24)
+    static let codeBackground = Color.white.opacity(0.08)
+    static let quoteBar = Color.white.opacity(0.18)
+
+    static func tint(_ tint: NotificationTint) -> Color {
+        switch tint {
+        case .blue: Color(red: 0.42, green: 0.56, blue: 0.98)
+        case .gray: Color(red: 0.62, green: 0.64, blue: 0.70)
+        case .yellow: Color(red: 0.95, green: 0.79, blue: 0.30)
+        case .purple: Color(red: 0.66, green: 0.52, blue: 0.95)
+        case .green: Color(red: 0.30, green: 0.72, blue: 0.51)
+        case .red: Color(red: 0.92, green: 0.40, blue: 0.40)
+        case .orange: Color(red: 0.95, green: 0.60, blue: 0.29)
+        }
+    }
 }
 
 extension Color {

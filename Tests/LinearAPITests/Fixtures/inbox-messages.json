@@ -1,0 +1,87 @@
+{
+  "data": {
+    "inboxNotifications": {
+      "pageInfo": { "hasNextPage": false, "endCursor": null },
+      "nodes": [
+        {
+          "id": "n-reply",
+          "type": "issueNewComment",
+          "category": "commentsAndReplies",
+          "readAt": null,
+          "createdAt": "2026-11-30T18:00:00.000Z",
+          "url": "https://linear.app/northwind/issue/ARC-482#comment-c2",
+          "actor": { "id": "u-maya", "displayName": "Maya Chen", "avatarUrl": "https://example.com/maya.png" },
+          "comment": {
+            "id": "c2",
+            "body": "Agreed.\n\n- ship `v2`\n- ping @leo\n\nSee https://linear.app/northwind/issue/ARC-466/tombstones",
+            "createdAt": "2026-11-30T18:00:00.000Z",
+            "url": "https://linear.app/northwind/issue/ARC-482/sync#comment-c2",
+            "user": { "id": "u-maya", "displayName": "Maya Chen", "avatarUrl": null }
+          },
+          "parentComment": {
+            "id": "c1",
+            "body": "Should we ship **v2** first?",
+            "createdAt": "2026-11-30T17:00:00.000Z",
+            "user": { "id": "u-pascal", "displayName": "Pascal M.", "avatarUrl": null }
+          },
+          "issue": {
+            "id": "issue-1",
+            "identifier": "ARC-482",
+            "title": "Sync conflicts drop offline edits",
+            "url": "https://linear.app/northwind/issue/ARC-482/sync",
+            "project": { "id": "p-atlas", "name": "Atlas Sync" }
+          }
+        },
+        {
+          "id": "n-nested-parent",
+          "type": "issueNewComment",
+          "category": "commentsAndReplies",
+          "readAt": null,
+          "createdAt": "2026-11-30T17:30:00.000Z",
+          "actor": { "id": "u-leo", "displayName": "Leo Duarte", "avatarUrl": null },
+          "comment": {
+            "body": "Nested parent",
+            "parent": { "body": "The parent via comment.parent" }
+          },
+          "issue": { "id": "issue-1", "identifier": "ARC-482", "title": "Sync conflicts drop offline edits" }
+        },
+        {
+          "id": "n-reaction",
+          "type": "issueCommentReaction",
+          "category": "reactions",
+          "readAt": "2026-11-30T17:10:00.000Z",
+          "createdAt": "2026-11-30T17:00:00.000Z",
+          "reactionEmoji": "🎉",
+          "actor": { "id": "u-leo", "displayName": "Leo Duarte", "avatarUrl": null },
+          "comment": { "id": "c3", "body": "Merged the fix." },
+          "issue": { "id": "issue-1", "identifier": "ARC-482", "title": "Sync conflicts drop offline edits" }
+        },
+        {
+          "id": "n-update-comment",
+          "type": "projectUpdateNewComment",
+          "category": "postsAndUpdates",
+          "readAt": null,
+          "createdAt": "2026-11-30T16:00:00.000Z",
+          "actor": { "id": "u-priya", "displayName": "Priya Raman", "avatarUrl": null },
+          "comment": { "id": "c4", "body": "Can we add the invite list?" },
+          "project": { "id": "p-atlas", "name": "Atlas Sync", "url": "https://linear.app/northwind/project/atlas" },
+          "projectUpdate": {
+            "id": "pu-1",
+            "body": "## On track\n\nBeta opens Dec 9.",
+            "url": "https://linear.app/northwind/project/atlas/updates#pu-1",
+            "user": { "id": "u-sam", "displayName": "Sam Okafor", "avatarUrl": null }
+          }
+        },
+        {
+          "id": "n-future",
+          "type": "issueQuantumEntangled",
+          "category": "brandNewCategory",
+          "readAt": null,
+          "createdAt": "2026-11-30T15:00:00.000Z",
+          "reactionEmoji": "",
+          "issue": { "id": "issue-9", "identifier": "ARC-9", "title": "Future types still render" }
+        }
+      ]
+    }
+  }
+}

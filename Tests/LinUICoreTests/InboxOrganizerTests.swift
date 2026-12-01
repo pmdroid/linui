@@ -110,12 +110,26 @@ struct InboxEventLabelTests {
     @Test func knownTypesUseAStableLabel() {
         #expect(item(id: "m", type: "issueMention").eventLabel == "mentioned you")
         #expect(item(id: "c", type: "issueComment").eventLabel == "commented")
-        #expect(item(id: "r", type: "issueReviewRequested").eventLabel == "Review requested")
-        #expect(item(id: "p", type: "pullRequestReviewRequested").eventLabel == "Review requested")
+        #expect(item(id: "r", type: "issueReviewRequested").eventLabel == "requested your review")
+        #expect(item(id: "p", type: "pullRequestReviewRequested").eventLabel == "requested your review")
+        #expect(item(id: "e", type: "issueEmojiReaction").eventLabel == "reacted to the issue")
     }
 
-    @Test func unknownTypesStayAsSent() {
-        #expect(item(id: "x", type: "issueEmojiReaction").eventLabel == "issueEmojiReaction")
+    @Test func unknownTypesKeepLinearsWords() {
+        #expect(item(id: "x", type: "issueQuantumEntangled").eventLabel == "quantum entangled")
+        #expect(item(id: "x", type: "issueQuantumEntangled").kind == .unknown)
+    }
+
+    @Test func summaryStartsWithTheActor() {
+        #expect(item(id: "m", type: "issueMention").summary == "Maya Chen mentioned you")
+    }
+
+    @Test func snippetIsOnePlainLine() {
+        var row = item(id: "s")
+        row.message = NotificationMessage(comment: MessageBody(body: "**Heads up**\n\n- one\n- `two`"))
+        #expect(row.snippet == "Heads up one two")
+        row.message = NotificationMessage()
+        #expect(row.snippet.isEmpty)
     }
 }
 
@@ -142,31 +156,35 @@ struct SampleWorkspaceTests {
         #expect(Person(id: "viewer", displayName: SampleWorkspace.viewerName, avatarURL: nil)
             .initials == "PM")
     }
-}
 
-private func item(
-    id: String,
-    type: String = "issueComment",
-    category: InboxCategory = .issue,
-    createdAt: Date? = nil,
-    projectID: String? = nil,
-    projectName: String? = nil,
-    pullRequestID: String? = nil,
-    minutesAgo: Int = 0,
-    read: Bool = false
-) -> InboxItem {
-    let created = createdAt ?? Date(timeIntervalSince1970: 1_700_000_000 - TimeInterval(minutesAgo * 60))
-    return InboxItem(
-        id: id,
-        type: type,
-        category: category,
-        readAt: read ? created : nil,
-        createdAt: created,
-        actor: Person(id: "actor", displayName: "Maya Chen", avatarURL: nil),
-        title: "Title \(id)",
-        snippet: "Snippet",
-        projectID: projectID,
-        projectName: projectName,
-        pullRequestID: pullRequestID
-    )
+    @Test func sampleInboxShowsEveryMessageShape() throws {
+        let items = SampleWorkspace.items
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+
+        let mention = try #require(byID["n-arc-482-mention"])
+        let blocks = try MarkdownDocument(parsing: #require(mention.message.comment?.body)).blocks
+        #expect(blocks.contains {
+            if case .list = $0 {
+                true
+            } else {
+                false
+            }
+        })
+        #expect(blocks.contains {
+            if case .code = $0 {
+                true
+            } else {
+                false
+            }
+        })
+
+        #expect(byID["n-arc-477"]?.kind == .reply)
+        #expect(byID["n-arc-477"]?.message.parentComment != nil)
+        #expect(byID["n-arc-466"]?.eventLabel == "reacted 👍 to your comment")
+        #expect(byID["n-atlas-week-48"]?.message.projectUpdate != nil)
+        #expect(byID["n-atlas-week-48-comment"]?.message.comment != nil)
+        #expect(byID["n-arc-455"]?.kind == .sla)
+        #expect(byID["n-doc-export"]?.eventLabel == "workspace export finished")
+        #expect(items.allSatisfy { !$0.eventLabel.isEmpty })
+    }
 }

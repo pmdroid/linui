@@ -4,3 +4,4 @@
 *.jpeg binary
 *.pdf binary
 *.zip binary
+Sources/LinearGraphQL/Generated/** linguist-generated=true
