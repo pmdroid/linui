@@ -43,7 +43,7 @@ extension MainWindow {
     /// The confirmation dialog, the assign notice, the mute rule offer, and
     /// the window's issue store as prompt context.
     func triageChrome(_ content: some View) -> some View {
-        ruleOfferChrome(content)
+        ruleOfferChrome(agentChrome(content))
             .confirmationDialog(
                 triage?.confirmation?.title ?? "",
                 isPresented: confirmationShown,

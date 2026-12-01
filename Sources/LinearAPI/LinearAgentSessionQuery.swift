@@ -1,0 +1,101 @@
+import Foundation
+
+/// GraphQL documents for the Agent sessions panel's Linear agents tab.
+///
+/// Linear's public schema has `agentSessions` (pagination only, no filter),
+/// `agentSession(id:)` and `AgentSession.activities`; `Issue` has no
+/// `agentSessions` field. So the panel reads the workspace's newest sessions
+/// and filters them on the client.
+///
+/// Each connection is asked for twice in one request, from the front
+/// (`first`) and from the back (`last`). Whichever way Linear orders a
+/// connection by default, one of the two pages holds the newest rows; the
+/// decoder merges them and keeps the newest. Linear documents no default
+/// direction, and finear orders oldest first.
+public enum LinearAgentSessionQuery {
+    /// Sessions per end of the list.
+    public static let sessionPageSize = 50
+    /// Activities per end of a session's timeline.
+    public static let activityPageSize = 100
+
+    /// The fields the list and the detail share.
+    static let sessionFields = """
+    id
+          status
+          url
+          summary
+          plan
+          createdAt
+          updatedAt
+          startedAt
+          endedAt
+          dismissedAt
+          appUser { id name displayName avatarUrl }
+          creator { id name displayName avatarUrl }
+          issue { id identifier title url }
+          comment { id parent { id } }
+          externalLinks { label url }
+    """
+
+    static let activityFields = """
+    id
+            createdAt
+            ephemeral
+            signal
+            user { id name displayName avatarUrl }
+            content {
+              __typename
+              ... on AgentActivityThoughtContent { body }
+              ... on AgentActivityActionContent { action parameter result }
+              ... on AgentActivityResponseContent { body }
+              ... on AgentActivityErrorContent { body }
+              ... on AgentActivityElicitationContent { body }
+              ... on AgentActivityPromptContent { body }
+            }
+    """
+
+    public static let sessionsDocument = """
+    query LinUIAgentSessions {
+      head: agentSessions(first: \(sessionPageSize), orderBy: updatedAt) {
+        nodes {
+          \(sessionFields)
+        }
+      }
+      tail: agentSessions(last: \(sessionPageSize), orderBy: updatedAt) {
+        nodes {
+          \(sessionFields)
+        }
+      }
+    }
+    """
+
+    public static let sessionDocument = """
+    query LinUIAgentSession($id: String!) {
+      agentSession(id: $id) {
+        \(sessionFields)
+        head: activities(first: \(activityPageSize)) {
+          nodes {
+            \(activityFields)
+          }
+        }
+        tail: activities(last: \(activityPageSize)) {
+          nodes {
+            \(activityFields)
+          }
+        }
+      }
+    }
+    """
+
+    public static func sessions() -> LinearGraphQLOperation {
+        LinearGraphQLOperation(operationName: "LinUIAgentSessions", query: sessionsDocument, variables: [:])
+    }
+
+    public static func session(id: String) -> LinearGraphQLOperation {
+        LinearGraphQLOperation(
+            operationName: "LinUIAgentSession",
+            query: sessionDocument,
+            variables: ["id": id]
+        )
+    }
+}

@@ -422,7 +422,7 @@ public struct MainWindow: View {
         itemID = InboxSelection.next(after: itemID, in: visibleItems(in: bucketID), removing: removed)
     }
 
-    private var selectedItem: InboxItem? {
+    var selectedItem: InboxItem? {
         guard let itemID else {
             return nil
         }

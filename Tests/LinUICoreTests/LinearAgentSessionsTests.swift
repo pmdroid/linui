@@ -1,0 +1,317 @@
+import Foundation
+@testable import LinUICore
+import Testing
+
+/// The Linear agents tab's model (PAS-3087): client-side filters, the running
+/// count and issue chip, adaptive polling, the cache and replies.
+@MainActor
+struct LinearAgentSessionsTests {
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let viewer = Person(id: "me", displayName: "Pascal", avatarURL: nil)
+    private static let paws = Person(id: "paws", displayName: "Paws", avatarURL: nil)
+
+    private static func session(
+        _ id: String,
+        _ status: LinearAgentSessionStatus,
+        issue: String = "issue-1",
+        creator: Person? = viewer,
+        minutesAgo: Double = 1,
+        thread: String? = "thread",
+        dismissed: Bool = false
+    ) -> LinearAgentSession {
+        LinearAgentSession(
+            id: id,
+            status: status,
+            agent: paws,
+            creator: creator,
+            issue: LinearAgentSessionIssue(id: issue, identifier: "PAS-\(id)", title: "Title \(id)"),
+            threadCommentID: thread,
+            createdAt: now.addingTimeInterval(-3600),
+            updatedAt: now.addingTimeInterval(-minutesAgo * 60),
+            dismissedAt: dismissed ? now : nil
+        )
+    }
+
+    // MARK: Filters and counts
+
+    @Test func filtersRunOnTheClient() {
+        let sessions = [
+            Self.session("a", .complete, minutesAgo: 1),
+            Self.session("b", .active, issue: "issue-2", minutesAgo: 30),
+            Self.session("c", .awaitingInput, creator: Self.paws, minutesAgo: 5),
+            Self.session("d", .error, issue: "issue-2", creator: nil, minutesAgo: 2),
+        ]
+        func ids(_ filter: LinearAgentSessionFilter, issue: String? = "issue-2") -> [String] {
+            filter.apply(to: sessions, viewerID: "me", issueID: issue).map(\.id)
+        }
+        // Running first, then newest.
+        #expect(ids(LinearAgentSessionFilter()) == ["c", "b", "a", "d"])
+        #expect(ids(LinearAgentSessionFilter(scope: .mine)) == ["b", "a"])
+        #expect(ids(LinearAgentSessionFilter(scope: .thisIssue)) == ["b", "d"])
+        #expect(ids(LinearAgentSessionFilter(scope: .thisIssue), issue: nil).isEmpty)
+        #expect(ids(LinearAgentSessionFilter(status: .running)) == ["c", "b"])
+        #expect(ids(LinearAgentSessionFilter(status: .awaitingInput)) == ["c"])
+        #expect(ids(LinearAgentSessionFilter(status: .finished)) == ["a", "d"])
+        #expect(ids(LinearAgentSessionFilter(scope: .mine, status: .finished)) == ["a"])
+        #expect(LinearAgentSessionFilter(scope: .mine).apply(to: sessions, viewerID: nil, issueID: nil)
+            .isEmpty)
+    }
+
+    @Test func runningMeansActiveOrAwaitingInputAndNotDismissed() {
+        let sessions = LinearAgentSessionStatus.allCases.map { Self.session($0.rawValue, $0) }
+            + [Self.session("dismissed", .active, dismissed: true)]
+        #expect(LinearAgentSessionList.runningCount(sessions) == 2)
+        #expect(Set(sessions.filter(\.isRunning).map(\.status)) == [.active, .awaitingInput])
+        #expect(LinearAgentSessionStatus.allCases.map(\.title) == [
+            "Pending", "Active", "Stopping", "Awaiting input", "Complete", "Error", "Stale",
+        ])
+    }
+
+    @Test func issueChipPrefersASessionAwaitingInput() {
+        let sessions = [
+            Self.session("active", .active, minutesAgo: 1),
+            Self.session("asking", .awaitingInput, minutesAgo: 10),
+            Self.session("done", .complete, minutesAgo: 0),
+            Self.session("other", .active, issue: "issue-9"),
+        ]
+        #expect(LinearAgentSessionList.runningSession(forIssueID: "issue-1", in: sessions)?.id == "asking")
+        #expect(LinearAgentSessionList.runningSession(forIssueID: "issue-2", in: sessions) == nil)
+        #expect(LinearAgentSessionList.runningSession(forIssueID: nil, in: sessions) == nil)
+    }
+
+    @Test func pullRequestLinksComeFromExternalLinks() throws {
+        var session = Self.session("a", .active)
+        session.externalLinks = try [
+            LinearAgentSessionLink(label: "PR", url: #require(URL(string: "https://github.com/o/r/pull/48"))),
+            LinearAgentSessionLink(label: "Logs", url: #require(URL(string: "https://example.com/run/1"))),
+            LinearAgentSessionLink(label: "Repo", url: #require(URL(string: "https://github.com/o/r"))),
+        ]
+        #expect(session.pullRequestLinks.map(\.title) == ["PR #48"])
+        #expect(session.externalLinks.map(\.title) == ["PR #48", "Logs", "Repo"])
+        #expect(session.headline == "Paws · PAS-a")
+    }
+
+    @Test func timelineHidesEphemeralActivitiesALaterOneReplaced() {
+        func activity(_ id: String, _ seconds: Double, ephemeral: Bool) -> LinearAgentActivity {
+            LinearAgentActivity(
+                id: id,
+                createdAt: Self.now.addingTimeInterval(seconds),
+                content: .thought(id),
+                ephemeral: ephemeral
+            )
+        }
+        let detail = LinearAgentSessionDetail(session: Self.session("a", .active), activities: [
+            activity("late", 3, ephemeral: true),
+            activity("first", 1, ephemeral: false),
+            activity("replaced", 2, ephemeral: true),
+        ])
+        #expect(detail.timeline.map(\.id) == ["first", "late"])
+    }
+
+    @Test func pollsFastOnlyWhileThePanelIsOpenAndAnAgentRuns() {
+        #expect(LinearAgentSessionPolling.interval(panelVisible: true, anyRunning: true) == .seconds(5))
+        #expect(LinearAgentSessionPolling.interval(panelVisible: true, anyRunning: false) == .seconds(20))
+        #expect(LinearAgentSessionPolling.interval(panelVisible: false, anyRunning: true) == .seconds(60))
+        #expect(LinearAgentSessionPolling.interval(panelVisible: false, anyRunning: false) == .seconds(300))
+    }
+
+    // MARK: Store
+
+    @Test func refreshListsSessionsAndLoadsTheSelectedTimeline() async {
+        let fetcher = FakeAgentSessionFetcher(sessions: [
+            Self.session("a", .active),
+            Self.session("b", .complete),
+        ])
+        let store = LinearAgentSessionsStore(
+            fetcher: fetcher,
+            replies: nil,
+            clock: ManualClock(start: Self.now)
+        )
+
+        await store.refresh()
+        #expect(store.sessions.map(\.id) == ["a", "b"])
+        #expect(store.runningCount == 1)
+        #expect(store.lastRefreshedAt == Self.now)
+        #expect(await fetcher.detailRequests.isEmpty)
+
+        store.select("b")
+        await store.refresh()
+        #expect(await fetcher.detailRequests == ["b"])
+        #expect(store.selectedDetail?.activities.count == 1)
+        #expect(store.selectedSession?.id == "b")
+    }
+
+    @Test func aFailedRefreshKeepsTheCachedListAndSaysWhy() async {
+        let cache = InMemoryLinearAgentSessionCache(sessions: [Self.session("cached", .active)])
+        let fetcher = FakeAgentSessionFetcher(
+            sessions: [],
+            failure: RateLimitedError(retryAfter: 120, snapshot: nil)
+        )
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, cache: cache)
+
+        await store.refresh()
+        #expect(store.sessions.map(\.id) == ["cached"])
+        #expect(store.errorMessage?.contains("rate limit") == true)
+        // The backoff outlasts the open panel's fast interval.
+        store.setPanelVisible(true)
+        store.stop()
+        #expect(store.nextDelay(after: RateLimitedError(retryAfter: 120, snapshot: nil)) == .seconds(120))
+        #expect(store.nextDelay(after: nil) == .seconds(5))
+
+        await fetcher.setFailure(nil)
+        await fetcher.setSessions([Self.session("fresh", .complete)])
+        await store.refresh()
+        #expect(store.errorMessage == nil)
+        #expect(store.sessions.map(\.id) == ["fresh"])
+        #expect(await cache.load()?.map(\.id) == ["fresh"])
+    }
+
+    @Test func fileCacheKeepsTheListAcrossLaunches() async {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agent-sessions-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("workspace.json")
+        var session = Self.session("a", .awaitingInput)
+        session.plan = [LinearAgentPlanStep(content: "Fix", status: .inProgress)]
+
+        await FileLinearAgentSessionCache(url: url).save([session])
+        let restored = await FileLinearAgentSessionCache(url: url).load()
+        #expect(restored == [session])
+
+        let standard = FileLinearAgentSessionCache.standard(
+            workspaceID: "org/../x",
+            bundleIdentifier: "test.linui"
+        )
+        #expect(standard?.url.lastPathComponent == "orgx.json")
+        #expect(standard?.url.deletingLastPathComponent().lastPathComponent == "AgentSessions")
+    }
+
+    @Test func replyPostsACommentInTheSessionThread() async {
+        let fetcher = FakeAgentSessionFetcher(sessions: [Self.session("a", .awaitingInput)])
+        let replies = FakeCommentCreator()
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: replies)
+        await store.refresh()
+
+        #expect(await store.sendReply("  Login keychain only.  ", to: "a"))
+        let sent = await replies.requests
+        #expect(sent.count == 1)
+        #expect(sent.first?.issueID == "issue-1")
+        #expect(sent.first?.parentID == "thread")
+        #expect(sent.first?.body == "Login keychain only.")
+        #expect(store.replyStatus == .idle)
+        // The timeline reloads so the prompt Linear creates shows up.
+        #expect(await fetcher.detailRequests == ["a"])
+
+        #expect(await !store.sendReply("   ", to: "a"))
+        #expect(await replies.requests.count == 1)
+    }
+
+    @Test func replyIsOffWithoutAThreadAndReportsFailures() async {
+        let fetcher = FakeAgentSessionFetcher(sessions: [
+            Self.session("threadless", .active, thread: nil),
+            Self.session("a", .active),
+        ])
+        let replies = FakeCommentCreator(failures: [URLError(.notConnectedToInternet)])
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: replies)
+        await store.refresh()
+
+        let threadless = store.sessions.first { $0.id == "threadless" }
+        #expect(threadless.flatMap(store.replyUnavailableReason(for:)) != nil)
+        #expect(await !store.sendReply("Hi", to: "threadless"))
+        #expect(await replies.requests.isEmpty)
+
+        #expect(await !store.sendReply("Hi", to: "a"))
+        guard case .failed = store.replyStatus else {
+            Issue.record("Expected a failed reply, got \(store.replyStatus)")
+            return
+        }
+        let readOnly = LinearAgentSessionsStore(fetcher: fetcher, replies: nil)
+        #expect(readOnly.replyUnavailableReason(for: Self.session("a", .active)) != nil)
+    }
+
+    @Test func openingThePanelRefreshesAtOnceAndPollsOnTheClock() async throws {
+        let clock = ManualClock(start: Self.now)
+        let fetcher = FakeAgentSessionFetcher(sessions: [Self.session("a", .active)])
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, clock: clock)
+        defer { store.stop() }
+
+        store.setPanelVisible(true)
+        // Open and running: next poll in 5 seconds.
+        try await waitUntil { clock.pendingDeadlines == [Self.now.addingTimeInterval(5)] }
+        #expect(await fetcher.listRequests == 1)
+
+        clock.advance(by: 5)
+        try await waitUntil { await fetcher.listRequests == 2 }
+        store.setPanelVisible(false)
+        try await waitUntil { await fetcher.listRequests == 3 }
+        try await waitUntil { clock.pendingDeadlines == [Self.now.addingTimeInterval(65)] }
+    }
+
+    @Test func sampleSessionsServeOffline() async throws {
+        let sample = SampleLinearAgentSessions()
+        let sessions = try await sample.fetchSessions(limit: 10)
+        #expect(sessions.count == 3)
+        #expect(LinearAgentSessionList.runningCount(sessions) == 1)
+        let first = try #require(sessions.first)
+        let detail = try await sample.fetchSession(id: first.id)
+        #expect(!detail.timeline.isEmpty)
+        await #expect(throws: SampleLinearAgentSessions.NotFound.self) {
+            try await sample.fetchSession(id: "missing")
+        }
+    }
+
+    private func waitUntil(_ condition: @escaping () async -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while await !condition() {
+            guard Date() < deadline else {
+                Issue.record("Timed out")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+actor FakeAgentSessionFetcher: LinearAgentSessionFetching {
+    private var sessions: [LinearAgentSession]
+    private var failure: (any Error)?
+    private(set) var listRequests = 0
+    private(set) var detailRequests: [String] = []
+
+    init(sessions: [LinearAgentSession], failure: (any Error)? = nil) {
+        self.sessions = sessions
+        self.failure = failure
+    }
+
+    func setSessions(_ sessions: [LinearAgentSession]) {
+        self.sessions = sessions
+    }
+
+    func setFailure(_ failure: (any Error)?) {
+        self.failure = failure
+    }
+
+    func fetchSessions(limit: Int) async throws -> [LinearAgentSession] {
+        listRequests += 1
+        if let failure {
+            throw failure
+        }
+        return Array(sessions.prefix(limit))
+    }
+
+    func fetchSession(id: String) async throws -> LinearAgentSessionDetail {
+        detailRequests.append(id)
+        if let failure {
+            throw failure
+        }
+        guard let session = sessions.first(where: { $0.id == id }) else {
+            throw URLError(.fileDoesNotExist)
+        }
+        let activity = LinearAgentActivity(
+            id: "\(id)-1",
+            createdAt: session.updatedAt,
+            content: .response("Done")
+        )
+        return LinearAgentSessionDetail(session: session, activities: [activity])
+    }
+}

@@ -293,6 +293,7 @@ LinUI keeps an inbox tray in the menu bar with the unread total next to it. The 
 - an **All / Mentions / Reviews** filter. Mentions are rows whose Linear `type` names a mention (`issueMention`, `issueCommentMention`, …). Reviews are pull request rows plus `issueReviewRequested`.
 - **Mark all read**, which marks every unread row in the current filter, not only the 8 shown
 - **Open LinUI** (⌘O), plus Refresh, Settings… and Quit under the ⋯ menu
+- an **Agent sessions** button (⌥⌘A) that opens the floating panel below, with the number of Linear agent sessions running
 
 Clicking a row opens the main window on that notification through the same `linui://inbox/<id>` link a notification banner uses: the open window selects the row in its bucket, or a new window opens when every window is closed.
 
@@ -308,6 +309,21 @@ A comment or mention notification has a reply box under the notified comment, an
 - The reply appears in the thread as soon as you send it, marked "Sending…". The client picks the comment's UUID, so the row keeps its ID when Linear confirms it.
 - If the send fails, the row is removed, the text goes back into the box, and the error shows under it. Text typed while it was sending is kept after the restored reply.
 - `ReplyComposer` keeps drafts per thread for the life of the window, so switching notifications and coming back leaves a half-written reply in place.
+
+## Agent sessions
+
+**View › Agent Sessions** (⌥⌘A), the sparkle in the main window's toolbar and the menu bar popover open one floating panel with two tabs:
+
+- **Linear agents**: the sessions of agents delegated or mentioned in Linear, such as Paws, Cursor or Codex.
+- **Local agent**: Codex runs LinUI starts itself for triage, Guides and review suggestions. The tab is a placeholder for now.
+
+The panel is an `NSPanel` separate from the inbox window (`AgentSessionsPanelController`). It doesn't activate LinUI or take the keyboard unless you click into the reply field. It floats above other windows until you unpin it, it can be resized, and it reopens where you left it. Escape closes it.
+
+The Linear agents tab lists the workspace's newest 50 sessions: agent, issue, title, age and a status pill worded like Linear's (`pending`, `active`, `stopping`, `awaitingInput`, `complete`, `error`, `stale`). The filters are **Mine** (sessions you started), **This issue** (the issue open in the main window), **All** and a status menu. Selecting a session shows its timeline: thoughts collapsed, actions with their results, responses as Markdown, errors, and the agent's open question under its plan. **Open in Linear** opens `session.url`, and each GitHub pull request in the session's `externalLinks` gets a button. The reply box posts a comment in the session's thread (`commentCreate` with the thread's top-level comment as `parentId`); Linear turns it into a prompt for the agent, and the next refresh shows it in the timeline.
+
+The toolbar sparkle and the menu bar button show how many sessions are `active` or `awaitingInput`. An issue with such a session shows a chip ("Paws working", or "Paws needs input") that opens the panel on it.
+
+There is no Stop button. Linear's public API has no mutation that lets a user's token stop or dismiss a session (its own Stop button sends a `stop` signal LinUI can't create), so stopping happens in Linear. LinUI needs no OAuth scope beyond `read,write`. Details, and why the panel polls rather than subscribes, are in [docs/agent-sessions.md](docs/agent-sessions.md).
 
 ## GraphQL client
 

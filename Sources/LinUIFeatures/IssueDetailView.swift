@@ -205,6 +205,7 @@ struct IssueDetailContent: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                AgentWorkingChip(issueID: detail?.id ?? item.issueID)
                 if snapshot?.isRefreshing == true, detail != nil {
                     ProgressView()
                         .controlSize(.mini)

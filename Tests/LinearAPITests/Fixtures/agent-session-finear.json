@@ -1,0 +1,220 @@
+{
+  "data": {
+    "agentSession": {
+      "id": "bc0368f8-5173-414b-b5c8-782924881fa2",
+      "status": "pending",
+      "url": "https://linear.app/agent-session/bc0368f8-5173-414b-b5c8-782924881fa2",
+      "summary": null,
+      "plan": "[{\"content\":\"Reproduce the prompt\",\"status\":\"completed\"},{\"content\":\"Align the ACL\",\"status\":\"inProgress\"}]",
+      "createdAt": "2026-12-01T22:41:19.785Z",
+      "updatedAt": "2026-12-01T22:41:28.856Z",
+      "startedAt": "2026-12-01T22:41:20.107Z",
+      "endedAt": null,
+      "dismissedAt": null,
+      "appUser": {
+        "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+        "name": "Fixture Agent",
+        "displayName": "Fixture Agent",
+        "avatarUrl": null
+      },
+      "creator": {
+        "id": "10000000-0000-4000-8000-000000000002",
+        "name": "Human 1",
+        "displayName": "Human 1",
+        "avatarUrl": null
+      },
+      "issue": {
+        "id": "10000000-0000-4000-8000-000000000121",
+        "identifier": "ENG-1",
+        "title": "Review the login pull request",
+        "url": "https://linear.app/issue/ENG-1"
+      },
+      "comment": {
+        "id": "6ab9f219-11a1-4bad-a0ac-850a653de202",
+        "parent": null
+      },
+      "externalLinks": [
+        {
+          "label": "Pull request",
+          "url": "https://github.com/pmdroid/linui/pull/48"
+        }
+      ],
+      "head": {
+        "nodes": [
+          {
+            "id": "5fb13e92-1f24-4fc1-8d69-fc85452beb4c",
+            "createdAt": "2026-12-01T22:41:20.107Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityThoughtContent",
+              "body": "Reading the keychain code first."
+            }
+          },
+          {
+            "id": "dc353b86-b884-49a8-9047-d6514e03cae5",
+            "createdAt": "2026-12-01T22:41:20.115Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityActionContent",
+              "action": "Read",
+              "parameter": "KeychainItem.swift",
+              "result": "Created with default access list"
+            }
+          },
+          {
+            "id": "265599ba-6b4c-4e1c-a690-9b7cfaa27ed3",
+            "createdAt": "2026-12-01T22:41:20.121Z",
+            "ephemeral": true,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityActionContent",
+              "action": "Searching",
+              "parameter": "SecAccessCreate",
+              "result": null
+            }
+          },
+          {
+            "id": "eaee09eb-22d8-47c9-93a6-c001badd025b",
+            "createdAt": "2026-12-01T22:41:20.135Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityElicitationContent",
+              "body": "Login keychain only, or also the data-protection keychain?"
+            }
+          },
+          {
+            "id": "d7803762-e80d-4cb6-b60e-faca6fad10b0",
+            "createdAt": "2026-12-01T22:41:28.856Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "10000000-0000-4000-8000-000000000002",
+              "name": "Human 1",
+              "displayName": "Human 1",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityPromptContent",
+              "body": "Login keychain only, please."
+            }
+          }
+        ]
+      },
+      "tail": {
+        "nodes": [
+          {
+            "id": "5fb13e92-1f24-4fc1-8d69-fc85452beb4c",
+            "createdAt": "2026-12-01T22:41:20.107Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityThoughtContent",
+              "body": "Reading the keychain code first."
+            }
+          },
+          {
+            "id": "dc353b86-b884-49a8-9047-d6514e03cae5",
+            "createdAt": "2026-12-01T22:41:20.115Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityActionContent",
+              "action": "Read",
+              "parameter": "KeychainItem.swift",
+              "result": "Created with default access list"
+            }
+          },
+          {
+            "id": "265599ba-6b4c-4e1c-a690-9b7cfaa27ed3",
+            "createdAt": "2026-12-01T22:41:20.121Z",
+            "ephemeral": true,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityActionContent",
+              "action": "Searching",
+              "parameter": "SecAccessCreate",
+              "result": null
+            }
+          },
+          {
+            "id": "eaee09eb-22d8-47c9-93a6-c001badd025b",
+            "createdAt": "2026-12-01T22:41:20.135Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "5584a308-1cfb-44f1-a3f5-803f9ada9853",
+              "name": "Fixture Agent",
+              "displayName": "Fixture Agent",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityElicitationContent",
+              "body": "Login keychain only, or also the data-protection keychain?"
+            }
+          },
+          {
+            "id": "d7803762-e80d-4cb6-b60e-faca6fad10b0",
+            "createdAt": "2026-12-01T22:41:28.856Z",
+            "ephemeral": false,
+            "signal": null,
+            "user": {
+              "id": "10000000-0000-4000-8000-000000000002",
+              "name": "Human 1",
+              "displayName": "Human 1",
+              "avatarUrl": null
+            },
+            "content": {
+              "__typename": "AgentActivityPromptContent",
+              "body": "Login keychain only, please."
+            }
+          }
+        ]
+      }
+    }
+  }
+}
