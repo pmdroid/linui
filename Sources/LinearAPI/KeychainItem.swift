@@ -24,7 +24,8 @@
     }
 
     /// One generic-password item in the data protection keychain, readable
-    /// only on this Mac after first unlock.
+    /// only on this Mac after first unlock (the login keychain for unsigned
+    /// development builds on macOS).
     ///
     /// The Linear and GitHub sign-ins each keep one item, side by side under
     /// different service names.
@@ -42,61 +43,93 @@
 
         /// The stored bytes, or nil when there is no item.
         public func read() throws -> Data? {
-            var query = itemQuery
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &result)
-            switch status {
-            case errSecSuccess:
-                guard let data = result as? Data else {
-                    throw KeychainError.unexpectedData
+            try withKeychain { keychain in
+                var query = itemQuery(keychain)
+                query[kSecReturnData as String] = true
+                query[kSecMatchLimit as String] = kSecMatchLimitOne
+                var result: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                switch status {
+                case errSecSuccess:
+                    guard let data = result as? Data else {
+                        throw KeychainError.unexpectedData
+                    }
+                    return data
+                case errSecItemNotFound:
+                    return nil
+                default:
+                    throw KeychainError.status(status)
                 }
-                return data
-            case errSecItemNotFound:
-                return nil
-            default:
-                throw KeychainError.status(status)
             }
         }
 
         /// Replaces the item's bytes in one `SecItemUpdate`, or adds the item.
         public func write(_ data: Data) throws {
-            let attributes: [String: Any] = [
-                kSecValueData as String: data,
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            ]
-            let status = SecItemUpdate(itemQuery as CFDictionary, attributes as CFDictionary)
-            switch status {
-            case errSecSuccess:
-                return
-            case errSecItemNotFound:
-                var item = itemQuery
-                item.merge(attributes) { _, new in new }
-                item[kSecAttrLabel as String] = label
-                let added = SecItemAdd(item as CFDictionary, nil)
-                guard added == errSecSuccess else {
-                    throw KeychainError.status(added)
+            try withKeychain { keychain in
+                var attributes: [String: Any] = [kSecValueData as String: data]
+                if keychain == .dataProtection {
+                    attributes[kSecAttrAccessible as String] =
+                        kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
                 }
-            default:
-                throw KeychainError.status(status)
+                let query = itemQuery(keychain)
+                let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+                switch status {
+                case errSecSuccess:
+                    return
+                case errSecItemNotFound:
+                    var item = query
+                    item.merge(attributes) { _, new in new }
+                    item[kSecAttrLabel as String] = label
+                    let added = SecItemAdd(item as CFDictionary, nil)
+                    guard added == errSecSuccess else {
+                        throw KeychainError.status(added)
+                    }
+                default:
+                    throw KeychainError.status(status)
+                }
             }
         }
 
         /// Removes the item. Succeeds when there is nothing to remove.
         public func delete() throws {
-            let status = SecItemDelete(itemQuery as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw KeychainError.status(status)
+            try withKeychain { keychain in
+                let status = SecItemDelete(itemQuery(keychain) as CFDictionary)
+                guard status == errSecSuccess || status == errSecItemNotFound else {
+                    throw KeychainError.status(status)
+                }
             }
         }
 
-        private var itemQuery: [String: Any] {
+        private enum Keychain {
+            case dataProtection
+            /// The macOS login keychain.
+            case file
+        }
+
+        /// Runs `body` against the data protection keychain. A Mac build
+        /// without a team ID (`mise run build` and SwiftPM builds are signed
+        /// ad hoc) gets `errSecMissingEntitlement` there, so on macOS it falls
+        /// back to the login keychain, which works for any signed app. Its
+        /// access list is tied to the app's signature, so macOS asks before a
+        /// rebuilt app reads the item. Signed release builds never fall back.
+        private func withKeychain<Value>(_ body: (Keychain) throws -> Value) throws -> Value {
+            do {
+                return try body(.dataProtection)
+            } catch KeychainError.status(errSecMissingEntitlement) {
+                #if os(macOS)
+                    return try body(.file)
+                #else
+                    throw KeychainError.status(errSecMissingEntitlement)
+                #endif
+            }
+        }
+
+        private func itemQuery(_ keychain: Keychain) -> [String: Any] {
             [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
                 kSecAttrAccount as String: account,
-                kSecUseDataProtectionKeychain as String: true,
+                kSecUseDataProtectionKeychain as String: keychain == .dataProtection,
             ]
         }
     }
