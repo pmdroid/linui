@@ -4,7 +4,7 @@ LinUI is a native macOS, iPhone and iPad client for [Linear](https://linear.app)
 
 Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The iOS app shares the SwiftUI feature module and the app entry point (see iPhone and iPad).
 
-This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Interactive sign-in and review submission arrive as later issues.
+This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling), and `LinearGraphQL` is a typed GraphQL client generated from Linear's schema. Review submission arrives in a later issue.
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
@@ -33,6 +33,20 @@ sudo xcode-select -s /Applications/Xcode.app
 The LinUI OAuth app's Linear client ID, `dee6ce5b011df551f3e6fec5a669654c`, is in `LinearOAuthApp.clientID` (`Sources/LinearAPI/OAuth.swift`). Client IDs are public. Sign-in uses PKCE, and Linear exchanges a PKCE code without the client secret, so the secret stays in Linear's settings and is never in the repo or the app. The GitHub client ID is still a placeholder.
 
 Without other configuration the app signs in with `OAuthClientConfig.bundled`: the LinUI client ID and the development redirect `http://localhost:8787/oauth/callback`. To point a local build at your own OAuth apps, copy `Config/oauth.example.json` to `Config/oauth.json`, which git ignores, and fill in your IDs. On macOS, `mise run build` copies it into `LinUI.app`, and it then replaces the bundled config. The example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+
+## Signing in
+
+The welcome screen's **Sign in with Linear** button starts an OAuth 2.0 authorization code sign-in with PKCE. There is no API key option.
+
+1. `LinearAuthorization` makes a fresh 32-byte `code_verifier`, its S256 `code_challenge` and a random 32-byte `state`. It opens `https://linear.app/oauth/authorize` with `client_id`, `redirect_uri`, `response_type=code`, `scope=read,write`, `state`, `code_challenge`, `code_challenge_method=S256` and `actor=user`. The verifier never leaves the app before step 4.
+2. SwiftUI's `WebAuthenticationSession` (`ASWebAuthenticationSession`) shows the page. How the reply gets back depends on the redirect URI:
+   - **https** (release): on macOS 14.4 and iOS 17.4 the session captures the redirect itself with `ASWebAuthenticationSession.Callback.https(host:path:)`, which needs the associated domain below. Earlier systems wait for `com.pmdroid.linui://oauth/callback`. If the page loads anyway, `Site/linear/callback.js` forwards there, and the app's `onOpenURL` hands the URL to the sign-in in progress.
+   - **http://localhost** (development, the current `OAuthClientConfig.bundled`): `LoopbackRedirectServer` listens on `127.0.0.1` and `::1`, port 8787, for the length of the sign-in. It answers `GET /oauth/callback` with a 302 to `com.pmdroid.linui://oauth/callback`, passing on only `code`, `state`, `error` and `error_description`. The session captures that URL. If another app holds the port, the welcome screen says so before the browser opens.
+3. The reply's `state` is compared with the one sent before anything else in it is used. A reply with a different or missing `state` is dropped, and nothing is sent to Linear. `error=access_denied`, other OAuth errors, a closed window and a busy port each show their own line on the welcome screen (`LinearSignInError`).
+4. `OAuthTokenClient.exchange` posts the code as a form to `https://api.linear.app/oauth/token`: `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id` and `code_verifier`. No client secret is sent.
+5. `TokenStore` saves the tokens, the app switches to the inbox, and `AuthSession` loads the `viewer` for Settings and the offline cache.
+
+`LinearSignInFlow` runs these steps, and `Tests/LinearAPITests/SignInTests.swift` and `SignInFlowTests.swift` cover them, including the localhost redirect over a real socket.
 
 ## Sign-in callback
 
@@ -103,7 +117,7 @@ Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mis
 
 Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an ephemeral `URLSession` with no URL cache, and `OAuthTokens` prints and dumps without its token values.
 
-The data protection keychain needs a code-signed app with a team ID. An unsigned or ad-hoc build gets `errSecMissingEntitlement` (-34018) and stays on the welcome screen.
+The data protection keychain needs a code-signed app with a team ID. An ad-hoc build, such as `mise run build` or a SwiftPM build run from Xcode, gets `errSecMissingEntitlement` (-34018) there. On macOS, `KeychainItem` then uses the login keychain for the same item, so development builds can sign in. The login keychain ties the item to the app's signature, so after a rebuild macOS may ask once before LinUI reads it. Builds signed with the team never fall back.
 
 ## Settings
 
@@ -125,7 +139,7 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler and background refresh policy, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting, offline cache reconcile
-Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
+Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
@@ -380,7 +394,7 @@ Select your team under Signing & Capabilities to run it on a device. The menu ba
 - **Settings.** iOS has no Settings window, so the gear in the sidebar footer opens the General, Notifications and Accounts pages in a sheet. Sign Out is under Accounts.
 - **Background refresh.** `AppInbox` starts at launch on iOS too, so polling runs while the app is open, on the fast interval while it is on screen. When the app moves to the background it asks iOS for a `BGAppRefreshTask` (`com.pmdroid.linui.inbox-refresh`). It asks for no sooner than the background poll interval from Settings, at least 15 minutes, and never inside a rate-limit backoff. When the task runs, `AppInbox.refreshInBackground()` waits up to 10 seconds for the saved sign-in and the offline cache to be restored (iOS may have launched the app just for the task). Then it polls once through the same scheduler (`PollScheduler.pollNow()`), or waits for a poll already running. The poll updates the rows, the SwiftData cache and the local notifications, then the next refresh is requested. iOS decides when the task runs, and skips it in Low Power Mode, with Background App Refresh off, and on the simulator. The Keychain items use `AfterFirstUnlockThisDeviceOnly`, so a refresh works while the phone is locked.
 - **Links.** `iOS/Info.plist` registers `linui://`, so a notification banner opens its row through the scene's `onOpenURL`, as on the Mac.
-- **Sign-in.** Interactive sign-in with `ASWebAuthenticationSession` and the https callback is not wired on either platform yet.
+- **Sign-in.** The same welcome screen and `WebAuthenticationSession` flow as on the Mac (see Signing in). The localhost listener runs while the sign-in sheet is open, so the development redirect works on the simulator.
 
 ## Continuous integration
 

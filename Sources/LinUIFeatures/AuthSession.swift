@@ -28,12 +28,16 @@ public final class AuthSession {
     public private(set) var accountError: String?
     public private(set) var isLoadingAccount = false
     public private(set) var isSigningOut = false
+    /// True while the Linear sign-in window is open or the code is being
+    /// exchanged.
+    public private(set) var isSigningIn = false
 
     public let tokenStore: TokenStore
     /// The signed-in user's offline cache. It lives exactly as long as the
     /// sign-in: every way of signing out wipes it.
     public let cache: WorkspaceCacheSync?
     private let accountFetcher: any AccountFetching
+    private let signInFlow: LinearSignInFlow?
     private let localData: LocalAccountData
     private let defaults: UserDefaults
 
@@ -42,9 +46,11 @@ public final class AuthSession {
     ///     store's token.
     ///   - localData: what sign-out deletes besides the Keychain item.
     ///   - cache: the offline workspace cache. Nil keeps nothing on disk.
+    ///   - signIn: the Linear OAuth sign-in. Nil hides "Sign in with Linear".
     public init(
         tokenStore: TokenStore,
         cache: WorkspaceCacheSync? = nil,
+        signIn: LinearSignIn? = nil,
         accountFetcher: (any AccountFetching)? = nil,
         localData: LocalAccountData = .standard(),
         defaults: UserDefaults = .standard
@@ -56,6 +62,7 @@ public final class AuthSession {
         )
         self.localData = localData
         self.defaults = defaults
+        signInFlow = signIn.map { LinearSignInFlow(signIn: $0) }
     }
 
     /// Restores the saved sign-in, then follows sign-outs until cancelled.
@@ -85,6 +92,40 @@ public final class AuthSession {
             state = .signedOut
             notice = "Your Linear session ended. Sign in again."
         }
+    }
+
+    /// Whether the welcome screen can start a Linear sign-in.
+    public var canSignIn: Bool {
+        signInFlow != nil && state == .signedOut && !isSigningIn
+    }
+
+    /// Signs in with Linear: `authenticate` opens the authorize URL in the
+    /// web authentication session and returns the URL that ended it. On
+    /// success the app switches to the inbox and loads the `viewer`. A
+    /// failure, including a cancelled window or a reply with the wrong
+    /// `state`, stays on the welcome screen with its message in `notice`.
+    public func signIn(authenticate: @escaping LinearSignInFlow.Authenticate) async {
+        guard let signInFlow, canSignIn else {
+            return
+        }
+        isSigningIn = true
+        notice = nil
+        defer { isSigningIn = false }
+        do {
+            try await signInFlow.run(authenticate: authenticate)
+        } catch {
+            notice = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return
+        }
+        state = .signedIn
+        await loadAccount()
+    }
+
+    /// A sign-in reply the callback page forwarded to the app scheme while
+    /// the sign-in window was open. Returns whether a sign-in took it.
+    @discardableResult
+    public func receiveSignInCallback(_ url: URL) -> Bool {
+        signInFlow?.receive(url) ?? false
     }
 
     /// Sign Out also leaves the sample workspace.

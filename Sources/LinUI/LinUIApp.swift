@@ -27,7 +27,9 @@ struct LinUIApp: App {
         )
         let tokenStore = TokenStore(persistence: KeychainTokenPersistence(), client: client)
         let cache = WorkspaceCacheSync(cache: SwiftDataWorkspaceCache())
-        let session = AuthSession(tokenStore: tokenStore, cache: cache)
+        // PKCE with the public client ID; the token exchange sends no secret.
+        let signIn = LinearSignIn(config: config, tokenClient: client, tokenStore: tokenStore)
+        let session = AuthSession(tokenStore: tokenStore, cache: cache, signIn: signIn)
 
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(
