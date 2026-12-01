@@ -193,7 +193,7 @@ private func fixture(_ name: String, file: String = #filePath) throws -> Data {
     return try Data(contentsOf: url)
 }
 
-private func repositoryRoot(file: String = #filePath) -> URL {
+func repositoryRoot(file: String = #filePath) -> URL {
     URL(fileURLWithPath: file)
         .deletingLastPathComponent()
         .deletingLastPathComponent()

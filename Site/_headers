@@ -1,0 +1,12 @@
+# Response headers for Cloudflare Pages and Netlify (same file format).
+# Apple fetches the association file as JSON; an extensionless file is
+# otherwise served as application/octet-stream.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+  Cache-Control: public, max-age=300
+
+/linear/callback
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
