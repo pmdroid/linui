@@ -1,5 +1,6 @@
 import Foundation
 @testable import GitHubAPI
+import LinearAPI
 import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -231,5 +232,36 @@ struct GitHubTokenStoreTests {
         #expect(await harness.store.account == reviewer)
         #expect(harness.persistence.stored.current == expiring())
         #expect(try await harness.store.accessToken() == "ghu_1")
+    }
+}
+
+struct GitHubTokenSaveFailureTests {
+    @Test func failedRefreshSaveIsReportedAndRetried() async throws {
+        let harness = try await Harness(handler: github())
+        harness.clock.advance(by: 8 * 60 * 60)
+        harness.persistence.failSaves.withValue { $0 = true }
+        var statuses = harness.store.saveStatuses.makeAsyncIterator()
+
+        let (_, response) = try await harness.api.send(URLRequest(url: pullFiles))
+
+        // GitHub spent the old refresh token, so the new one is used even
+        // though the Keychain still has the old credential.
+        #expect(response.statusCode == 200)
+        #expect(harness.persistence.stored.current == expiring())
+        let status = await harness.store.saveStatus
+        guard case let .unsaved(reason) = status else {
+            Issue.record("Expected an unsaved status, got \(status)")
+            return
+        }
+        #expect(reason.contains("-25293"))
+        #expect(await statuses.next() == status)
+
+        harness.persistence.failSaves.withValue { $0 = false }
+        harness.clock.advance(by: GitHubTokenStore.saveRetryInterval)
+        _ = try await harness.store.accessToken()
+
+        #expect(harness.persistence.stored.current?.tokens.refreshToken == "ghr_2")
+        #expect(await harness.store.saveStatus == .saved)
+        #expect(await statuses.next() == .saved)
     }
 }

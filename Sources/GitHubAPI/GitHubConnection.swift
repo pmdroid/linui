@@ -1,4 +1,5 @@
 import Foundation
+import LinearAPI
 import Observation
 
 /// GitHub connection state for the review pane and Settings.
@@ -25,6 +26,9 @@ public final class GitHubConnection {
     public private(set) var state: State = .restoring
     /// One line for the connect prompt, such as why the last attempt failed.
     public private(set) var notice: String?
+    /// Set while a refreshed GitHub token is only in memory because the
+    /// Keychain write failed: the connection works until LinUI quits.
+    public private(set) var saveWarning: String?
 
     public let tokenStore: GitHubTokenStore
     /// False while the checked-in placeholder client ID is in use. Connect is
@@ -60,9 +64,9 @@ public final class GitHubConnection {
         }
     }
 
-    /// Restores the saved credential, then follows sign-outs until
-    /// cancelled. Run it from a view's `.task`; a second concurrent call
-    /// returns at once.
+    /// Restores the saved credential, then follows sign-outs and Keychain
+    /// save failures until cancelled. Run it from a view's `.task`; a second
+    /// concurrent call returns at once.
     public func run() async {
         guard !isRunning else {
             return
@@ -78,14 +82,47 @@ public final class GitHubConnection {
             if state == .restoring {
                 state = .disconnected
             }
-            notice = "LinUI couldn't read the saved GitHub sign-in from the Keychain."
+            notice = "LinUI couldn't read the saved GitHub sign-in from the Keychain. \(Self.reason(error))"
         }
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.followSignOuts() }
+            group.addTask { await self.followSaveStatus() }
+        }
+    }
+
+    /// Writes an in-memory credential to the Keychain again, for the Try
+    /// Again button next to `saveWarning`.
+    public func retrySave() async {
+        await apply(tokenStore.retrySave())
+    }
+
+    private func followSignOuts() async {
         for await reason in tokenStore.signOuts where reason == .sessionEnded {
             if case .connected = state {
                 state = .disconnected
                 notice = "Your GitHub session ended. Connect again to load pull requests."
             }
         }
+    }
+
+    private func followSaveStatus() async {
+        for await status in tokenStore.saveStatuses {
+            apply(status)
+        }
+    }
+
+    private func apply(_ status: TokenSaveStatus) {
+        switch status {
+        case .saved:
+            saveWarning = nil
+        case let .unsaved(reason):
+            saveWarning = Self.saveWarning(reason: reason)
+        }
+    }
+
+    static func saveWarning(reason: String) -> String {
+        "LinUI couldn't save the refreshed GitHub token to the Keychain, so you'd have to connect again "
+            + "after quitting. LinUI keeps trying. \(reason)"
     }
 
     /// Starts a device-flow sign-in. The view shows the code from
@@ -125,6 +162,7 @@ public final class GitHubConnection {
         await tokenStore.signOut()
         state = .disconnected
         notice = nil
+        saveWarning = nil
     }
 
     public static let notConfiguredNotice =
@@ -149,7 +187,7 @@ public final class GitHubConnection {
             do {
                 try await tokenStore.signIn(with: GitHubCredential(tokens: tokens, account: account))
             } catch {
-                throw CredentialSaveFailed()
+                throw CredentialSaveFailed(reason: Self.reason(error))
             }
             state = .connected(account)
         } catch {
@@ -172,13 +210,20 @@ public final class GitHubConnection {
             "Device flow is turned off for this GitHub App. Enable it in the app's settings on GitHub."
         case GitHubAuthError.incorrectClientCredentials:
             "GitHub doesn't recognise this build's client ID. Check Config/oauth.json."
-        case is CredentialSaveFailed:
-            "Signed in, but LinUI couldn't save the token to the Keychain."
+        case let error as CredentialSaveFailed:
+            "Signed in, but LinUI couldn't save the token to the Keychain. \(error.reason)"
         default:
             "GitHub couldn't be reached. Check your connection and try again."
         }
     }
+
+    private static func reason(_ error: any Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+    }
 }
 
 /// The Keychain write after a successful sign-in failed.
-private struct CredentialSaveFailed: Error {}
+private struct CredentialSaveFailed: Error {
+    /// The Keychain error, such as the `OSStatus` text.
+    var reason: String
+}

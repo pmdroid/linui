@@ -14,6 +14,11 @@ struct GitHubAccountSection: View {
             if let connection {
                 if let account = connection.account {
                     connectedRow(account)
+                    if let warning = connection.saveWarning {
+                        KeychainSaveWarningRow(text: warning) {
+                            await connection.retrySave()
+                        }
+                    }
                 } else {
                     GitHubConnectView(connection: connection, showsIntro: false)
                         .frame(maxWidth: .infinity)

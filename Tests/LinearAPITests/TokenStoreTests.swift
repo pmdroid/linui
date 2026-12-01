@@ -325,3 +325,72 @@ struct OAuthTokensTests {
         #expect(try OAuthTokens(keychainData: data) == stored)
     }
 }
+
+struct TokenSaveFailureTests {
+    @Test func failedRefreshSaveIsReportedAndKeepsTheTokensInMemory() async throws {
+        let harness = try await Harness(now: stored.expiresAt, handler: linear())
+        harness.persistence.failSaves.withValue { $0 = true }
+        var statuses = harness.store.saveStatuses.makeAsyncIterator()
+
+        let token = try await harness.store.accessToken()
+
+        // The rotated pair is used, not silently treated as saved.
+        #expect(token == "access-2")
+        #expect(harness.persistence.stored.current == stored)
+        let status = await harness.store.saveStatus
+        guard case let .unsaved(reason) = status else {
+            Issue.record("Expected an unsaved status, got \(status)")
+            return
+        }
+        #expect(reason.contains("-25293"))
+        #expect(await statuses.next() == status)
+    }
+
+    @Test func unsavedTokensAreWrittenOnALaterRequest() async throws {
+        let harness = try await Harness(now: stored.expiresAt, handler: linear())
+        harness.persistence.failSaves.withValue { $0 = true }
+        _ = try await harness.store.accessToken()
+        harness.persistence.failSaves.withValue { $0 = false }
+
+        // Within the retry interval nothing is written.
+        _ = try await harness.store.accessToken()
+        #expect(harness.persistence.stored.current == stored)
+
+        harness.clock.set(stored.expiresAt.addingTimeInterval(TokenStore.saveRetryInterval))
+        #expect(try await harness.store.accessToken() == "access-2")
+
+        #expect(harness.persistence.stored.current?.accessToken == "access-2")
+        #expect(await harness.store.saveStatus == .saved)
+        #expect(harness.tokenRequests.count == 1)
+    }
+
+    @Test func retrySaveWritesAtOnce() async throws {
+        let harness = try await Harness(now: stored.expiresAt, handler: linear())
+        harness.persistence.failSaves.withValue { $0 = true }
+        _ = try await harness.store.accessToken()
+        harness.persistence.failSaves.withValue { $0 = false }
+
+        #expect(await harness.store.retrySave() == .saved)
+        #expect(harness.persistence.stored.current?.refreshToken == "refresh-2")
+    }
+
+    @Test func failedSignInSaveThrowsAndKeepsTheUserSignedOut() async throws {
+        let harness = try await Harness(tokens: nil, handler: linear())
+        harness.persistence.failSaves.withValue { $0 = true }
+
+        await #expect(throws: KeychainError.status(KeychainError.authFailed)) {
+            try await harness.store.signIn(with: stored)
+        }
+        #expect(await harness.store.isSignedIn == false)
+    }
+
+    @Test func signOutClearsAnUnsavedStatus() async throws {
+        let harness = try await Harness(now: stored.expiresAt, handler: linear())
+        harness.persistence.failSaves.withValue { $0 = true }
+        _ = try await harness.store.accessToken()
+
+        await harness.store.signOut()
+
+        #expect(await harness.store.saveStatus == .saved)
+    }
+}
