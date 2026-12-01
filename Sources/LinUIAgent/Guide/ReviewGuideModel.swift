@@ -38,9 +38,14 @@ public struct GuideEngine: Sendable {
 
     /// The agent Settings › Agent selects, through `GuideGenerator`. While
     /// the agent is off (`GuideGenerator.agentOffReason`) no backend is made
-    /// and nothing is sent. Each generation starts its own backend and shuts
-    /// it down afterwards.
+    /// and nothing is sent.
+    /// - Parameters:
+    ///   - sharedBackend: the backend the app already runs for these
+    ///     settings (triage's, in `AppInbox`), used as is and left running.
+    ///   - makeBackend: without a shared one, a backend made for this
+    ///     generation alone and shut down afterwards.
     public static func agent(
+        sharedBackend: @escaping @MainActor @Sendable (AgentSettings) -> (any AgentBackend)? = { _ in nil },
         makeBackend: @escaping @Sendable (AgentSettings)
             -> (any AgentBackend)? = { AgentBackends.make(for: $0) }
     ) -> GuideEngine {
@@ -50,6 +55,12 @@ public struct GuideEngine: Sendable {
         ) { input, settings, progress in
             if let reason = GuideGenerator.agentOffReason(for: settings) {
                 return .agentOff(reason)
+            }
+            if let shared = await sharedBackend(settings) {
+                return await GuideGenerator(settings: settings, backend: shared).generate(
+                    input,
+                    progress: progress
+                )
             }
             let backend = makeBackend(settings)
             let result = await GuideGenerator(settings: settings, backend: backend).generate(
@@ -68,63 +79,38 @@ public struct GeneratedGuide: Equatable, Sendable {
     /// The pull request head the Guide was made for.
     public var headSHA: String?
     public var isSample: Bool
+    /// True when it was read from the `GuideStore` rather than made now.
+    public var isCached: Bool
+    /// When it was made, or when it was read from the store.
     public var createdAt: Date
 
-    public init(guide: Guide, headSHA: String?, isSample: Bool, createdAt: Date) {
+    public init(guide: Guide, headSHA: String?, isSample: Bool, isCached: Bool = false, createdAt: Date) {
         self.guide = guide
         self.headSHA = headSHA
         self.isSample = isSample
+        self.isCached = isCached
         self.createdAt = createdAt
-    }
-}
-
-/// Guides made in this run of the app, by pull request and head commit, so
-/// reopening an issue's Review tab doesn't ask the agent again. A push makes
-/// a new head, which misses. Not saved to disk.
-@MainActor
-public final class GuideMemory {
-    public static let shared = GuideMemory()
-
-    private var guides: [String: GeneratedGuide] = [:]
-
-    public init() {}
-
-    public func guide(for diff: PullRequestDiff) -> GeneratedGuide? {
-        Self.key(diff).flatMap { guides[$0] }
-    }
-
-    public func remember(_ guide: GeneratedGuide, for diff: PullRequestDiff) {
-        if let key = Self.key(diff) {
-            guides[key] = guide
-        }
-    }
-
-    public func forget(_ diff: PullRequestDiff) {
-        if let key = Self.key(diff) {
-            guides[key] = nil
-        }
-    }
-
-    /// Without a head commit the Guide can't be matched to a push, so it
-    /// isn't kept.
-    private static func key(_ diff: PullRequestDiff) -> String? {
-        diff.metadata.headSHA.map { "\(diff.ref.key)@\($0)" }
     }
 }
 
 /// The Guide tab's state for one pull request review.
 ///
 /// The pane calls `update(diff:settings:autoStart:)` whenever the diff loads
-/// or the agent settings change. With the agent off, or its privacy note not
-/// acknowledged, the phase is `.agentOff` and the engine never runs. With it
-/// on, the Guide is made once per head commit, while the Guide tab or the
-/// Grouped diff is on screen.
+/// or the agent settings change. With a `GuideStore` (the app's, shared with
+/// the inbox's Guide summaries), it first reads the Guide stored for the
+/// head commit, and shows it whatever the agent settings, since showing it
+/// sends nothing. Without one, and with the agent off or its privacy note
+/// not acknowledged, the phase is `.agentOff` and the engine never runs.
+/// With the agent on, the Guide is made once per head commit, while the
+/// Guide tab or the Grouped diff is on screen, and stored under that head.
 @MainActor
 @Observable
 public final class ReviewGuideModel {
     public enum Phase: Equatable, Sendable {
         /// The pull request hasn't loaded.
         case waitingForDiff
+        /// Reading the Guide stored for the head commit.
+        case lookingUp
         case agentOff(GuideAgentOffReason)
         /// The agent is on, but nothing asked for a Guide yet.
         case idle
@@ -144,27 +130,36 @@ public final class ReviewGuideModel {
     /// The issue the pull request is linked to, sent with the prompt.
     public var linkedIssue: GuideLinkedIssue?
 
-    @ObservationIgnored private let memory: GuideMemory?
+    /// Where Guides are kept by pull request, head commit and schema
+    /// version. Nil keeps them in this model only (the sample workspace).
+    @ObservationIgnored private let store: (any GuideStore)?
     @ObservationIgnored private let loadCommits: @Sendable (PullRequestRef) async -> [PullRequestCommit]
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var diff: PullRequestDiff?
     @ObservationIgnored private var settings = AgentSettings()
+    @ObservationIgnored private var autoStart = false
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped for each generation, so a cancelled one can't install its result.
     @ObservationIgnored private var generation = 0
     /// The head a generation failed for; it isn't retried until asked.
     @ObservationIgnored private var failedHead: String??
+    @ObservationIgnored private var lookup: Task<Void, Never>?
+    /// The key being read from the store.
+    @ObservationIgnored private var lookingUp: GuideCacheKey?
+    /// The last key read from the store, so each head is read once.
+    @ObservationIgnored private var checked: GuideCacheKey?
 
     public init(
         engine: GuideEngine,
         linkedIssue: GuideLinkedIssue? = nil,
-        memory: GuideMemory? = nil,
+        store: (any GuideStore)? = nil,
         loadCommits: @escaping @Sendable (PullRequestRef) async -> [PullRequestCommit] = { _ in [] },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.engine = engine
         self.linkedIssue = linkedIssue
-        self.memory = memory
+        // The sample Guide is neither read from nor saved to a store.
+        self.store = engine.isSample ? nil : store
         self.loadCommits = loadCommits
         self.now = now
     }
@@ -176,9 +171,14 @@ public final class ReviewGuideModel {
         return false
     }
 
+    /// True while a generation runs or the store is being read.
+    public var isBusy: Bool {
+        isGenerating || phase == .lookingUp
+    }
+
     /// Whether Regenerate would run: there is a diff and the agent is on.
     public var canRegenerate: Bool {
-        diff != nil && engine.offReason(settings) == nil && !isGenerating
+        diff != nil && engine.offReason(settings) == nil && !isBusy
     }
 
     /// Follows the loaded diff and the agent settings.
@@ -186,11 +186,16 @@ public final class ReviewGuideModel {
     ///   on screen. Only then does a missing Guide get made.
     public func update(diff newDiff: PullRequestDiff?, settings newSettings: AgentSettings, autoStart: Bool) {
         settings = newSettings
+        self.autoStart = autoStart
         guard let newDiff else {
             phase = .waitingForDiff
             return
         }
         follow(newDiff)
+        if lookUpIfNeeded(newDiff) {
+            // `found` comes back here once the store answers.
+            return
+        }
         if let offReason = engine.offReason(newSettings) {
             // Nothing is sent while the agent is off; a Guide already made stays.
             cancel()
@@ -210,15 +215,68 @@ public final class ReviewGuideModel {
         startIfNeeded(newDiff, autoStart: autoStart)
     }
 
-    /// Keeps the Guide when the reloaded diff has the same head commit, and
-    /// otherwise looks for one made earlier in this run.
+    /// Keeps the Guide when the reloaded diff has the same head commit.
     private func follow(_ newDiff: PullRequestDiff) {
         if diff != newDiff {
             diff = newDiff
             install(generated, for: newDiff)
         }
-        if generated == nil, let remembered = memory?.guide(for: newDiff) {
-            install(remembered, for: newDiff)
+    }
+
+    /// Reads the stored Guide for `newDiff`'s head unless there is one on
+    /// screen, a generation runs, or this head was read already. Returns
+    /// true while the store is being read.
+    private func lookUpIfNeeded(_ newDiff: PullRequestDiff) -> Bool {
+        guard let store, generated == nil, !isGenerating, let key = Self.cacheKey(newDiff),
+              key != checked
+        else {
+            return false
+        }
+        phase = .lookingUp
+        guard key != lookingUp else {
+            return true
+        }
+        lookup?.cancel()
+        lookingUp = key
+        lookup = Task {
+            let stored = await store.guide(for: key)
+            self.found(stored, for: key)
+        }
+        return true
+    }
+
+    private func found(_ stored: Guide?, for key: GuideCacheKey) {
+        guard key == lookingUp else {
+            return
+        }
+        lookup = nil
+        lookingUp = nil
+        checked = key
+        guard let diff else {
+            return
+        }
+        if let stored, Self.cacheKey(diff) == key, generated == nil {
+            install(
+                GeneratedGuide(
+                    guide: stored,
+                    headSHA: key.headSHA,
+                    isSample: false,
+                    isCached: true,
+                    createdAt: now()
+                ),
+                for: diff
+            )
+        }
+        update(diff: diff, settings: settings, autoStart: autoStart)
+    }
+
+    /// Stops reading the store; the next `update` reads it again.
+    private func stopLookup() {
+        lookup?.cancel()
+        lookup = nil
+        lookingUp = nil
+        if phase == .lookingUp {
+            phase = generated == nil ? .idle : .ready
         }
     }
 
@@ -238,19 +296,24 @@ public final class ReviewGuideModel {
         }
     }
 
-    /// Makes the Guide again, replacing the one shown when it succeeds. Does
-    /// nothing while the agent is off.
+    /// Makes the Guide again, replacing the one shown (and stored) when it
+    /// succeeds. Does nothing while the agent is off.
     public func regenerate() {
         guard let diff, engine.offReason(settings) == nil else {
             return
         }
-        memory?.forget(diff)
+        if lookingUp != nil {
+            stopLookup()
+            checked = Self.cacheKey(diff)
+        }
         cancel()
         start(diff)
     }
 
-    /// Stops a running generation, for example when the pane closes.
+    /// Stops a running generation or store read, for example when the pane
+    /// closes.
     public func cancel() {
+        stopLookup()
         task?.cancel()
         task = nil
         generation += 1
@@ -261,6 +324,12 @@ public final class ReviewGuideModel {
 
     private var isReady: Bool {
         phase == .ready
+    }
+
+    /// Where `diff`'s Guide is stored. Without a head commit the Guide can't
+    /// be matched to a push, so it isn't stored.
+    private static func cacheKey(_ diff: PullRequestDiff) -> GuideCacheKey? {
+        diff.metadata.headSHA.map { GuideCacheKey(pullRequest: diff.ref.key, headSHA: $0) }
     }
 
     /// Shows `guide` when it was made for `diff`'s head commit, and drops it
@@ -288,6 +357,8 @@ public final class ReviewGuideModel {
         let engine = engine
         let issue = linkedIssue
         let loadCommits = loadCommits
+        let store = store
+        let key = Self.cacheKey(diff)
         failedHead = nil
         phase = .generating(nil)
         // Holds the model until the generation ends; `cancel()` ends it early.
@@ -298,6 +369,11 @@ public final class ReviewGuideModel {
                 Task { @MainActor in
                     self.report(progress, token: token)
                 }
+            }
+            // Stored under the head it was made from, even if the pane
+            // moved on, so the inbox and a reopened review find it.
+            if case let .ready(guide) = result, let store, let key {
+                await store.save(guide, for: key)
             }
             self.finish(result, for: diff, token: token)
         }
@@ -311,10 +387,18 @@ public final class ReviewGuideModel {
     }
 
     private func finish(_ result: GuideResult, for diff: PullRequestDiff, token: Int) {
-        guard token == generation, self.diff?.metadata.headSHA == diff.metadata.headSHA else {
+        guard token == generation else {
             return
         }
         task = nil
+        guard let current = self.diff, current.metadata.headSHA == diff.metadata.headSHA else {
+            // A push landed while it ran: look up or make the new head's Guide.
+            phase = .idle
+            if let current = self.diff {
+                update(diff: current, settings: settings, autoStart: autoStart)
+            }
+            return
+        }
         switch result {
         case let .ready(guide):
             let made = GeneratedGuide(
@@ -323,11 +407,9 @@ public final class ReviewGuideModel {
                 isSample: engine.isSample,
                 createdAt: now()
             )
+            checked = Self.cacheKey(diff)
             phase = .ready
-            install(made, for: self.diff ?? diff)
-            if !engine.isSample {
-                memory?.remember(made, for: diff)
-            }
+            install(made, for: current)
         case let .agentOff(reason):
             phase = generated == nil ? .agentOff(reason) : .ready
         case let .failed(failure):

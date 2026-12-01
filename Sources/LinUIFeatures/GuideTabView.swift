@@ -82,6 +82,9 @@ private struct GuideFooter: View {
         if generated.isSample {
             return "Sample guide\(head)"
         }
+        if generated.isCached {
+            return "Cached\(head)"
+        }
         return "Made \(generated.createdAt.formatted(date: .omitted, time: .shortened))\(head)"
     }
 
@@ -121,7 +124,7 @@ private struct GuideStatusView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .generating(progress):
             progressView(GuideProgressText.text(progress))
-        case .waitingForDiff, .idle, .ready:
+        case .waitingForDiff, .lookingUp, .idle, .ready:
             progressView("Preparing the guide…")
         }
     }
