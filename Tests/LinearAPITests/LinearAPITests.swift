@@ -61,6 +61,87 @@ struct InboxNotificationsDecoderTests {
         #expect(try #require(outline.other).items.map(\.id) == ["n-doc"])
     }
 
+    @Test func decodesTheFullMessage() throws {
+        let page = try InboxNotificationsDecoder.decode(fixture("inbox-messages.json"))
+        #expect(page.items.count == 5)
+
+        let reply = try #require(page.items.first { $0.id == "n-reply" })
+        #expect(reply.kind == .reply)
+        #expect(reply.eventLabel == "replied")
+        #expect(reply.notificationCategory == "commentsAndReplies")
+        #expect(reply.message.comment?.body.hasPrefix("Agreed.\n\n- ship `v2`") == true)
+        #expect(reply.message.comment?.author?.displayName == "Maya Chen")
+        #expect(reply.message.comment?.createdAt?.timeIntervalSince1970 == 1_796_061_600)
+        #expect(reply.message.parentComment?.body == "Should we ship **v2** first?")
+        #expect(reply.message.parentComment?.author?.displayName == "Pascal M.")
+        #expect(reply.snippet == "Agreed. ship v2 ping @leo See ARC-466")
+        #expect(reply.url?.absoluteString == "https://linear.app/northwind/issue/ARC-482/sync#comment-c2")
+        #expect(reply.actor.avatarURL?.absoluteString == "https://example.com/maya.png")
+
+        let nested = try #require(page.items.first { $0.id == "n-nested-parent" })
+        #expect(nested.message.parentComment?.body == "The parent via comment.parent")
+        #expect(nested.message.parentComment?.author == nil)
+        #expect(nested.url == nil)
+
+        let reaction = try #require(page.items.first { $0.id == "n-reaction" })
+        #expect(reaction.kind == .reaction)
+        #expect(reaction.message.reactionEmoji == "🎉")
+        #expect(reaction.eventLabel == "reacted 🎉 to your comment")
+        #expect(reaction.snippet == "Merged the fix.")
+
+        let update = try #require(page.items.first { $0.id == "n-update-comment" })
+        #expect(update.category == .project)
+        #expect(update.kind == .comment)
+        #expect(update.message.comment?.body == "Can we add the invite list?")
+        #expect(update.message.projectUpdate?.body == "## On track\n\nBeta opens Dec 9.")
+        #expect(update.message.projectUpdate?.author?.displayName == "Sam Okafor")
+        #expect(update.snippet == "Can we add the invite list?")
+        #expect(update.url?.absoluteString == "https://linear.app/northwind/project/atlas/updates#pu-1")
+
+        let future = try #require(page.items.first { $0.id == "n-future" })
+        #expect(future.kind == .unknown)
+        #expect(future.eventLabel == "quantum entangled")
+        #expect(future.message.isEmpty)
+        #expect(future.snippet.isEmpty)
+        #expect(future.actor.displayName == "Linear")
+    }
+
+    /// Recorded from pmdroid/finear with `LinearInboxClient.inboxQuery`, so it has
+    /// the shape Linear's schema returns for that query.
+    @Test func decodesAResponseToTheInboxQuery() throws {
+        let page = try InboxNotificationsDecoder.decode(fixture("inbox-finear.json"))
+        #expect(page.items.map(\.kind) == [.statusChanged, .assigned, .assigned, .mention])
+        #expect(page.items.map(\.eventLabel) == [
+            "changed the status", "added you to the project", "assigned you", "mentioned you in a comment",
+        ])
+        #expect(page.items.allSatisfy { $0.url != nil })
+
+        let mention = try #require(page.items.last)
+        #expect(mention.notificationCategory == "mentions")
+        #expect(mention.message.comment?.author?.displayName == "Human 1")
+        #expect(mention.message.parentComment?
+            .body == "Please review the GitHub pull request attached to this issue.")
+        #expect(mention.message.parentComment?.author?.displayName == "Teammate")
+        #expect(mention.snippet == "I'll review https://github.com/acme/linui/pull/128 today.")
+        #expect(mention.replyTarget?.parentID == "10000000-0000-4000-8000-000000000131")
+        #expect(mention.url?.absoluteString
+            .hasSuffix("#comment-10000000-0000-4000-8000-000000000132") == true)
+    }
+
+    @Test func anIDOnlyParentMarksAReplyWithoutQuotingIt() throws {
+        let payload = Data(#"""
+        {"data":{"inboxNotifications":{"pageInfo":{"hasNextPage":false},"nodes":[{
+          "id":"n","type":"issueNewComment","createdAt":"2026-11-30T18:00:00Z",
+          "comment":{"id":"c2","body":"Yes","parent":{"id":"c1"}},
+          "issue":{"id":"i","identifier":"ARC-1","title":"T"}
+        }]}}}
+        """#.utf8)
+        let item = try #require(InboxNotificationsDecoder.decode(payload).items.first)
+        #expect(item.message.parentComment == nil)
+        #expect(item.commentParentID == "c1")
+        #expect(item.kind == .reply)
+    }
+
     @Test func graphQLErrorBecomesADecodingError() {
         let payload = Data(#"{"errors":[{"message":"Authentication required"}]}"#.utf8)
         #expect(throws: LinearDecodingError(message: "Authentication required")) {

@@ -54,24 +54,38 @@ public struct LinearInboxClient: InboxFetching {
         nodes {
           id
           type
+          category
+          url
           readAt
           snoozedUntilAt
           createdAt
           actor { id displayName avatarUrl }
           ... on IssueNotification {
-            comment { id body parent { id } }
-            issue { id identifier title project { id name } }
+            reactionEmoji
+            comment { ...LinUIComment parent { ...LinUIComment } }
+            parentComment { ...LinUIComment }
+            issue { id identifier title url project { id name url } }
           }
           ... on ProjectNotification {
-            comment { body }
-            project { id name }
-            projectUpdate { body }
+            reactionEmoji
+            comment { ...LinUIComment parent { ...LinUIComment } }
+            parentComment { ...LinUIComment }
+            project { id name url }
+            projectUpdate { body url createdAt user { id displayName avatarUrl } }
           }
           ... on PullRequestNotification {
             pullRequestId
           }
         }
       }
+    }
+
+    fragment LinUIComment on Comment {
+      id
+      body
+      url
+      createdAt
+      user { id displayName avatarUrl }
     }
     """
 
