@@ -4,6 +4,10 @@ import SwiftUI
 struct IssueDetailView: View {
     var item: InboxItem?
     var detail: IssueDetail?
+    var replies: ReplyComposer
+
+    /// Threads whose Reply button was clicked. Kept across notifications.
+    @State private var openThreads: Set<String> = []
 
     var body: some View {
         Group {
@@ -12,7 +16,7 @@ struct IssueDetailView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         notification(item)
                         if let detail {
-                            issue(detail)
+                            issue(detail, notified: item)
                         }
                     }
                     .padding(22)
@@ -50,21 +54,19 @@ struct IssueDetailView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Reply to \(item.actor.displayName)…")
-                .font(.callout)
-                .foregroundStyle(.tertiary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(LinUITheme.hairline, lineWidth: 1)
-                }
+            if let target = item.replyTarget {
+                ReplyBox(
+                    composer: replies,
+                    target: target,
+                    placeholder: "Reply to \(item.actor.displayName)…"
+                )
+            }
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinUITheme.card))
     }
 
-    private func issue(_ detail: IssueDetail) -> some View {
+    private func issue(_ detail: IssueDetail, notified item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Issue")
                 .font(.caption.weight(.semibold))
@@ -80,14 +82,29 @@ struct IssueDetailView: View {
                 .font(.body)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if !detail.comments.isEmpty {
-                Text("Activity · \(detail.comments.count) comments")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-                ForEach(detail.comments) { comment in
-                    commentRow(comment)
-                }
+            activity(detail, notified: item)
+        }
+    }
+
+    @ViewBuilder
+    private func activity(_ detail: IssueDetail, notified item: InboxItem) -> some View {
+        let comments = replies.comments(forIssue: detail.id, loaded: detail.comments)
+        if !comments.isEmpty {
+            let notifiedThread = item.issueID == detail.id ? item.replyTarget?.parentID : nil
+            Text("Activity · \(comments.count) comments")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
+            ForEach(CommentThreading.threads(comments)) { thread in
+                CommentThreadView(
+                    thread: thread,
+                    issueID: detail.id,
+                    notifiedCommentID: item.commentID,
+                    isNotifiedThread: thread.id == notifiedThread,
+                    composer: replies,
+                    isOpen: openThreads.contains(thread.id),
+                    open: { _ = openThreads.insert(thread.id) }
+                )
             }
         }
     }
@@ -125,24 +142,6 @@ struct IssueDetailView: View {
             .overlay {
                 Capsule().stroke(tint.opacity(0.35), lineWidth: 1)
             }
-    }
-
-    private func commentRow(_ comment: IssueComment) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            AvatarView(person: comment.author, size: 22)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(comment.author.displayName)
-                        .font(.subheadline.weight(.semibold))
-                    Text(RelativeTime.string(from: comment.createdAt, style: .sentence))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(comment.body)
-                    .font(.callout)
-                    .textSelection(.enabled)
-            }
-        }
     }
 
     private func dueLabel(_ raw: String) -> String {

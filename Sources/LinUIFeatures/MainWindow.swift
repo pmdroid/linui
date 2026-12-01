@@ -3,6 +3,9 @@ import SwiftUI
 
 public struct MainWindow: View {
     @State private var sync: InboxSync
+    /// Reply drafts live as long as the window, so they survive switching
+    /// notifications.
+    @State private var replies: ReplyComposer
     private let details: [String: IssueDetail]
     private let isAppActive: Bool
 
@@ -19,13 +22,17 @@ public struct MainWindow: View {
     /// - Parameters:
     ///   - sync: kept for the life of the window; later values passed on
     ///     re-render are ignored, like any `@State` initial value.
+    ///   - replies: kept for the life of the window like `sync`. Nil uses
+    ///     the sample composer, which sends nothing.
     ///   - isAppActive: false while another app is frontmost.
     public init(
         sync: InboxSync,
+        replies: ReplyComposer? = nil,
         details: [String: IssueDetail] = SampleWorkspace.details,
         isAppActive: Bool = true
     ) {
         _sync = State(initialValue: sync)
+        _replies = State(initialValue: replies ?? .sample())
         self.details = details
         self.isAppActive = isAppActive
         let outline = InboxOrganizer.outline(for: sync.items)
@@ -53,7 +60,11 @@ public struct MainWindow: View {
             )
         } detail: {
             let item = selectedItem(in: outline)
-            IssueDetailView(item: item, detail: item?.issueID.flatMap { details[$0] })
+            IssueDetailView(
+                item: item,
+                detail: item?.issueID.flatMap { details[$0] },
+                replies: replies
+            )
         }
         #if os(macOS)
         .navigationSplitViewStyle(.balanced)

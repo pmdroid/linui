@@ -26,6 +26,7 @@ public struct RootView: View {
             case .signedIn:
                 MainWindow(
                     sync: .linear(tokenStore: session.tokenStore),
+                    replies: .linear(tokenStore: session.tokenStore),
                     details: [:],
                     isAppActive: isAppActive
                 )

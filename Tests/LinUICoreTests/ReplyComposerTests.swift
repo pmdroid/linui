@@ -22,6 +22,14 @@ struct ReplyComposerTests {
         #expect(composer.canSend(thread))
     }
 
+    @Test func draftSubscriptIsAWritableKeyPathForBindings() {
+        let composer = makeComposer(FakeCommentCreator())
+        let path: ReferenceWritableKeyPath<ReplyComposer, String> = \.[draft: thread]
+        composer[keyPath: path] = "Typed in the box"
+        #expect(composer.draft(for: thread) == "Typed in the box")
+        #expect(composer[draft: thread] == "Typed in the box")
+    }
+
     @Test func blankDraftSendsNothing() async {
         let creator = FakeCommentCreator()
         let composer = makeComposer(creator)

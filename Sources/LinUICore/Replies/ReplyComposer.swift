@@ -62,6 +62,13 @@ public final class ReplyComposer {
         }
     }
 
+    /// The draft as a writable key path, for SwiftUI bindings:
+    /// `$composer[draft: target]` with `@Bindable var composer`.
+    public subscript(draft target: ReplyTarget) -> String {
+        get { draft(for: target) }
+        set { setDraft(newValue, for: target) }
+    }
+
     public func error(for target: ReplyTarget) -> String? {
         errors[target]
     }
