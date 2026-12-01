@@ -32,6 +32,8 @@ public actor ACPClient {
     private var pending: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
     /// Agent text per session, while a prompt on it is running.
     private var transcripts: [String: String] = [:]
+    /// Who hears each chunk of agent text, per session, while a prompt runs.
+    private var listeners: [String: @Sendable (String) -> Void] = [:]
     private var readTask: Task<Void, Never>?
     private var isStarted = false
 
@@ -111,9 +113,13 @@ public actor ACPClient {
     }
 
     /// `session/prompt`: sends `prompt` as one text block and collects the
-    /// agent's message chunks until the turn ends. Cancelling the calling
-    /// task sends `session/cancel`.
-    public func prompt(sessionID: String, _ prompt: AgentPrompt) async throws -> AgentReply {
+    /// agent's message chunks until the turn ends, passing each to `onText`
+    /// as it arrives. Cancelling the calling task sends `session/cancel`.
+    public func prompt(
+        sessionID: String,
+        _ prompt: AgentPrompt,
+        onText: (@Sendable (String) -> Void)? = nil
+    ) async throws -> AgentReply {
         guard !Task.isCancelled else {
             throw AgentError.cancelled
         }
@@ -121,7 +127,11 @@ public actor ACPClient {
             throw AgentError.protocolViolation("a prompt is already running in session \(sessionID)")
         }
         transcripts[sessionID] = ""
-        defer { transcripts[sessionID] = nil }
+        listeners[sessionID] = onText
+        defer {
+            transcripts[sessionID] = nil
+            listeners[sessionID] = nil
+        }
         let params: JSONValue = [
             "sessionId": .string(sessionID),
             "prompt": [["type": "text", "text": .string(prompt.text)]],
@@ -279,6 +289,7 @@ public actor ACPClient {
             return
         }
         transcripts[sessionID] = transcript + text
+        listeners[sessionID]?(text)
     }
 
     /// Answers a request from the agent. Permission is always refused.

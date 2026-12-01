@@ -5,9 +5,10 @@ import GitHubAPI
 /// the pull request, the linked issue, the commits and each changed file,
 /// and `GuideSchema.outputSchema` as the reply format.
 ///
-/// It takes the files to cover as a parameter, so a later version can split
-/// a large pull request into several prompts over subsets of its files and
-/// merge the sections by kind, without changing the schema.
+/// It takes the files to cover as a parameter: `GuideGenerator` splits a
+/// large pull request into several prompts over parts of its files
+/// (`GuideChunking`) and merges their Guides (`GuideMerger`), with the same
+/// schema.
 public enum GuidePrompt {
     public static let descriptionLimit = 4000
     public static let issueDescriptionLimit = 3000
@@ -67,8 +68,9 @@ public enum GuidePrompt {
         "The linked Linear issue's identifier, title and description (first \(issueDescriptionLimit) characters).",
         "Up to \(maxCommits) commits: short SHA and message (first \(commitMessageLimit) characters each).",
         "Every changed file's path, previous path, status, line counts and hunk headers, and its patch "
-            + "(up to \(filePatchLimit) characters per file and \(totalPatchBudget) in total). Lockfiles, "
-            + "snapshots and generated files go without their patch.",
+            + "(up to \(filePatchLimit) characters per file and \(totalPatchBudget) per prompt; a large pull "
+            +
+            "request is sent in several prompts). Lockfiles, snapshots and generated files go without their patch.",
     ]
 
     /// What is never sent.
@@ -77,7 +79,13 @@ public enum GuidePrompt {
     outside the pull request's diff.
     """
 
-    public static func prompt(for input: GuideInput, files: [PullRequestFileDiff]? = nil) -> AgentPrompt {
+    /// - Parameter part: set when `files` is one part of a split pull
+    ///   request; the prompt then says so and asks for these files only.
+    public static func prompt(
+        for input: GuideInput,
+        files: [PullRequestFileDiff]? = nil,
+        part: GuidePart? = nil
+    ) -> AgentPrompt {
         let files = files ?? input.files
         var context = [AgentContextItem(title: "Pull request", body: encode(pullRequest(input.diff)))]
         if let issue = input.issue {
@@ -88,7 +96,7 @@ public enum GuidePrompt {
         }
         context.append(AgentContextItem(
             title: "Changed files",
-            body: "\(files.count) files follow, one section each. Every one must be in exactly one guide section."
+            body: changedFilesNote(files.count, part: part)
         ))
         var budget = totalPatchBudget
         for file in files {
@@ -122,6 +130,19 @@ public enum GuidePrompt {
     }
 
     // MARK: Context
+
+    static func changedFilesNote(_ count: Int, part: GuidePart?) -> String {
+        let each = "\(count) files follow, one section each. Every one must be in exactly one guide section."
+        guard let part, part.count > 1 else {
+            return each
+        }
+        return """
+        This pull request changes \(part.totalFiles) files, too many for one prompt, so they come in \
+        \(part.count) parts. This is part \(part.number) of \(part.count): \(each) Do not list files that \
+        are not below. Write the overview about the whole pull request, from its description, commits \
+        and linked issue.
+        """
+    }
 
     static func pullRequest(_ diff: PullRequestDiff) -> JSONValue {
         let metadata = diff.metadata
