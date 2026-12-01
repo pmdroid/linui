@@ -58,7 +58,7 @@ struct WelcomeView: View {
                 Button("Browse the sample workspace") {
                     browseSampleWorkspace()
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.borderless)
             }
             .padding(.top, 8)
         }
