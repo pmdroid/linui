@@ -1,0 +1,68 @@
+{
+  "data": {
+    "inboxNotifications": {
+      "pageInfo": { "hasNextPage": false, "endCursor": null },
+      "nodes": [
+        {
+          "__typename": "IssueNotification",
+          "id": "n-pr7-review",
+          "type": "issueStatusChanged",
+          "category": "reviews",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T09:00:00.000Z",
+          "updatedAt": "2026-12-01T09:00:00.000Z",
+          "actor": { "id": "user-pascal", "displayName": "Pascal Matthiesen", "avatarUrl": null },
+          "botActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "parentComment": null,
+          "issue": {
+            "id": "issue-pas-3036",
+            "identifier": "PAS-3036",
+            "title": "Optional push relay for iOS notifications",
+            "url": "https://linear.app/kyku/issue/PAS-3036",
+            "project": { "id": "project-linui", "name": "LinUI", "url": null, "color": "#5E6AD2", "icon": null },
+            "team": { "id": "team-pas", "key": "PAS", "name": "Pascal" },
+            "labels": { "nodes": [] }
+          }
+        },
+        {
+          "__typename": "PullRequestNotification",
+          "id": "n-review-opaque",
+          "type": "pullRequestReviewRequested",
+          "category": "reviews",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T08:00:00.000Z",
+          "actor": { "id": "user-maya", "displayName": "Maya Chen", "avatarUrl": null },
+          "botActor": null,
+          "pullRequestId": "pr-opaque-1"
+        },
+        {
+          "__typename": "IssueNotification",
+          "id": "n-plain",
+          "type": "issueCommentMention",
+          "category": "mentions",
+          "readAt": null,
+          "snoozedUntilAt": null,
+          "createdAt": "2026-12-01T07:00:00.000Z",
+          "actor": { "id": "user-maya", "displayName": "Maya Chen", "avatarUrl": null },
+          "botActor": null,
+          "reactionEmoji": null,
+          "comment": null,
+          "parentComment": null,
+          "issue": {
+            "id": "issue-eng-12",
+            "identifier": "ENG-12",
+            "title": "Refresh tokens early",
+            "url": "https://linear.app/acme/issue/ENG-12",
+            "project": null,
+            "team": { "id": "team-eng", "key": "ENG", "name": "Engineering" },
+            "labels": { "nodes": [] }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -295,7 +295,9 @@ public final class TriageCoordinator {
         return TriageRequest(item: item, issue: item.issueID.flatMap(cachedIssue), viewerID: viewerID)
     }
 
-    func cachedIssue(_ id: String) -> IssueDetail? {
+    /// The issue's detail from the open window's store, else the offline
+    /// cache. Guide summaries use it to find a row's linked pull request.
+    public func cachedIssue(_ id: String) -> IssueDetail? {
         windowIssueDetails?(id) ?? issueDetails(id)
     }
 

@@ -34,6 +34,9 @@ struct InboxListView: View {
     /// The row whose Snooze swipe action is asking for a time (iOS).
     @State private var snoozeTarget: InboxItem?
     @Environment(\.openURL) private var openURL
+    /// Guide lines for pull request rows. Absent in the sample workspace and
+    /// previews; empty while the agent is off.
+    @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,10 +100,15 @@ struct InboxListView: View {
         .defaultFocus($listFocused, true)
     }
 
-    /// The row, with the agent's suggestion under it when there is one.
+    /// The row, with its pull request's Guide line and the agent's
+    /// suggestion under it when there are any.
     private func row(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             InboxRow(item: item)
+            if let line = guides?.summary(for: item.id) {
+                GuideSummaryLine(text: line)
+                    .padding(.leading, 55)
+            }
             if let triage {
                 TriageRowAccessory(itemID: item.id, controls: triage)
                     // Lines up with the row's text, past the unread dot and avatar.

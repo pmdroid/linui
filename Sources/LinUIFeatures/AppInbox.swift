@@ -1,4 +1,5 @@
 import Foundation
+import GitHubAPI
 import LinearAPI
 import LinUIAgent
 import LinUICore
@@ -51,8 +52,16 @@ public final class AppInbox {
     /// selects (none while the agent is off); the sample workspace always
     /// uses `SampleTriageBackend`, which runs offline.
     public private(set) var triage: TriageCoordinator?
+    /// One line from each pull request's Guide on the rows about it, while
+    /// the agent is on. Signed in only: nil in the sample workspace and
+    /// exactly when `triage` is.
+    public private(set) var guides: GuideSummaryCoordinator?
 
     @ObservationIgnored private let notifier: InboxNotifier?
+    /// The GitHub account pull request heads and diffs are read with.
+    @ObservationIgnored let githubTokens: GitHubTokenStore?
+    /// Where Guides are kept by pull request head.
+    @ObservationIgnored let guideStore: any GuideStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var followedState: AuthSession.State?
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
@@ -68,11 +77,24 @@ public final class AppInbox {
     /// The agent settings the live triage backend was built from.
     @ObservationIgnored private var triageSettings: AgentSettings?
 
-    /// - Parameter notifier: gets every poll and the controller, so banners
-    ///   and their Mark read button work with no window open.
-    public init(session: AuthSession, notifier: InboxNotifier? = nil, defaults: UserDefaults = .standard) {
+    /// - Parameters:
+    ///   - notifier: gets every poll and the controller, so banners and
+    ///     their Mark read button work with no window open.
+    ///   - githubTokens: the GitHub account for Guide summaries on inbox
+    ///     rows. Nil leaves them off.
+    ///   - guideStore: where Guides are kept. Nil uses
+    ///     `FileGuideStore.standard()` (in Caches, purged on sign-out).
+    public init(
+        session: AuthSession,
+        notifier: InboxNotifier? = nil,
+        defaults: UserDefaults = .standard,
+        githubTokens: GitHubTokenStore? = nil,
+        guideStore: (any GuideStore)? = nil
+    ) {
         self.session = session
         self.notifier = notifier
+        self.githubTokens = githubTokens
+        self.guideStore = guideStore ?? FileGuideStore.standard() ?? InMemoryGuideStore()
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))
         agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
@@ -219,7 +241,10 @@ public final class AppInbox {
             return
         }
         triageSettings = backend
-        triage.setBackend(AgentBackends.make(for: settings), agentName: settings.backend.agentName)
+        // Triage and Guide summaries share one backend, so one agent process runs.
+        let made = AgentBackends.make(for: settings)
+        triage.setBackend(made, agentName: settings.backend.agentName)
+        guides?.setGenerator(GuideGenerator(settings: settings, backend: made))
     }
 
     /// Hands edited rules and shown-anyway exceptions to the controller as
@@ -259,6 +284,8 @@ public final class AppInbox {
         workspace = nil
         triage?.shutdown()
         triage = nil
+        guides?.shutdown()
+        guides = nil
         triageSettings = nil
         controller = nil
         snapshot = nil
@@ -306,13 +333,15 @@ public final class AppInbox {
         )
         let triage = workspace.map { liveTriage(for: controller, tokenStore: $0.tokenStore) }
             ?? Self.sampleTriage(for: controller)
+        let guides = sample ? nil : liveGuides(for: controller, triage: triage)
         let notifier = notifier
-        sync.onSynced = { [weak controller, weak triage] items, diff in
+        sync.onSynced = { [weak controller, weak triage, weak guides] items, diff in
             guard let controller else {
                 return
             }
             controller.applyPoll(items)
             triage?.inboxDidChange()
+            guides?.inboxDidChange()
             let hidden = InboxRuleEngine.evaluate(
                 items,
                 rules: controller.rules,
@@ -326,6 +355,7 @@ public final class AppInbox {
         self.workspace = workspace
         self.controller = controller
         self.triage = triage
+        self.guides = guides
         if !sample {
             applyAgentSettings(agent.settings)
             if let userID = session.account?.userID {
