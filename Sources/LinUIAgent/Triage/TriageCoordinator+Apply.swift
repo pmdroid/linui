@@ -59,6 +59,10 @@ public extension TriageCoordinator {
         guard let item = inbox.item(id: id) else {
             return nil
         }
+        if records[id]?.suggestion?.priority == .ignore {
+            // Learning only: a rule is offered, never added.
+            ruleSuggestions?.record([item], as: .ignored)
+        }
         consume(confirmation.action, on: id)
         switch confirmation.action {
         case .archive:
@@ -83,6 +87,27 @@ public extension TriageCoordinator {
             confirmation = nil
         }
         save()
+    }
+
+    /// Whether the row's suggestion gets a Hide similar… chip: the agent
+    /// marked it Ignore, and a rule can name rows like it.
+    func canHideSimilar(_ itemID: String) -> Bool {
+        guard suggestion(for: itemID)?.priority == .ignore, let ruleSuggestions,
+              let item = inbox.item(id: itemID)
+        else {
+            return false
+        }
+        return ruleSuggestions.canPropose(for: item)
+    }
+
+    /// Hide similar…: offers a mute rule for rows like this one. The rule is
+    /// added only if the user accepts the offer.
+    @discardableResult
+    func proposeHidingSimilar(_ itemID: String) -> MuteRuleOffer? {
+        guard let item = inbox.item(id: itemID) else {
+            return nil
+        }
+        return ruleSuggestions?.propose(for: item)
     }
 
     func dismissNotice() {

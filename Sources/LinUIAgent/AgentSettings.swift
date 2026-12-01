@@ -11,17 +11,30 @@ public struct AgentSettings: Equatable, Sendable, Codable {
     public var acknowledgedPrivacyNote: Int?
     /// Binary path and extra arguments per ACP backend, keyed by raw value.
     public var commands: [String: AgentCommand]
+    /// "What I care about right now": the user's own words, sent with every
+    /// triage prompt (`TriagePrompt.preferencesLimit` characters at most).
+    public var triagePreferences: String
 
     public init(
         backend: AgentBackendKind = .default,
         isEnabled: Bool = false,
         acknowledgedPrivacyNote: Int? = nil,
-        commands: [String: AgentCommand] = [:]
+        commands: [String: AgentCommand] = [:],
+        triagePreferences: String = ""
     ) {
         self.backend = backend
         self.isEnabled = isEnabled
         self.acknowledgedPrivacyNote = acknowledgedPrivacyNote
         self.commands = commands
+        self.triagePreferences = triagePreferences
+    }
+
+    /// Everything that decides which backend runs. Editing the preferences
+    /// text doesn't change it, so typing never restarts the agent.
+    public var backendConfiguration: AgentSettings {
+        var copy = self
+        copy.triagePreferences = ""
+        return copy
     }
 
     public var hasAcknowledgedPrivacyNote: Bool {
@@ -51,6 +64,7 @@ public struct AgentSettings: Equatable, Sendable, Codable {
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
         acknowledgedPrivacyNote = try container.decodeIfPresent(Int.self, forKey: .acknowledgedPrivacyNote)
         commands = try container.decodeIfPresent([String: AgentCommand].self, forKey: .commands) ?? [:]
+        triagePreferences = try container.decodeIfPresent(String.self, forKey: .triagePreferences) ?? ""
     }
 }
 
@@ -221,6 +235,12 @@ public final class AgentPreferences {
             command.extraArguments = arguments
             settings.commands[backend.rawValue] = command
         }
+    }
+
+    /// Saves the "What I care about right now" text. The next triage prompt
+    /// carries it; suggestions already made stay as they are.
+    public func setTriagePreferences(_ text: String) {
+        update { $0.triagePreferences = text }
     }
 
     /// Turns the agent on. Only the privacy note's "Turn On" button passes

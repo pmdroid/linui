@@ -80,6 +80,12 @@ public final class TriageCoordinator {
     @ObservationIgnored public var issueDetails: @MainActor (String) -> IssueDetail? = { _ in nil }
     /// The open window's issue store, asked before `issueDetails`.
     @ObservationIgnored public var windowIssueDetails: (@MainActor (String) -> IssueDetail?)?
+    /// Settings › Agent's "What I care about right now", read for every
+    /// prompt, so a saved change reaches the next one.
+    @ObservationIgnored public var triagePreferences: @MainActor () -> String = { "" }
+    /// Learns from confirmed actions on Ignore suggestions and offers the
+    /// rule behind Hide similar. Nil leaves both off.
+    @ObservationIgnored public var ruleSuggestions: MuteRuleSuggester?
 
     @ObservationIgnored private var backend: (any AgentBackend)?
     @ObservationIgnored let inbox: InboxController
@@ -264,7 +270,8 @@ public final class TriageCoordinator {
                 continue
             }
             do {
-                let reply = try await session.prompt(TriagePrompt.prompt(for: requests))
+                let prompt = TriagePrompt.prompt(for: requests, preferences: triagePreferences())
+                let reply = try await session.prompt(prompt)
                 guard generation == self.generation else {
                     return
                 }
