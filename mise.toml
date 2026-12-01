@@ -6,6 +6,7 @@ swiftformat = "0.64.7"
 
 # Swift.org toolchains do not ship the macOS SDK. Macs use Xcode's Swift 6;
 # Linux hosts pin the latest stable release so library tests run headlessly.
+bun = "latest"
 [tools.swift]
 version = "6.4.3"
 os = ["linux"]
