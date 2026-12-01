@@ -22,6 +22,9 @@ struct LinUIApp: App {
         /// on, nothing touches ScreenCaptureKit.
         @State private var liveWindows: LiveWindowsController
         @State private var liveFrames: LiveWindowFrames
+        /// Every link clicked in a LinUI window: Chrome and the panel, or the
+        /// default browser (Settings › Experimental).
+        @State private var linkOpener: LinkOpener
     #endif
     @Environment(\.scenePhase) private var scenePhase
 
@@ -69,6 +72,7 @@ struct LinUIApp: App {
             let liveWindows = LiveWindowsController(backend: ScreenCaptureBackend(frames: frames))
             _liveFrames = State(initialValue: frames)
             _liveWindows = State(initialValue: liveWindows)
+            _linkOpener = State(initialValue: LinkOpener(liveWindows: liveWindows))
             AppActivityObserver.shared.observe(inbox, liveWindows: liveWindows)
         #endif
         _inbox = State(initialValue: inbox)
@@ -82,6 +86,7 @@ struct LinUIApp: App {
             #if os(macOS)
                 .environment(liveWindows)
                 .environment(liveFrames)
+                .linkOpener(linkOpener)
                 .onAppear {
                     MainWindowScene.didOpen()
                 }
@@ -132,6 +137,7 @@ struct LinUIApp: App {
                     PullRequestWindow(request: request)
                         .environment(github)
                         .environment(inbox)
+                        .linkOpener(linkOpener)
                         // Counted like inbox windows, so LinUI keeps its Dock
                         // icon while a diff is open.
                         .onAppear {
@@ -148,6 +154,7 @@ struct LinUIApp: App {
 
             MenuBarExtra {
                 MenuBarContent(inbox: inbox)
+                    .linkOpener(linkOpener)
             } label: {
                 MenuBarLabel(inbox: inbox)
             }
@@ -159,6 +166,7 @@ struct LinUIApp: App {
                     .environment(notifier)
                     .environment(inbox)
                     .environment(liveWindows)
+                    .linkOpener(linkOpener)
                     .settingsWindowSizing()
             }
             // The window takes its min, ideal and max height from the
