@@ -42,8 +42,14 @@ final class FakeLiveWindowBackend: LiveWindowBackend {
         return allowed
     }
 
+    /// Answers for the next `content()` calls, in order; the last one stays.
+    var upcomingContent: [LiveWindowContent] = []
+
     func content() async throws -> LiveWindowContent {
         contentCalls += 1
+        if !upcomingContent.isEmpty {
+            contentResult = .success(upcomingContent.removeFirst())
+        }
         return try contentResult.get()
     }
 

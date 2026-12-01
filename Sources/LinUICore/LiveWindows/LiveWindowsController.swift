@@ -26,6 +26,8 @@ public final class LiveWindowsController {
     public private(set) var isAppActive = true
     /// How many main windows show the panel right now.
     public private(set) var panelsOnScreen = 0
+    /// Settings › Experimental › Open links in embedded Chrome.
+    public private(set) var opensLinksInChrome: Bool
 
     @ObservationIgnored let backend: any LiveWindowBackend
     @ObservationIgnored let settings: LiveWindowsSettings
@@ -39,6 +41,12 @@ public final class LiveWindowsController {
     @ObservationIgnored private var needsReconcile = false
     @ObservationIgnored private var drainTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// How often, and how many times, to look for the window a link opened
+    /// in (`showOpenedLink`). Chrome can take a few seconds to launch.
+    @ObservationIgnored public var linkPollInterval: Duration = .milliseconds(400)
+    @ObservationIgnored public var linkPollAttempts = 25
+    /// The latest `showOpenedLink`; an earlier one stops following.
+    @ObservationIgnored var linkFollow: UUID?
 
     struct RunningStream {
         var windowID: UInt32
@@ -68,6 +76,7 @@ public final class LiveWindowsController {
         self.refreshInterval = refreshInterval
         isArmed = settings.isEnabled
         isPanelExpanded = settings.isPanelExpanded
+        opensLinksInChrome = settings.opensLinksInChrome
         let apps = settings.apps
         watchedApps = apps
         tiles = apps.map { LiveWindowTile(app: $0, status: .paused) }
@@ -127,6 +136,11 @@ public final class LiveWindowsController {
         } else {
             permission = settings.permissionRequested ? .denied : .notRequested
         }
+    }
+
+    public func setOpensLinksInChrome(_ opens: Bool) {
+        opensLinksInChrome = opens
+        settings.opensLinksInChrome = opens
     }
 
     public func setPanelExpanded(_ expanded: Bool) {
@@ -241,7 +255,7 @@ public final class LiveWindowsController {
         setWatchedApps(WatchedApp.defaults)
     }
 
-    private func setWatchedApps(_ apps: [WatchedApp]) {
+    func setWatchedApps(_ apps: [WatchedApp]) {
         watchedApps = apps
         settings.apps = apps
         tiles = apps.map { app in

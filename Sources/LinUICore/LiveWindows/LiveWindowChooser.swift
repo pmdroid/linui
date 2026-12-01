@@ -71,16 +71,18 @@ public enum LiveWindowChooser {
     /// The app's document windows, on screen first, then by title.
     public static func usable(_ windows: [LiveWindowInfo], pid: Int32) -> [LiveWindowInfo] {
         windows
-            .filter { window in
-                window.pid == pid && window.layer == 0
-                    && window.width >= minimumSide && window.height >= minimumSide
-            }
+            .filter { $0.pid == pid && isDocumentWindow($0) }
             .sorted { lhs, rhs in
                 if lhs.isOnScreen != rhs.isOnScreen {
                     return lhs.isOnScreen
                 }
                 return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
             }
+    }
+
+    /// A normal window (level 0) large enough to be a document window.
+    public static func isDocumentWindow(_ window: LiveWindowInfo) -> Bool {
+        window.layer == 0 && window.width >= minimumSide && window.height >= minimumSide
     }
 
     /// The picked window while it is still there (by id, then by title);

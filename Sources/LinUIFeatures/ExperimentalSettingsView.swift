@@ -43,6 +43,7 @@
                         LiveWindowsPermissionView(liveWindows: liveWindows)
                     }
                 }
+                linksSection
                 appsSection
                 Section {
                     Text(LiveWindowsCopy.privacyNote)
@@ -56,6 +57,21 @@
                 AddWatchedAppSheet { name, bundleID in
                     liveWindows.addWatchedApp(name: name, bundleID: bundleID)
                 }
+            }
+        }
+
+        private var linksSection: some View {
+            Section {
+                Toggle("Open links in embedded Chrome", isOn: Binding(
+                    get: { liveWindows.isArmed && liveWindows.opensLinksInChrome },
+                    set: { liveWindows.setOpensLinksInChrome($0) }
+                ))
+                .disabled(!liveWindows.isArmed)
+            } header: {
+                Text("Links")
+            } footer: {
+                Text(LiveWindowsCopy.linksNote)
+                    .foregroundStyle(.secondary)
             }
         }
 
@@ -195,6 +211,10 @@
         static let summary = "Experimental. Shows live pictures of Google Chrome, Grok Bot and the other "
             + "apps below in a panel beside the issue, so you can watch them while you review. "
             + "Click a picture to bring that app to the front."
+
+        static let linksNote = "Links you click in LinUI open in Google Chrome in the background and show "
+            + "in the panel, so you stay in LinUI. ⌘-click opens the default browser; ⌥-click opens "
+            + "in the panel even with this off. Without Chrome, links open in the default browser."
 
         static let permissionReason = "LinUI needs Screen Recording to show a live picture of the chosen "
             + "windows inside LinUI. It doesn't record to disk and doesn't send frames off this Mac."

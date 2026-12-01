@@ -15,6 +15,9 @@ public struct LiveWindowsSettings {
     /// Set once LinUI has asked macOS for Screen Recording, which shows its
     /// prompt only the first time.
     public static let permissionRequestedKey = "experimental.liveWindows.permissionRequested"
+    /// Open links in embedded Chrome. Only matters while the switch is on.
+    public static let opensLinksInChromeKey = "experimental.liveWindows.openLinksInChrome"
+    public static let opensLinksInChromeDefault = true
 
     /// Frames per second a stream delivers at most.
     public static let framesPerSecond = 15
@@ -45,6 +48,13 @@ public struct LiveWindowsSettings {
     public var isPanelExpanded: Bool {
         get { defaults.object(forKey: Self.panelExpandedKey) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Self.panelExpandedKey) }
+    }
+
+    /// Links clicked in LinUI open in Chrome and show in the panel. On until
+    /// turned off; with the Live windows switch off it does nothing.
+    public var opensLinksInChrome: Bool {
+        get { defaults.object(forKey: Self.opensLinksInChromeKey) as? Bool ?? Self.opensLinksInChromeDefault }
+        nonmutating set { defaults.set(newValue, forKey: Self.opensLinksInChromeKey) }
     }
 
     public var permissionRequested: Bool {
