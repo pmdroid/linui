@@ -144,3 +144,23 @@ struct FakeBackendTests {
         #expect(try JSONValue(data: data) == value)
     }
 }
+
+struct LineSplitterTests {
+    @Test func splitsNewlineDelimitedMessagesAcrossReads() {
+        var splitter = LineSplitter()
+        #expect(splitter.append(Data(#"{"a":1}"#.utf8)) == [])
+        #expect(splitter.append(Data("\n{\"b\":2}\r\n\n{\"c\"".utf8)) == [
+            Data(#"{"a":1}"#.utf8),
+            Data(#"{"b":2}"#.utf8),
+        ])
+        #expect(splitter.append(Data(":3}\n".utf8)) == [Data(#"{"c":3}"#.utf8)])
+        #expect(splitter.finish() == [])
+    }
+
+    @Test func finishReturnsAnUnterminatedLastLine() {
+        var splitter = LineSplitter()
+        #expect(splitter.append(Data("one\ntwo".utf8)) == [Data("one".utf8)])
+        #expect(splitter.finish() == [Data("two".utf8)])
+        #expect(splitter.finish() == [])
+    }
+}

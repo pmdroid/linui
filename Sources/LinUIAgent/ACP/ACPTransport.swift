@@ -18,6 +18,43 @@ public protocol ACPTransport: AnyObject, Sendable {
     func close()
 }
 
+/// Cuts a byte stream into newline-delimited messages. A trailing `\r` is
+/// dropped and blank lines are skipped.
+struct LineSplitter {
+    private var buffer = Data()
+
+    /// Adds `data` and returns every line it completed.
+    mutating func append(_ data: Data) -> [Data] {
+        buffer.append(data)
+        var lines: [Data] = []
+        var start = buffer.startIndex
+        while let newline = buffer[start...].firstIndex(of: 0x0A) {
+            appendLine(buffer[start ..< newline], to: &lines)
+            start = buffer.index(after: newline)
+        }
+        buffer = Data(buffer[start...])
+        return lines
+    }
+
+    /// The last line when the stream ended without a newline.
+    mutating func finish() -> [Data] {
+        var lines: [Data] = []
+        appendLine(buffer[...], to: &lines)
+        buffer = Data()
+        return lines
+    }
+
+    private func appendLine(_ bytes: Data.SubSequence, to lines: inout [Data]) {
+        var line = bytes
+        if line.last == 0x0D {
+            line = line.dropLast()
+        }
+        if !line.isEmpty {
+            lines.append(Data(line))
+        }
+    }
+}
+
 /// A JSON-RPC error object: what LinUI answers agent requests it doesn't
 /// support with, and what the agent answers failed requests with.
 struct JSONRPCError: Error, Equatable {

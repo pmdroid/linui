@@ -23,7 +23,7 @@
         private var process: Process?
         private var input: FileHandle?
         private var continuation: AsyncThrowingStream<Data, any Error>.Continuation?
-        private var lineBuffer = Data()
+        private var lines = LineSplitter()
         private var stderrTail = Data()
         private var isClosing = false
         private var stdoutEnded = false
@@ -115,18 +115,7 @@
         }
 
         public func close() {
-            let running = lock.withLock { () -> Running? in
-                guard !isClosing else {
-                    return nil
-                }
-                isClosing = true
-                defer {
-                    input = nil
-                    continuation = nil
-                }
-                return Running(process: process, input: input, continuation: continuation)
-            }
-            guard let running else {
+            guard let running = beginClosing() else {
                 return
             }
             running.continuation?.finish()
@@ -162,37 +151,52 @@
             var continuation: Continuation?
         }
 
+        // The lock is taken with lock()/unlock() in small methods rather than
+        // in withLock closures: Swift 6.3's ClosureLifetimeFixup pass crashed
+        // (and hung macOS CI) on a withLock closure with a loop and early return.
+
         private func receive(_ data: Data) {
-            let (lines, continuation) = lock.withLock { () -> ([Data], Continuation?) in
-                guard !data.isEmpty else {
-                    stdoutEnded = true
-                    var lines: [Data] = []
-                    if !lineBuffer.isEmpty {
-                        lines.append(lineBuffer)
-                        lineBuffer = Data()
-                    }
-                    return (lines, continuation)
-                }
-                lineBuffer.append(data)
-                var lines: [Data] = []
-                while let newline = lineBuffer.firstIndex(of: 0x0A) {
-                    var line = lineBuffer[lineBuffer.startIndex ..< newline]
-                    if line.last == 0x0D {
-                        line = line.dropLast()
-                    }
-                    if !line.isEmpty {
-                        lines.append(Data(line))
-                    }
-                    lineBuffer.removeSubrange(lineBuffer.startIndex ... newline)
-                }
-                return (lines, continuation)
-            }
-            for line in lines {
+            let (received, continuation) = takeLines(from: data)
+            for line in received {
                 continuation?.yield(line)
             }
             if data.isEmpty {
                 finishIfExited()
             }
+        }
+
+        /// Splits `data` into lines; empty `data` is end of file.
+        private func takeLines(from data: Data) -> ([Data], Continuation?) {
+            lock.lock()
+            defer { lock.unlock() }
+            if data.isEmpty {
+                stdoutEnded = true
+                return (lines.finish(), continuation)
+            }
+            return (lines.append(data), continuation)
+        }
+
+        /// Marks the transport closing and hands back what to shut down, once.
+        private func beginClosing() -> Running? {
+            lock.lock()
+            defer { lock.unlock() }
+            if isClosing {
+                return nil
+            }
+            isClosing = true
+            let running = Running(process: process, input: input, continuation: continuation)
+            input = nil
+            continuation = nil
+            return running
+        }
+
+        /// Takes the stream's continuation, so it is finished only once.
+        private func takeContinuation() -> (Continuation?, Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            let taken = continuation
+            continuation = nil
+            return (taken, isClosing)
         }
 
         private func receiveError(_ data: Data) {
@@ -231,10 +235,7 @@
 
         /// Ends the stream once: with `agentExited`, unless LinUI closed it.
         private func finish() {
-            let (continuation, closing) = lock.withLock { () -> (Continuation?, Bool) in
-                defer { self.continuation = nil }
-                return (self.continuation, isClosing)
-            }
+            let (continuation, closing) = takeContinuation()
             let status = lock.withLock { exitStatus }
             guard let continuation else {
                 return
