@@ -1,3 +1,4 @@
+import GitHubAPI
 import LinUICore
 import SwiftUI
 
@@ -11,11 +12,15 @@ public struct MainWindow: View {
     /// Issue details, loaded when a notification is selected and cached for
     /// the life of the window.
     @State private var issues: IssueDetailStore
+    /// Polls GitHub for the Reviews bucket. Nil shows the sample pull requests.
+    @State private var reviewSync: ReviewQueueSync?
     private let isAppActive: Bool
 
     @Environment(\.scenePhase) private var scenePhase
     /// Local notifications. Absent in previews.
     @Environment(InboxNotifier.self) private var notifier: InboxNotifier?
+    /// GitHub sign-in. Absent in previews.
+    @Environment(GitHubConnection.self) private var github: GitHubConnection?
     @AppStorage(PollSettings.activeIntervalKey)
     private var activeSeconds = PollConfiguration.default.activeInterval
     @AppStorage(PollSettings.inactiveIntervalKey)
@@ -32,6 +37,10 @@ public struct MainWindow: View {
     /// Set while a bucket change made by `reveal(_:)` is applied, so the bucket
     /// change keeps that row selected instead of the bucket's first row.
     @State private var revealedID: InboxItem.ID?
+    @State private var reviewTab: ReviewTab = .reviewRequested
+    @State private var reviewRowID: ReviewRow.ID?
+    /// Seen marks for the sample pull requests, which have no `reviewSync`.
+    @State private var sampleReviewSeen = ReviewSeenMarks()
 
     /// - Parameters:
     ///   - sync: kept for the life of the window; later values passed on
@@ -41,11 +50,14 @@ public struct MainWindow: View {
     ///     the sample composer, which sends nothing.
     ///   - issues: kept for the life of the window like `sync`. Nil serves
     ///     the sample workspace's issues.
+    ///   - reviews: kept for the life of the window like `sync`. Nil shows
+    ///     sample pull requests in the Reviews bucket.
     ///   - isAppActive: false while another app is frontmost.
     public init(
         sync: InboxSync,
         replies: ReplyComposer? = nil,
         issues: IssueDetailStore? = nil,
+        reviews: ReviewQueueSync? = nil,
         isAppActive: Bool = true
     ) {
         let controller = InboxController(
@@ -57,6 +69,7 @@ public struct MainWindow: View {
         _controller = State(initialValue: controller)
         _replies = State(initialValue: replies ?? .sample())
         _issues = State(initialValue: issues ?? IssueDetailStore(fetcher: SampleIssueFetcher()))
+        _reviewSync = State(initialValue: reviews)
         self.isAppActive = isAppActive
         let outline = controller.outline
         let initialBucket = outline.projects.first?.id ?? .all
@@ -67,7 +80,7 @@ public struct MainWindow: View {
     /// The body is split into small, separately typed pieces: as one modifier chain
     /// it was too large for the type checker to finish in time.
     public var body: some View {
-        notifications(polling(selectionTracking(actionChrome(splitView))))
+        reviewTracking(notifications(polling(selectionTracking(actionChrome(splitView)))))
             .preferredColorScheme(.dark)
             .background(LinUITheme.window)
             .frame(minWidth: 960, minHeight: 640)
@@ -79,10 +92,30 @@ public struct MainWindow: View {
             SidebarView(
                 outline: outline,
                 status: sync.status,
+                reviewsUnreadCount: reviewQueue.unreadCount,
                 onRefresh: { sync.refreshNow() },
                 bucketID: $bucketID
             )
         } content: {
+            contentView(outline)
+        } detail: {
+            detailView
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// The Reviews bucket lists GitHub pull requests; every other bucket lists
+    /// Linear notifications.
+    @ViewBuilder
+    private func contentView(_ outline: InboxOutline) -> some View {
+        if bucketID == .reviews {
+            ReviewsListView(
+                queue: reviewQueue,
+                status: reviewSync?.status,
+                tab: $reviewTab,
+                rowID: $reviewRowID
+            )
+        } else {
             InboxListView(
                 bucket: outline.bucket(id: bucketID),
                 items: visibleItems(in: bucketID),
@@ -90,14 +123,16 @@ public struct MainWindow: View {
                 filter: filterBinding,
                 handlers: handlers
             )
-        } detail: {
-            detailView
         }
-        .navigationSplitViewStyle(.balanced)
     }
 
+    @ViewBuilder
     private var detailView: some View {
-        IssueDetailView(item: selectedItem, store: issues, replies: replies)
+        if bucketID == .reviews {
+            ReviewPaneView(row: selectedReviewRow)
+        } else {
+            IssueDetailView(item: selectedItem, store: issues, replies: replies)
+        }
     }
 
     /// Toolbar, undo and error banners, the custom snooze sheet, and menu commands.
@@ -210,9 +245,14 @@ public struct MainWindow: View {
     /// Selects a notification's row in its own bucket. A row the window has
     /// not loaded yet, as when the banner click opened the window, waits for a poll.
     private func reveal(_ id: InboxItem.ID) {
-        guard let bucket: InboxBucketID = controller.outline.bucketID(containing: id) else {
+        guard var bucket: InboxBucketID = controller.outline.bucketID(containing: id) else {
             pendingReveal = id
             return
+        }
+        // The Reviews bucket lists GitHub pull requests, not Linear rows, so a
+        // pull-request notification opens in All.
+        if bucket == .reviews {
+            bucket = .all
         }
         pendingReveal = nil
         if bucket != bucketID {
@@ -220,6 +260,55 @@ public struct MainWindow: View {
             bucketID = bucket
         }
         itemID = id
+    }
+
+    /// Runs the GitHub poller, feeds it the Linear inbox for read state, and
+    /// opens review rows. Restarts the poller when the GitHub account changes,
+    /// so connecting loads pull requests at once.
+    private func reviewTracking(_ content: some View) -> some View {
+        content
+            .task(id: github?.account?.login) {
+                await reviewSync?.run()
+            }
+            .onAppear {
+                reviewSync?.updateNotifications(controller.items)
+            }
+            .onChange(of: controller.items) { (_: [InboxItem], items: [InboxItem]) in
+                reviewSync?.updateNotifications(items)
+            }
+            .onChange(of: reviewTab) { (_: ReviewTab, newTab: ReviewTab) in
+                let rows: [ReviewRow] = reviewQueue.rows(for: newTab)
+                if let reviewRowID, rows.contains(where: { $0.id == reviewRowID }) {
+                    return
+                }
+                reviewRowID = nil
+            }
+            .onChange(of: reviewRowID) { (_: ReviewRow.ID?, newID: ReviewRow.ID?) in
+                if let newID {
+                    openReview(newID)
+                }
+            }
+    }
+
+    private var reviewQueue: ReviewQueue {
+        reviewSync?.queue ?? SampleWorkspace.reviewQueue(seen: sampleReviewSeen)
+    }
+
+    private var selectedReviewRow: ReviewRow? {
+        reviewRowID.flatMap { reviewQueue.row(id: $0) }
+    }
+
+    /// Selecting a row opens its review pane, marks the pull request seen, and
+    /// marks its linked Linear review notifications read. Rows are never
+    /// selected automatically, so only an explicit open counts.
+    private func openReview(_ rowID: ReviewRow.ID) {
+        if let reviewSync {
+            for notificationID in reviewSync.markSeen(rowID: rowID) {
+                _ = controller.setRead(true, id: notificationID)
+            }
+        } else if let row: ReviewRow = reviewQueue.row(id: rowID) {
+            sampleReviewSeen.markSeen(row.pullRequest, at: Date())
+        }
     }
 
     /// A filter change can hide the open row. Stay near it instead of jumping to the top.

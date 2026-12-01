@@ -3,10 +3,13 @@ import SwiftUI
 
 /// All, then one inbox per project (newest activity first), No project,
 /// Reviews, and Other. Buckets without rows are not in the outline, so they
-/// do not appear.
+/// do not appear, except Reviews, which lists GitHub pull requests and is
+/// always there.
 struct SidebarView: View {
     var outline: InboxOutline
     var status: SyncStatus
+    /// Unread pull requests waiting for my review on GitHub.
+    var reviewsUnreadCount: Int
     var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
 
@@ -24,12 +27,14 @@ struct SidebarView: View {
                 if let noProject = outline.noProject {
                     row(noProject, symbol: "tray")
                 }
-                if outline.reviews != nil || outline.other != nil {
-                    sectionHeader("More")
-                }
-                if let reviews = outline.reviews {
-                    row(reviews, symbol: "eye")
-                }
+                sectionHeader("More")
+                // Reviews come from GitHub, so the row counts GitHub pull
+                // requests rather than Linear notifications.
+                row(
+                    InboxBucket(id: .reviews, name: "Reviews", items: []),
+                    symbol: "eye",
+                    unreadCount: reviewsUnreadCount
+                )
                 if let other = outline.other {
                     row(other, symbol: "ellipsis.circle")
                 }
@@ -137,15 +142,21 @@ struct SidebarView: View {
             .selectionDisabled()
     }
 
-    private func row(_ bucket: InboxBucket, symbol: String? = nil, glyph: ProjectGlyph? = nil) -> some View {
-        HStack(spacing: 8) {
+    private func row(
+        _ bucket: InboxBucket,
+        symbol: String? = nil,
+        glyph: ProjectGlyph? = nil,
+        unreadCount: Int? = nil
+    ) -> some View {
+        let unread: Int = unreadCount ?? bucket.unreadCount
+        return HStack(spacing: 8) {
             marker(symbol: symbol, glyph: glyph)
                 .frame(width: 14)
             Text(bucket.name)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if bucket.unreadCount > 0 {
-                Text("\(bucket.unreadCount)")
+            if unread > 0 {
+                Text("\(unread)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -154,7 +165,7 @@ struct SidebarView: View {
             }
         }
         .tag(bucket.id)
-        .accessibilityLabel("\(bucket.name), \(bucket.unreadCount) unread")
+        .accessibilityLabel("\(bucket.name), \(unread) unread")
     }
 
     /// A project's emoji icon is drawn as text. Linear's named icons are not

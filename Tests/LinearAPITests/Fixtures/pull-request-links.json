@@ -1,0 +1,38 @@
+{
+  "data": {
+    "attachments": {
+      "nodes": [
+        {
+          "url": "https://github.com/northwind/atlas-sync/pull/1287",
+          "issue": {
+            "id": "issue-1",
+            "identifier": "ARC-482",
+            "title": "Sync conflicts drop offline edits",
+            "url": "https://linear.app/northwind/issue/ARC-482",
+            "project": { "id": "p-atlas", "name": "Atlas Sync" }
+          }
+        },
+        {
+          "url": "https://github.com/Northwind/Atlas-Sync/pull/1287",
+          "issue": {
+            "id": "issue-2",
+            "identifier": "ARC-490",
+            "title": "Conflict banner for merged edits",
+            "url": "https://linear.app/northwind/issue/ARC-490",
+            "project": null
+          }
+        },
+        {
+          "url": "https://github.com/northwind/atlas-sync/commit/abc123",
+          "issue": {
+            "id": "issue-3",
+            "identifier": "ARC-491",
+            "title": "A commit link, not a pull request",
+            "url": "https://linear.app/northwind/issue/ARC-491",
+            "project": null
+          }
+        }
+      ]
+    }
+  }
+}
