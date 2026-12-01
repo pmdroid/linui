@@ -166,8 +166,14 @@ public final class InboxNotifier {
         if let controller, controller.item(id: itemID) != nil {
             _ = controller.setRead(true, id: itemID)
         } else if let actions {
-            Task {
-                try? await actions.setRead(true, notificationID: itemID)
+            // The row is not listed (yet), so there is nothing to roll back,
+            // but a failed call still shows in the window and the menu bar.
+            Task { [weak controller = self.controller] in
+                do {
+                    try await actions.setRead(true, notificationID: itemID)
+                } catch {
+                    controller?.reportFailure("mark the notification as read", error)
+                }
             }
         }
     }

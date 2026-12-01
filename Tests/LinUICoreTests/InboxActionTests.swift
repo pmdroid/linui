@@ -34,18 +34,6 @@ struct InboxStateTests {
         #expect(state.isPending(token))
     }
 
-    @Test func aConfirmedChangeOutlivesOneStalePoll() {
-        var state = InboxState(items: [row("a"), row("b")])
-        let token = state.begin(.hide(ids: ["a"]))
-        state.confirm(token)
-        // This poll left before Linear archived the row.
-        state.replaceServerItems([row("a"), row("b")])
-        #expect(state.items.map(\.id) == ["b"])
-        // The next poll is trusted again, even if the row came back on the server.
-        state.replaceServerItems([row("a"), row("b")])
-        #expect(Set(state.items.map(\.id)) == ["a", "b"])
-    }
-
     @Test func laterChangesWinOverSettlingOnes() {
         var state = InboxState(items: [row("a")])
         let read = state.begin(.setReadAt(ids: ["a"], readAt: clock))
@@ -280,6 +268,11 @@ struct InboxControllerTests {
         #expect(controller.item(id: "a") == nil)
         await remote.release()
         await task?.value
+        // The in-flight poll and the refresh after the mutation both left before
+        // Linear dropped the row from inboxNotifications (PAS-3072).
+        controller.applyPoll(sampleRows())
+        controller.applyPoll(sampleRows())
+        #expect(controller.item(id: "a") == nil)
         controller.applyPoll(sampleRows().filter { $0.id != "a" })
         #expect(controller.item(id: "a") == nil)
     }

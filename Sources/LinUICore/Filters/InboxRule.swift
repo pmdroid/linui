@@ -6,7 +6,7 @@ public enum InboxRuleAction: String, Equatable, Hashable, Sendable, Codable, Cas
     /// local notifications. Local and reversible: turning the rule off brings
     /// the row back.
     case mute
-    /// Archives the row in Linear with `notificationArchive`, once. The undo
+    /// Archives the row's notification group in Linear, once. The undo
     /// banner and Linear's own archive can bring it back. GitHub review rows
     /// can't be archived, so for them this hides the row like `mute`.
     case archive

@@ -27,7 +27,11 @@ public final class InboxController {
     public private(set) var exceptions: Set<String>
     /// Which rows the rules hide, and which rule hid each.
     public private(set) var ruleOutcome: InboxRuleOutcome
+    /// The failure the error banner shows. The banner hides it after a while.
     public private(set) var failure: InboxActionFailure?
+    /// The most recent failure, kept after the banner hides it so the sidebar
+    /// and the menu bar can still show it. Cleared when the user dismisses it.
+    public private(set) var lastFailure: InboxActionFailure?
 
     public var undoableArchive: ArchiveUndo? {
         openArchive?.undo
@@ -91,9 +95,10 @@ public final class InboxController {
         state.item(id: id)
     }
 
-    /// Takes a fresh poll result. Changes still in flight stay applied on top of it.
+    /// Takes a fresh poll result. Changes still in flight, and confirmed changes
+    /// the poll does not show yet, stay applied on top of it.
     public func applyPoll(_ items: [InboxItem]) {
-        state.replaceServerItems(items)
+        state.replaceServerItems(items, at: now())
         applyArchiveRules()
     }
 
@@ -152,8 +157,26 @@ public final class InboxController {
         }
     }
 
+    /// The user dismissed the failure: the banner and `lastFailure` go.
     public func dismissFailure() {
         failure = nil
+        lastFailure = nil
+    }
+
+    /// Hides the error banner but keeps `lastFailure`, for the banner's timeout.
+    public func hideFailureBanner() {
+        failure = nil
+    }
+
+    /// Shows `lastFailure` in the banner again.
+    public func showLastFailure() {
+        failure = lastFailure
+    }
+
+    /// Reports a failed Linear call made outside the controller, for example
+    /// a notification's Mark read on a row the inbox does not list.
+    public func reportFailure(_ action: String, _ error: any Error) {
+        report(action, error)
     }
 
     // MARK: Read and unread
@@ -168,7 +191,7 @@ public final class InboxController {
         return Task {
             do {
                 try await actions.setRead(read, notificationID: id)
-                state.confirm(token)
+                state.confirm(token, at: now())
                 onConfirmed()
             } catch {
                 state.rollBack(token)
@@ -205,7 +228,7 @@ public final class InboxController {
                 } else {
                     try await actions.markUnread(notificationIDs: changing)
                 }
-                state.confirm(token)
+                state.confirm(token, at: now())
                 onConfirmed()
             } catch {
                 state.rollBack(token)
@@ -248,6 +271,7 @@ public final class InboxController {
             return nil
         }
         guard SnoozePreset.validCustomDate(until, now: now()) != nil else {
+            // A choice to correct, not a failed call: nothing to keep after the banner.
             failure = InboxActionFailure(id: UUID(), message: "Pick a snooze time in the future.")
             return nil
         }
@@ -256,7 +280,7 @@ public final class InboxController {
         return Task {
             do {
                 try await actions.snooze(notificationID: id, until: until)
-                state.confirm(token)
+                state.confirm(token, at: now())
                 onConfirmed()
             } catch {
                 state.rollBack(token)
@@ -353,7 +377,7 @@ public final class InboxController {
             }
             do {
                 try await actions.unarchive(notificationIDs: archived.isEmpty ? fallbackIDs : archived)
-                state.confirm(token)
+                state.confirm(token, at: now())
                 onConfirmed()
             } catch {
                 state.rollBack(token)
@@ -374,7 +398,7 @@ public final class InboxController {
         let request = Task { () -> [String]? in
             do {
                 let archived = try await perform()
-                state.confirm(token)
+                state.confirm(token, at: now())
                 onConfirmed()
                 return archived
             } catch {
@@ -409,6 +433,8 @@ public final class InboxController {
 
     private func report(_ action: String, _ error: any Error) {
         let reason = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-        failure = InboxActionFailure(id: UUID(), message: "Couldn’t \(action). \(reason)")
+        let failure = InboxActionFailure(id: UUID(), message: "Couldn’t \(action). \(reason)")
+        self.failure = failure
+        lastFailure = failure
     }
 }

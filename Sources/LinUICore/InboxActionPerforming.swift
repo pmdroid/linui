@@ -7,7 +7,8 @@ public protocol InboxActionPerforming: Sendable {
     func setRead(_ read: Bool, notificationID: String) async throws
     /// Snoozes the row's whole notification group until `until`.
     func snooze(notificationID: String, until: Date) async throws
-    /// Archives one notification. Returns the archived notification ids.
+    /// Archives the row's whole notification group. Returns the archived
+    /// notification ids, which `unarchive` takes to undo it.
     func archive(notificationID: String) async throws -> [String]
     /// Archives every notification about an issue. Returns the archived notification ids.
     func archiveAll(issueID: String) async throws -> [String]
@@ -18,7 +19,7 @@ public protocol InboxActionPerforming: Sendable {
     func markRead(notificationIDs: [String]) async throws
     /// Marks several rows' notification groups unread.
     func markUnread(notificationIDs: [String]) async throws
-    /// Archives several notifications. Returns the archived notification ids.
+    /// Archives several rows' notification groups. Returns the archived notification ids.
     func archive(notificationIDs: [String]) async throws -> [String]
 }
 

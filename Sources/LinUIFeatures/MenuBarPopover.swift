@@ -119,7 +119,7 @@
         }
 
         private var errorMessage: String? {
-            if let failure = inbox.controller?.failure {
+            if let failure = inbox.controller?.lastFailure {
                 return failure.message
             }
             if case let .failed(message, _)? = inbox.sync?.status.phase {

@@ -15,7 +15,12 @@ struct SidebarView: View {
     /// Rows the mute rules hide, Linear and GitHub together. Muted shows
     /// this count instead of an unread count.
     var mutedCount: Int
+    /// The last failed inbox action, until the user dismisses it. It stays
+    /// here after the error banner hides itself.
+    var lastFailure: InboxActionFailure?
     var onRefresh: @MainActor () -> Void
+    /// Shows `lastFailure` in the error banner again.
+    var onShowFailure: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
     @Environment(\.openLinUISettings) private var openSettings
 
@@ -105,6 +110,18 @@ struct SidebarView: View {
             }
             .help(statusHelp)
             Spacer()
+            if let lastFailure {
+                Button {
+                    onShowFailure()
+                } label: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.orange)
+                .help(lastFailure.message)
+                .accessibilityLabel("Last inbox action failed: \(lastFailure.message)")
+            }
             Button {
                 onRefresh()
             } label: {

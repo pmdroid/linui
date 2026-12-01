@@ -33,10 +33,14 @@ struct InboxMutationRequestTests {
         #expect(try body(unsnooze).contains(#""input":{"snoozedUntilAt":null}"#))
     }
 
-    @Test func archiveAndArchiveAllUseTheirOwnMutations() {
+    /// A row archives its whole group by the representative's id, like
+    /// "archive all for this issue" does by issue id (PAS-3072).
+    @Test func archiveAndArchiveAllArchiveWholeGroups() {
         let archive = InboxMutation.archive(notificationID: "n-1")
-        #expect(archive.query.contains("notificationArchive(id: $id)"))
-        #expect(archive.variables == ["id": .string("n-1")])
+        #expect(archive.operationName == "NotificationArchiveAll")
+        #expect(archive.query.contains("notificationArchiveAll(input: $input)"))
+        #expect(!archive.query.contains("notificationArchive("))
+        #expect(archive.variables == ["input": .object(["id": .string("n-1")])])
 
         let archiveAll = InboxMutation.archiveAll(issueID: "issue-1")
         #expect(archiveAll.query.contains("notificationArchiveAll(input: $input)"))
@@ -85,21 +89,19 @@ struct InboxMutationDecoderTests {
                 .decodeUpdate(json(#"{"data":null,"errors":[{"message":"Entity not found"}]}"#))
         }
         #expect(throws: LinearDecodingError(message: "Linear did not apply the change.")) {
-            try InboxMutationDecoder
-                .decodeArchive(json(#"{"data":{"notificationArchive":{"success":false}}}"#))
+            try InboxMutationDecoder.decodeArchiveAll(
+                json(#"{"data":{"notificationArchiveAll":{"success":false,"notifications":[]}}}"#)
+            )
         }
         #expect(throws: LinearDecodingError(message: "Response did not include notificationArchiveAll.")) {
             try InboxMutationDecoder.decodeArchiveAll(json(#"{"data":{"notificationArchiveAll":null}}"#))
         }
         #expect(throws: LinearDecodingError(message: "Could not read Linear’s response.")) {
-            try InboxMutationDecoder.decodeArchive(json("<html>"))
+            try InboxMutationDecoder.decodeArchiveAll(json("<html>"))
         }
     }
 
     @Test func archivePayloadsReturnTheArchivedIDs() throws {
-        #expect(try InboxMutationDecoder.decodeArchive(json("""
-        {"data":{"notificationArchive":{"success":true,"entity":{"id":"n-1","archivedAt":"2026-12-01T09:00:00Z"}}}}
-        """)) == ["n-1"])
         #expect(try InboxMutationDecoder.decodeArchiveAll(json("""
         {"data":{"notificationArchiveAll":{"success":true,"notifications":[{"id":"n-1"},{"id":"n-2"}]}}}
         """)) == ["n-1", "n-2"])
@@ -158,7 +160,7 @@ struct LinearInboxActionsTests {
             "InboxNotificationUpdate",
             "NotificationArchiveAll",
             "NotificationUnarchive",
-            "NotificationArchive",
+            "NotificationArchiveAll",
         ])
     }
 
@@ -186,6 +188,20 @@ struct LinearInboxActionsTests {
         await #expect(throws: LinearHTTPError(statusCode: 502, message: "Linear answered HTTP 502.")) {
             _ = try await actions.archiveAll(issueID: "issue-1")
         }
+    }
+
+    /// Undo has to unarchive the whole group, not just the row's id.
+    @Test func archivingARowReturnsItsWholeGroup() async throws {
+        let transport = StubTransport(responses: [
+            (
+                200,
+                #"{"data":{"notificationArchiveAll":{"success":true,"notifications":[{"id":"n-1"},{"id":"n-0"}]}}}"#
+            ),
+            (200, #"{"data":{"notificationArchiveAll":{"success":true,"notifications":[]}}}"#),
+        ])
+        let actions = LinearInboxActions(transport: transport)
+        #expect(try await actions.archive(notificationID: "n-1") == ["n-1", "n-0"])
+        #expect(try await actions.archive(notificationID: "n-5") == ["n-5"])
     }
 
     @Test func unarchivingNothingSendsNothing() async throws {

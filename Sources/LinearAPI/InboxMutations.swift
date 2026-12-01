@@ -57,15 +57,6 @@ public enum InboxMutation {
     }
     """
 
-    static let archiveDocument = """
-    mutation NotificationArchive($id: String!) {
-      notificationArchive(id: $id) {
-        success
-        entity { id archivedAt }
-      }
-    }
-    """
-
     static let archiveAllDocument = """
     mutation NotificationArchiveAll($input: NotificationEntityInput!) {
       notificationArchiveAll(input: $input) {
@@ -88,12 +79,14 @@ public enum InboxMutation {
         )
     }
 
-    /// Archives one notification. The rest of its group stays.
+    /// Archives the notification's whole group, the way an inbox row shows it.
+    /// `notificationArchive(id:)` would archive only this one notification, and
+    /// the next poll would show the rest of the group again.
     public static func archive(notificationID: String) -> InboxMutationRequest {
         InboxMutationRequest(
-            operationName: "NotificationArchive",
-            query: archiveDocument,
-            variables: ["id": .string(notificationID)]
+            operationName: "NotificationArchiveAll",
+            query: archiveAllDocument,
+            variables: ["input": .object(["id": .string(notificationID)])]
         )
     }
 
@@ -150,12 +143,12 @@ public enum InboxMutation {
         return batch(operation, fields: fields, ids: notificationIDs)
     }
 
-    /// Archives several notifications in one request, one aliased
-    /// `notificationArchive` per id. Each archives one notification, like
-    /// `archive(notificationID:)`.
+    /// Archives several rows' groups in one request, one aliased
+    /// `notificationArchiveAll(input: { id })` per row, like `archive(notificationID:)`.
     public static func archive(notificationIDs: [String]) -> InboxMutationRequest {
         let fields = notificationIDs.indices.map { index in
-            "  \(archiveAlias(index)): notificationArchive(id: $id\(index)) { success entity { id } }"
+            "  \(archiveAlias(index)): notificationArchiveAll(input: { id: $id\(index) }) "
+                + "{ success notifications { id } }"
         }
         return batch("LinUIArchive", fields: fields, ids: notificationIDs)
     }
@@ -221,13 +214,6 @@ public enum InboxMutationDecoder {
         return states
     }
 
-    /// The archived notification id.
-    public static func decodeArchive(_ data: Data) throws -> [String] {
-        let payload = try field(ArchivePayload.self, "notificationArchive", from: data)
-        try requireSuccess(payload.success)
-        return payload.entity.map { [$0.id] } ?? []
-    }
-
     /// The archived notification ids.
     public static func decodeArchiveAll(_ data: Data) throws -> [String] {
         let payload = try field(BatchPayload.self, "notificationArchiveAll", from: data)
@@ -261,11 +247,11 @@ public enum InboxMutationDecoder {
         }
     }
 
-    /// Every aliased `notificationArchive` must have succeeded. Returns the
-    /// archived ids, falling back to the requested id when Linear leaves
-    /// `entity` out.
+    /// Every aliased `notificationArchiveAll` must have succeeded. Returns every
+    /// archived notification id, falling back to the requested id when Linear
+    /// lists none for a row.
     public static func decodeArchiveBatch(_ data: Data, ids: [String]) throws -> [String] {
-        let payloads = try fields(ArchivePayload.self, from: data)
+        let payloads = try fields(BatchPayload.self, from: data)
         var archived: [String] = []
         var failed = 0
         for (index, id) in ids.enumerated() {
@@ -273,7 +259,8 @@ public enum InboxMutationDecoder {
                 failed += 1
                 continue
             }
-            archived.append(payload.entity?.id ?? id)
+            let group = payload.notifications.map(\.id)
+            archived += group.isEmpty ? [id] : group
         }
         guard failed == 0 else {
             throw LinearDecodingError(message: failed == 1
@@ -337,11 +324,6 @@ private struct UpdatePayload: Decodable {
 
 private struct WireArchivedNotification: Decodable {
     var id: String
-}
-
-private struct ArchivePayload: Decodable {
-    var success: Bool
-    var entity: WireArchivedNotification?
 }
 
 private struct BatchPayload: Decodable {
