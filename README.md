@@ -121,11 +121,12 @@ The data protection keychain needs a code-signed app with a team ID. An ad-hoc b
 
 ## Settings
 
-**LinUI → Settings…** (⌘,) has four tabs. Choices are stored in `UserDefaults` and persist across launches.
+**LinUI → Settings…** (⌘,) has five tabs (the iPhone and iPad app has all but Agent). Choices are stored in `UserDefaults` and persist across launches.
 
 - **General**: **Open LinUI at login** (see Menu bar), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
+- **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
 - **Accounts**: the signed-in Linear user, email and workspace, loaded with the `viewer` query by `LinearViewerClient`, and **Sign Out…**, which asks for confirmation and then signs out as described above. Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
 ## GitHub sign-in
@@ -144,6 +145,7 @@ Sources/LinUICore             Inbox models, bucket grouping, notification kinds,
 Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers, diff loading and patch parsing, review drafts and the review submit client
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
+Sources/LinUIAgent            AgentBackend protocol for triage agents, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, pull request diff window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
@@ -168,7 +170,7 @@ docs/                         API findings (api-findings.md), GitHub auth decisi
 Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
+`LinUICore`, `LinUIAgent`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer for both platforms. None of the shared modules may import AppKit, UIKit or Cocoa; a SwiftLint rule (`no_platform_ui_framework_in_shared_modules`) fails the build if one does. Platform code goes in `Sources/LinUI` or behind `#if os(...)`.
 
 Inbox rows are grouped client-side by their GraphQL `__typename`. Linear's `category` field is the notification reason (`mentions`, `reviews`, ...), so it picks the row icon but not the bucket:
 
@@ -394,6 +396,17 @@ Opening a muted row shows the full message and issue, or the pull request, under
 Read, snooze and archive work on muted Linear rows as anywhere else, from the toolbar, the context menu and the keyboard. Rows an **Archive in Linear** rule matches are not in Muted: they are archived in Linear like any other notification. With nothing muted, the list explains what Muted is for, and **Edit Rules…** (also Return) opens **Settings › Filters**.
 
 `InboxRules` saves the rules with the Linear user id under `account.inboxRules` in `UserDefaults`. Sign-out deletes them with the other account data, and a different user starts from the defaults. The model, the evaluator and the Muted list model (`InboxRule`, `InboxRuleEngine`, `MutedInbox`) are in `LinUICore/Filters` and tested on Linux.
+
+## Triage agent
+
+LinUI can hand inbox triage to an AI agent. The agent only answers: it never writes to Linear or GitHub, and LinUI turns its answers into suggestions you apply or dismiss. `LinUIAgent` holds the pieces, all tested on Linux.
+
+- `AgentBackend` starts a session, and `AgentSession` sends a prompt with context (`AgentPrompt`) and returns an `AgentReply`. When the prompt has an `outputSchema`, the reply is parsed as JSON (`AgentReply.structured`), with or without a Markdown fence around it. `cancel()` stops a prompt and `shutdown()` stops the backend. Failures are `AgentError` values whose descriptions read as sentences.
+- `ACPBackend` speaks the [Agent Client Protocol](https://agentclientprotocol.com) version 1 as a client: `initialize`, `session/new` (in an empty folder under the temporary directory, without MCP servers), `session/prompt` and `session/cancel`, as newline-delimited JSON-RPC. It advertises no file system or terminal capability, answers `fs/*` and `terminal/*` requests with "method not found", and rejects every `session/request_permission`. `ProcessTransport` runs the agent as a child process on macOS. iOS can't start processes, so the iPhone and iPad app has no Agent settings.
+- The default backend is [`codex-acp`](https://github.com/agentclientprotocol/codex-acp) (`npm install -g @agentclientprotocol/codex-acp`, then `codex login` once). LinUI starts it with `INITIAL_AGENT_MODE=read-only`. Apps opened from the Dock don't get the shell's `PATH`, so `AgentBinaryLocator` also looks in the Homebrew, npm, Bun, Volta, mise and nvm folders, and puts the binary's folder first in the agent's `PATH` so its `node` is found. If the binary is missing, Settings shows how to install it and the rest of LinUI works as before.
+- Claude Code over ACP, an OpenAI-compatible API and Apple's on-device model are listed in Settings as **Later**. Each one needs an `AgentBackend` and a case in `AgentBackends.make`.
+
+**Settings › Agent** turns the agent on and picks the backend, the binary path (empty means `codex-acp` from the folders above), extra arguments (split like a shell) and shows whether the binary was found. The privacy note says what triage sends: notification text, issue titles, descriptions and comments, and pull request metadata when you review. Codex runs on the Mac but usually sends that text on to OpenAI through your Codex, ChatGPT or API login. Turning the agent on shows the note and asks you to acknowledge it. `AgentPreferences` saves the settings with the Linear user id under `account.agent` in `UserDefaults`, so they are per account and sign-out deletes them.
 
 ## Diff syntax highlighting
 
