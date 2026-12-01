@@ -79,7 +79,10 @@ var platformDependencies: [Package.Dependency] = []
             name: "LinUI",
             dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"]
         ),
-        .testTarget(name: "LinUIFeaturesTests", dependencies: ["LinUIFeatures", "LinUICore"]),
+        .testTarget(
+            name: "LinUIFeaturesTests",
+            dependencies: ["LinUIFeatures", "LinUICore", "GitHubAPI", "LinUIAgent"]
+        ),
         .target(
             name: "LinearGraphQL",
             dependencies: [

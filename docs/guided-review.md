@@ -1,6 +1,6 @@
 # Guided review: the Guide
 
-PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt and the checks. The Review tab doesn't show Guides yet.
+PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt, the checks, and the Review tab's Guide tab (PAS-3076).
 
 A Guide groups a pull request's changed files into ordered sections, so a reviewer reads the change by what it does instead of file by file:
 
@@ -28,7 +28,7 @@ All of it is in `Sources/LinUIAgent/Guide`, Foundation-only and tested on Linux:
 | `GuideGenerator.swift` | Runs the prompt through an `AgentBackend` and returns `.agentOff`, `.ready(Guide)` or `.failed`. |
 | `GuideInput.swift` | What a Guide is made from: the loaded `PullRequestDiff`, the commits and the linked Linear issue. |
 
-`PullRequestDiffClient.commits(_:)` in GitHubAPI loads the commits (`GET /repos/{owner}/{repo}/pulls/{n}/commits`, 100 per page; GitHub lists at most 250). The diff pane doesn't load them.
+`PullRequestDiffClient.commits(_:)` in GitHubAPI loads the commits (`GET /repos/{owner}/{repo}/pulls/{n}/commits`, 100 per page; GitHub lists at most 250). The Review tab loads them only when it asks the agent for a Guide.
 
 ## The JSON the agent writes
 
@@ -119,6 +119,43 @@ Nothing else goes out: no tokens, no review comments, reviews or reviewers, no a
 3. If the reply isn't JSON or fails validation, it sends one follow-up in the same session that lists the problems (`GuidePrompt.correction`) and asks for the whole corrected Guide. If that fails too, the result is `.failed(.invalidGuide(problems))`. Agent errors (not installed, signed out, timed out, cancelled) are `.failed(.agent(AgentError))`.
 
 The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note.
+
+## The Guide tab
+
+The review pane (`PullRequestDiffPane`, in the issue's Review tab, the Reviews pane and pull request windows) has **Guide** and **Diff** tabs and a **Grouped** / **By file** control beside them. Picking an order while on the Guide shows the Diff.
+
+The Guide tab is the grouped story, not a list of links into the file-ordered diff:
+
+- The overview at the top, with risk notes that point at no file or at files in several sections.
+- One collapsible group per section, in kind order: title, kind, file count and line counts, then while open the explanation, the section's risk notes ("Watch") and its hunks inline. Each file shows its path, size and Show in Diff, then the hunks the Guide names (all of them when it names none), each as its `@@` header and its rows. A file the Guide only partly shows says how many hunks the Diff tab has besides.
+- Core starts open; tests and generated files start collapsed; supporting and config sections follow the agent's `collapsedByDefault`. The chevron opens and collapses a group.
+- Clicking a group's title, a hunk's header or a risk note's file link opens the group, scrolls to it and highlights the hunks (the group's, or the one).
+- Hunks are the Diff tab's `PatchRowView` rows, cut out of the file's rows with `PatchRow.rows(inHunk:of:)`, so review threads, pending drafts and the comment button work on them as in the Diff.
+- The footer has **Regenerate**, where the Guide came from (the sample, or when it was made) and the head commit.
+
+The Diff tab's **Grouped** view uses `GuideOutline.diffGroups`: the Guide's sections in the same order with the same files, in the file list and in the diff, each under its section's title. Files pushed after the Guide was made go in a last "Not in the guide" group. Without a Guide, Grouped lists files by path and says why.
+
+### Code
+
+All logic is in LinUIAgent and tested on Linux; the views are in LinUIFeatures.
+
+| Type | What it does |
+| --- | --- |
+| `GuideOutline` | A Guide laid over the loaded diff: sections with their files' parsed diffs and inline hunks, risks placed on the section they concern, `diffGroups` for the Diff tab, and what a focus highlights and scrolls to. |
+| `GuideExpansion`, `GuideFocus` | Which groups are open (from `collapsedByDefault`), and the section or hunk clicked last. |
+| `ReviewGuideModel` | The tab's state: `.waitingForDiff`, `.agentOff(reason)`, `.idle`, `.generating(progress)`, `.ready`, `.failed`. The pane calls `update(diff:settings:autoStart:)` when the diff loads or Settings › Agent changes. |
+| `GuideEngine` | `.agent()` runs `GuideGenerator` with a backend from `AgentBackends.make` and shuts it down after; `.sample()` returns `SampleGuide`. |
+| `GuideMemory` | Guides made in this run of the app, by pull request and head commit. |
+| `SampleGuide` | The sample workspace's Guide for `SamplePullRequest`, the same JSON as `guide-sample-pr.json`, checked by `GuideValidator`. |
+
+### When a Guide is made
+
+- **Agent off** (Settings › Agent off, the current privacy note not acknowledged, or a backend this build can't run): the tab explains why with `GuideAgentOffReason.message`, shows the privacy note, and offers **Turn On Agent…** (or **Review Privacy Note…**), the same confirmation and `AgentPreferences.enable` as Settings › Agent, plus Agent Settings… and Show Diff. No backend is made and nothing is sent. A Guide already made stays on screen; Regenerate is disabled.
+- **Agent on**: the Guide is made once per head commit while the Guide tab or the Grouped diff is on screen, with the commits from `PullRequestDiffClient.commits` (none if they fail to load) and the linked issue. The tab shows the progress, and Show Diff Meanwhile. `GuideMemory` keeps it for the rest of the app run, so reopening the issue doesn't ask again. A push (new head) drops it. A failure is shown with Try Again and isn't retried on its own.
+- **Regenerate** asks again; the old Guide stays until the new one is ready. Guides aren't saved to disk yet.
+- **Sample workspace**: `SampleGuide`, whatever the agent settings. Nothing leaves the Mac.
+
+"Open guided review in Linear" stays in the pane's bar as a secondary action.
 
 ### Room for caching and chunking
 

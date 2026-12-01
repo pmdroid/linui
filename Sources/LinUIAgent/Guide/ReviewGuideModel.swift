@@ -26,14 +26,14 @@ public struct GuideEngine: Sendable {
     /// The sample workspace: `SampleGuide` after a short pause, whatever the
     /// agent settings. Nothing leaves the Mac.
     public static func sample(delay: Duration = .milliseconds(300)) -> GuideEngine {
-        GuideEngine(isSample: true, offReason: { _ in nil }) { input, _, progress in
+        GuideEngine(isSample: true, offReason: { _ in nil }, run: { input, _, progress in
             progress(.validating)
             try? await Task.sleep(for: delay)
             guard let guide = SampleGuide.guide(for: input.diff) else {
                 return .failed(.noFiles)
             }
             return .ready(guide)
-        }
+        })
     }
 
     /// The agent Settings › Agent selects, through `GuideGenerator`. While
@@ -190,16 +190,9 @@ public final class ReviewGuideModel {
             phase = .waitingForDiff
             return
         }
-        if diff != newDiff {
-            diff = newDiff
-            install(generated, for: newDiff)
-        }
-        let head = newDiff.metadata.headSHA
-        if generated == nil, let remembered = memory?.guide(for: newDiff) {
-            install(remembered, for: newDiff)
-        }
-        let offReason = engine.offReason(newSettings)
-        if let offReason {
+        follow(newDiff)
+        if let offReason = engine.offReason(newSettings) {
+            // Nothing is sent while the agent is off; a Guide already made stays.
             cancel()
             if generated == nil {
                 phase = .agentOff(offReason)
@@ -214,10 +207,28 @@ public final class ReviewGuideModel {
             }
             return
         }
+        startIfNeeded(newDiff, autoStart: autoStart)
+    }
+
+    /// Keeps the Guide when the reloaded diff has the same head commit, and
+    /// otherwise looks for one made earlier in this run.
+    private func follow(_ newDiff: PullRequestDiff) {
+        if diff != newDiff {
+            diff = newDiff
+            install(generated, for: newDiff)
+        }
+        if generated == nil, let remembered = memory?.guide(for: newDiff) {
+            install(remembered, for: newDiff)
+        }
+    }
+
+    /// Starts a generation unless one runs, the last one failed for this
+    /// head, or the Guide isn't on screen.
+    private func startIfNeeded(_ newDiff: PullRequestDiff, autoStart: Bool) {
         if isGenerating {
             return
         }
-        if case .failed = phase, failedHead == .some(head) {
+        if case .failed = phase, failedHead == .some(newDiff.metadata.headSHA) {
             return
         }
         if autoStart {

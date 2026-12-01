@@ -1,10 +1,14 @@
 import GitHubAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// The review pane: changed files on the left, their diffs on the right,
-/// existing GitHub review threads under the lines they are on, and the
-/// pending review (inline drafts, replies, and the submit bar).
+/// The review pane: a Guide tab that tells the change as ordered,
+/// collapsible groups with their hunks inline, and a Diff tab with the
+/// changed files on the left (grouped by the Guide's sections, or by file)
+/// and their diffs on the right. Both show existing GitHub review threads
+/// under the lines they are on, and the pending review (inline drafts,
+/// replies, and the submit bar).
 ///
 /// In a pull request window (`isEmbedded == false`) its controls go in the
 /// window toolbar; on macOS the files are a split view column and on iOS a
@@ -17,6 +21,7 @@ struct PullRequestDiffPane: View {
 
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
+    var guide: ReviewGuideModel
     var isSample: Bool
     /// Shows the connect prompt when loading needs a GitHub account. Nil in
     /// the sample workspace.
@@ -28,10 +33,19 @@ struct PullRequestDiffPane: View {
     /// What Open in Window opens. Set only when embedded on macOS.
     var windowRequest: PullRequestWindowRequest?
 
-    @AppStorage("review.diffLayout") private var layout: DiffLayout = .unified
-    @State private var selectedFileID: PullRequestFileDiff.ID?
+    @AppStorage("review.diffLayout") var layout: DiffLayout = .unified
+    @AppStorage("review.tab") var tab: ReviewPaneTab = .guide
+    @AppStorage("review.diffGrouping") var grouping: DiffGrouping = .grouped
+    @State var selectedFileID: PullRequestFileDiff.ID?
     @State private var showsFiles = false
     @Environment(\.openURL) private var openURL
+    @Environment(AppInbox.self) private var inbox: AppInbox?
+
+    /// The account's agent settings, which decide whether the Guide may use
+    /// the agent. Nil in a window without an account.
+    var agentPreferences: AgentPreferences? {
+        inbox?.agent
+    }
 
     var body: some View {
         if isEmbedded {
@@ -47,11 +61,17 @@ struct PullRequestDiffPane: View {
             .onChange(of: selectedFileID) {
                 showsFiles = false
             }
+            .task(id: guideTrigger) {
+                updateGuide()
+            }
         } else {
             phaseContent(isNarrow: false)
                 .background(LinUITheme.detail)
                 .toolbar {
                     toolbarContent
+                }
+                .task(id: guideTrigger) {
+                    updateGuide()
                 }
         }
     }
@@ -65,7 +85,11 @@ struct PullRequestDiffPane: View {
         case let .failed(error):
             failure(error)
         case let .loaded(diff):
-            if isEmbedded {
+            if tab == .guide {
+                reviewColumn(diff) {
+                    guideTab(diff)
+                }
+            } else if isEmbedded {
                 embeddedLayout(diff, isNarrow: isNarrow)
             } else {
                 windowLayout(diff)
@@ -120,6 +144,12 @@ struct PullRequestDiffPane: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            tabPicker
+        }
+        ToolbarItem(placement: .navigation) {
+            groupingPicker
+        }
         ToolbarItem {
             layoutPicker
         }
@@ -144,12 +174,14 @@ struct PullRequestDiffPane: View {
         }
     }
 
-    /// The embedded pane's toolbar: Files when the column is narrow, the
-    /// diff layout, Reload, Open on GitHub, Open guided review in Linear, and
-    /// Open in Window on macOS.
+    /// The embedded pane's toolbar: Guide | Diff, Grouped | By file, Files
+    /// when the Diff tab's column is narrow, the diff layout, Reload, Open on
+    /// GitHub, Open guided review in Linear, and Open in Window on macOS.
     private func inlineBar(isNarrow: Bool) -> some View {
         HStack(spacing: 10) {
-            if isNarrow, let diff = model.diff {
+            tabPicker
+            groupingPicker
+            if isNarrow, tab == .diff, let diff = model.diff {
                 Button {
                     showsFiles = true
                 } label: {
@@ -157,8 +189,13 @@ struct PullRequestDiffPane: View {
                 }
                 .help("Show the changed files")
                 .popover(isPresented: $showsFiles) {
-                    PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
-                        .frame(minWidth: 300, idealWidth: 360, minHeight: 320, idealHeight: 480)
+                    PullRequestFileList(
+                        diff: diff,
+                        model: model,
+                        selection: $selectedFileID,
+                        groups: diffGroups
+                    )
+                    .frame(minWidth: 300, idealWidth: 360, minHeight: 320, idealHeight: 480)
                 }
             }
             Spacer(minLength: 8)
@@ -192,7 +229,7 @@ struct PullRequestDiffPane: View {
             diffColumn(diff)
         } else {
             HStack(spacing: 0) {
-                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
+                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: diffGroups)
                     .frame(width: 280)
                 Divider()
                 diffColumn(diff)
@@ -203,7 +240,7 @@ struct PullRequestDiffPane: View {
     private func windowLayout(_ diff: PullRequestDiff) -> some View {
         #if os(macOS)
             NavigationSplitView {
-                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
+                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: diffGroups)
                     .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 480)
             } detail: {
                 diffColumn(diff)
@@ -221,8 +258,13 @@ struct PullRequestDiffPane: View {
                 }
                 .sheet(isPresented: $showsFiles) {
                     NavigationStack {
-                        PullRequestFileList(diff: diff, model: model, selection: $selectedFileID)
-                            .navigationTitle("Files")
+                        PullRequestFileList(
+                            diff: diff,
+                            model: model,
+                            selection: $selectedFileID,
+                            groups: diffGroups
+                        )
+                        .navigationTitle("Files")
                     }
                     .presentationDetents([.medium, .large])
                 }
@@ -233,13 +275,7 @@ struct PullRequestDiffPane: View {
     }
 
     private func diffColumn(_ diff: PullRequestDiff) -> some View {
-        VStack(spacing: 0) {
-            PullRequestSummaryBar(
-                diff: diff,
-                viewedCount: model.viewedCount,
-                issueIdentifier: issueIdentifier
-            )
-            Divider()
+        reviewColumn(diff) {
             if diff.files.isEmpty {
                 ContentUnavailableView(
                     "No changed files",
@@ -247,8 +283,28 @@ struct PullRequestDiffPane: View {
                     description: Text("This pull request doesn't change any files.")
                 )
             } else {
-                PullRequestDiffList(diff: diff, model: model, layout: layout, selection: $selectedFileID)
+                PullRequestDiffList(
+                    diff: diff,
+                    model: model,
+                    layout: layout,
+                    selection: $selectedFileID,
+                    groups: diffGroups,
+                    groupingUnavailable: groupingUnavailableNote
+                )
             }
+        }
+    }
+
+    /// The summary bar, `content` (the Guide or the diff), and the submit bar.
+    private func reviewColumn(_ diff: PullRequestDiff, @ViewBuilder content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            PullRequestSummaryBar(
+                diff: diff,
+                viewedCount: model.viewedCount,
+                issueIdentifier: issueIdentifier
+            )
+            Divider()
+            content()
             Divider()
             ReviewSubmitBar(
                 diff: diff,

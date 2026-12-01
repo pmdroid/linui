@@ -9,7 +9,7 @@ private final class BackendFactory: @unchecked Sendable {
     private let lock = NSLock()
     private var made = 0
 
-    var count: Int {
+    var madeCount: Int {
         lock.withLock { made }
     }
 
@@ -54,7 +54,7 @@ struct ReviewGuideModelTests {
         #expect(model.phase == .agentOff(reason))
         #expect(model.outline == nil)
         #expect(!model.canRegenerate)
-        #expect(factory.count == 0)
+        #expect(factory.madeCount == 0)
     }
 
     @Test func withTheAgentOnTheGuideIsMadeOnceAndRemembered() async throws {
@@ -71,14 +71,14 @@ struct ReviewGuideModelTests {
         #expect(outline.sections.first?.kind == .core)
         #expect(model.generated?.headSHA == diff.metadata.headSHA)
         #expect(model.generated?.isSample == false)
-        #expect(factory.count == 1)
+        #expect(factory.madeCount == 1)
 
         // Reopening the review finds it without asking the agent again.
         let reopened = ReviewGuideModel(engine: .agent(makeBackend: factory.make), memory: memory)
         reopened.update(diff: diff, settings: GuideFixtures.activeSettings, autoStart: true)
         #expect(reopened.phase == .ready)
         #expect(reopened.outline == outline)
-        #expect(factory.count == 1)
+        #expect(factory.madeCount == 1)
     }
 
     @Test func nothingIsMadeUntilTheGuideIsOnScreen() {
@@ -88,7 +88,7 @@ struct ReviewGuideModelTests {
         model.update(diff: diff, settings: GuideFixtures.activeSettings, autoStart: false)
 
         #expect(model.phase == .idle)
-        #expect(factory.count == 0)
+        #expect(factory.madeCount == 0)
     }
 
     @Test func turningTheAgentOffKeepsAGuideAlreadyMade() async {
@@ -116,13 +116,13 @@ struct ReviewGuideModelTests {
         await waitUntilSettled(model)
 
         #expect(model.phase == .ready)
-        #expect(factory.count == 2)
+        #expect(factory.madeCount == 2)
     }
 
     @Test func aFailedGenerationIsNotRetriedOnItsOwn() async {
-        let engine = GuideEngine(isSample: false, offReason: { _ in nil }) { _, _, _ in
+        let engine = GuideEngine(isSample: false, offReason: { _ in nil }, run: { _, _, _ in
             .failed(.agent(.timedOut(seconds: 60)))
-        }
+        })
         let model = ReviewGuideModel(engine: engine)
         model.update(diff: diff, settings: GuideFixtures.activeSettings, autoStart: true)
         await waitUntilSettled(model)
