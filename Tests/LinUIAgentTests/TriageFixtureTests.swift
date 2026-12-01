@@ -16,7 +16,7 @@ struct TriageFixtureTests {
 
     private func harness() throws -> TriageHarness {
         let page = try InboxNotificationsDecoder.decode(linearFixture("inbox-finear.json"))
-        let reply = try String(decoding: agentFixture("triage-reply-finear.json"), as: UTF8.self)
+        let reply = try #require(String(bytes: agentFixture("triage-reply-finear.json"), encoding: .utf8))
         let harness = TriageHarness(items: page.items) { _ in reply }
         let issue = try IssueDetailFixture.engOne()
         harness.triage.issueDetails = { id in id == issue.id ? issue : nil }
@@ -39,7 +39,7 @@ struct TriageFixtureTests {
         let prompts = await harness.backend.prompts
         #expect(prompts.count == 1)
         let prompt = try #require(prompts.first)
-        let titles = prompt.context.map { $0.title }
+        let titles = prompt.context.map(\.title)
         // The read status change is not sent.
         let expected = [projectInvite, assigned, mention].map { "Notification \($0)" }
         #expect(titles == expected)
@@ -50,7 +50,14 @@ struct TriageFixtureTests {
         #expect(context["issue"] == "ENG-1")
         #expect(context["issueDetail"]?["priority"] == "High")
         #expect(context["issueDetail"]?["pullRequests"]?.arrayValue?.first?["number"] == 128)
-        #expect(context["availableActions"] == ["archive", "snooze", "mark_read", "reply", "open_pr", "open_issue"])
+        #expect(context["availableActions"] == [
+            "archive",
+            "snooze",
+            "mark_read",
+            "reply",
+            "open_pr",
+            "open_issue",
+        ])
         #expect(context["message"]?["comment"]?.stringValue?.contains("review") == true)
     }
 
@@ -62,7 +69,10 @@ struct TriageFixtureTests {
         #expect(suggestion.priority == .urgent)
         #expect(suggestion.summary == "Teammate asks you to review the login pull request on ENG-1.")
         // "escalate" and a snooze without a preset are ignored.
-        #expect(suggestion.actions == [.reply(draft: "On it, I'll review #128 this afternoon."), .openPullRequest])
+        #expect(suggestion.actions == [
+            .reply(draft: "On it, I'll review #128 this afternoon."),
+            .openPullRequest,
+        ])
 
         // ENG-2 has no cached detail, so "open_pr" is dropped.
         #expect(harness.triage.suggestion(for: assigned)?.actions == [.archive, .snooze(.tomorrow)])
@@ -122,7 +132,7 @@ struct SampleTriageTests {
         let mention = try #require(triage.suggestion(for: "n-arc-482-mention"))
         #expect(mention.priority == .urgent)
         #expect(mention.actions.contains { $0.kind == .reply })
-        let unread = inbox.items.filter { $0.isUnread }
+        let unread = inbox.items.filter(\.isUnread)
         let triaged = unread.filter { triage.suggestion(for: $0.id) != nil }
         #expect(triaged.count == min(unread.count, TriagePlanner().maxPerRun))
         #expect(await actions.calls.isEmpty)

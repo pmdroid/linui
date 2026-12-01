@@ -38,6 +38,7 @@
                     binarySection
                 }
                 privacySection
+                sentFieldsSection
             }
             .formStyle(.grouped)
             .alert("Turn on the triage agent?", isPresented: $confirmsEnable) {
@@ -160,6 +161,39 @@
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+
+        /// Exactly what one notification's triage context holds: the keys
+        /// `TriagePrompt` builds, so this list can't drift from the code.
+        private var sentFieldsSection: some View {
+            Section {
+                ForEach(TriagePrompt.sentFields) { (field: TriageSentField) in
+                    LabeledContent {
+                        Text(field.description)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } label: {
+                        Text(field.name)
+                            .font(.body.monospaced())
+                    }
+                }
+                Text(TriagePrompt.notSent)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("What triage sends")
+            } footer: {
+                Text(sentFieldsFooter)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        private var sentFieldsFooter: String {
+            "For each new unread notification that no mute rule hides, LinUI sends these fields, with "
+                + "LinUI's triage instructions and reply format, to \(settings.backend.title), the backend "
+                + "selected above, in batches of up to \(TriagePlanner().batchSize). The sample workspace "
+                + "uses a built-in sample agent instead, and nothing leaves this Mac."
         }
 
         private func refreshLookup() {

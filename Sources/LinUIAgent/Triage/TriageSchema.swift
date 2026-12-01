@@ -186,7 +186,10 @@ public enum TriageSchema {
 
     /// Reads the agent's reply for `requests`, keyed by notification id.
     /// Notifications missing from the result got no usable answer.
-    public static func decode(_ value: JSONValue, for requests: [TriageRequest]) -> [String: TriageSuggestion] {
+    public static func decode(
+        _ value: JSONValue,
+        for requests: [TriageRequest]
+    ) -> [String: TriageSuggestion] {
         let entries: [JSONValue] = value["items"]?.arrayValue ?? value.arrayValue ?? []
         let byID = Dictionary(requests.map { ($0.item.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result: [String: TriageSuggestion] = [:]

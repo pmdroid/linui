@@ -1,4 +1,5 @@
 import Foundation
+import LinearAPI
 import LinUIAgent
 import LinUICore
 import Observation
@@ -35,6 +36,11 @@ public final class AppInbox {
     /// The account's triage agent settings (Settings › Agent). Scoped to the
     /// signed-in user like `rules`, and off until the user turns it on.
     public let agent: AgentPreferences
+    /// Agent triage suggestions for `controller`'s rows. Nil exactly when
+    /// `controller` is. Signed in, it uses the backend Settings › Agent
+    /// selects (none while the agent is off); the sample workspace always
+    /// uses `SampleTriageBackend`, which runs offline.
+    public private(set) var triage: TriageCoordinator?
 
     @ObservationIgnored private let notifier: InboxNotifier?
     @ObservationIgnored private let defaults: UserDefaults
@@ -48,6 +54,8 @@ public final class AppInbox {
     @ObservationIgnored private var configuration: PollConfiguration
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
+    /// The agent settings the live triage backend was built from.
+    @ObservationIgnored private var triageSettings: AgentSettings?
 
     /// - Parameter notifier: gets every poll and the controller, so banners
     ///   and their Mark read button work with no window open.
@@ -72,6 +80,7 @@ public final class AppInbox {
         followSession()
         followAccount()
         followRules()
+        followAgent()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
@@ -167,7 +176,33 @@ public final class AppInbox {
         if let userID {
             rules.claim(userID: userID)
             agent.claim(userID: userID)
+            if session.state == .signedIn {
+                triage?.claim(viewerID: userID)
+            }
         }
+    }
+
+    /// Rebuilds the live triage backend when Settings › Agent changes it.
+    private func followAgent() {
+        let settings = withObservationTracking {
+            agent.settings
+        } onChange: { [weak self] in
+            guard let self else {
+                return
+            }
+            Task { @MainActor in
+                self.followAgent()
+            }
+        }
+        applyAgentSettings(settings)
+    }
+
+    private func applyAgentSettings(_ settings: AgentSettings) {
+        guard let triage, session.state == .signedIn, settings != triageSettings else {
+            return
+        }
+        triageSettings = settings
+        triage.setBackend(AgentBackends.make(for: settings), agentName: settings.backend.agentName)
     }
 
     /// Hands edited rules and shown-anyway exceptions to the controller as
@@ -184,6 +219,7 @@ public final class AppInbox {
             }
         }
         controller?.setRules(current.0, exceptions: current.1)
+        triage?.inboxDidChange()
     }
 
     private func follow(_ state: AuthSession.State) {
@@ -199,13 +235,16 @@ public final class AppInbox {
         generation += 1
         sync?.stop()
         sync = nil
+        triage?.shutdown()
+        triage = nil
+        triageSettings = nil
         controller = nil
         snapshot = nil
         switch state {
         case .signedIn:
             restoreThenPoll(generation: generation)
         case .sampleWorkspace:
-            install(.sample())
+            install(.sample(), sample: true)
         case .restoring, .signedOut:
             break
         }
@@ -228,7 +267,7 @@ public final class AppInbox {
         }
     }
 
-    private func install(_ sync: InboxSync) {
+    private func install(_ sync: InboxSync, sample: Bool = false) {
         let controller = InboxController(
             items: sync.items,
             actions: sync.actions,
@@ -236,12 +275,14 @@ public final class AppInbox {
             exceptions: rules.exceptions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
+        let triage = sample ? Self.sampleTriage(for: controller) : liveTriage(for: controller)
         let notifier = notifier
-        sync.onSynced = { [weak controller] items, diff in
+        sync.onSynced = { [weak controller, weak triage] items, diff in
             guard let controller else {
                 return
             }
             controller.applyPoll(items)
+            triage?.inboxDidChange()
             let hidden = InboxRuleEngine.evaluate(
                 items,
                 rules: controller.rules,
@@ -252,7 +293,45 @@ public final class AppInbox {
         notifier?.connect(controller: controller, actions: sync.actions)
         self.sync = sync
         self.controller = controller
+        self.triage = triage
+        if !sample {
+            applyAgentSettings(agent.settings)
+            if let userID = session.account?.userID {
+                triage.claim(viewerID: userID)
+            }
+        }
         sync.start(configuration: configuration, activity: activity)
+    }
+
+    /// Triage for the signed-in inbox. The backend comes from the agent
+    /// settings (`applyAgentSettings`); it starts once the account loads.
+    private func liveTriage(for controller: InboxController) -> TriageCoordinator {
+        let authorized = AuthorizedTransport(tokenStore: session.tokenStore, base: URLSessionTransport())
+        let triage = TriageCoordinator(
+            inbox: controller,
+            backend: nil,
+            agentName: agent.settings.backend.agentName,
+            assigner: LinearIssueAssigner(transport: authorized),
+            memory: TriageMemory(defaults: defaults)
+        )
+        let cached = snapshot?.issues ?? [:]
+        triage.issueDetails = { cached[$0] }
+        return triage
+    }
+
+    /// The sample workspace triages offline with the fake backend, so the
+    /// feature can be shown without an agent installed.
+    private static func sampleTriage(for controller: InboxController) -> TriageCoordinator {
+        let triage = TriageCoordinator(
+            inbox: controller,
+            backend: SampleTriageBackend(),
+            agentName: "Sample agent",
+            assigner: SampleIssueAssigner(),
+            planner: TriagePlanner(batchSpacing: .milliseconds(300))
+        )
+        triage.issueDetails = { SampleWorkspace.details[$0] }
+        triage.claim(viewerID: SampleWorkspace.viewer.id)
+        return triage
     }
 
     private func applySettings() {

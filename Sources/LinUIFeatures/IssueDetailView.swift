@@ -1,4 +1,5 @@
 import LinearAPI
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
@@ -27,6 +28,8 @@ struct IssueDetailView: View {
     var item: InboxItem?
     var store: IssueDetailStore
     var replies: ReplyComposer
+    /// The agent's suggestion for the notification. Nil while the agent is off.
+    var triage: TriageControls?
 
     /// Threads whose Reply button was clicked. Kept across notifications.
     @State private var openThreads: Set<String> = []
@@ -35,8 +38,14 @@ struct IssueDetailView: View {
         Group {
             if let item {
                 // A fresh identity per notification resets tab, scroll, and load state.
-                IssueDetailContent(item: item, store: store, replies: replies, openThreads: $openThreads)
-                    .id(item.id)
+                IssueDetailContent(
+                    item: item,
+                    store: store,
+                    replies: replies,
+                    triage: triage,
+                    openThreads: $openThreads
+                )
+                .id(item.id)
             } else {
                 ContentUnavailableView(
                     "No notification selected",
@@ -57,6 +66,7 @@ struct IssueDetailContent: View {
     let item: InboxItem
     let store: IssueDetailStore
     let replies: ReplyComposer
+    let triage: TriageControls?
     @Binding var openThreads: Set<String>
 
     @State private var snapshot: IssueDetailSnapshot?
@@ -75,11 +85,13 @@ struct IssueDetailContent: View {
         item: InboxItem,
         store: IssueDetailStore,
         replies: ReplyComposer,
+        triage: TriageControls?,
         openThreads: Binding<Set<String>>
     ) {
         self.item = item
         self.store = store
         self.replies = replies
+        self.triage = triage
         _openThreads = openThreads
         // A comment notification opens on the thread; anything else on the overview.
         _tab = State(initialValue: item.commentID == nil ? .overview : .activity)
@@ -89,6 +101,9 @@ struct IssueDetailContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let triage, let suggestion = triage.coordinator.suggestion(for: item.id) {
+                        TriageSuggestionCard(suggestion: suggestion, controls: triage)
+                    }
                     NotificationMessageView(item: item, replies: replies)
                     if item.issueID != nil {
                         issueSection

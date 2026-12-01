@@ -97,7 +97,9 @@ public struct TriageMemory {
     }
 
     public func save(_ records: [String: TriageRecord], userID: String?) {
-        guard let defaults, let data = try? JSONEncoder().encode(Snapshot(userID: userID, records: records)) else {
+        guard let defaults,
+              let data = try? JSONEncoder().encode(Snapshot(userID: userID, records: records))
+        else {
             return
         }
         defaults.set(data, forKey: Self.key)

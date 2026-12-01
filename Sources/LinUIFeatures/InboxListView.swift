@@ -1,3 +1,4 @@
+import LinUIAgent
 import LinUICore
 import SwiftUI
 
@@ -14,6 +15,8 @@ struct InboxListView: View {
     @Binding var itemID: InboxItem.ID?
     @Binding var filter: InboxFilter
     var handlers: InboxActionHandlers
+    /// Agent suggestions on the rows. Nil while the agent is off.
+    var triage: TriageControls?
 
     @FocusState private var listFocused: Bool
     @State private var lastOpen: (id: InboxItem.ID, at: Date)?
@@ -24,6 +27,9 @@ struct InboxListView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let triage, triage.coordinator.isEnabled {
+                TriageStatusBanner(coordinator: triage.coordinator)
+            }
             Divider().overlay(LinUITheme.hairline)
             if items.isEmpty {
                 ContentUnavailableView(
@@ -62,7 +68,7 @@ struct InboxListView: View {
 
     private var list: some View {
         List(items, selection: $itemID) { item in
-            InboxRow(item: item)
+            row(item)
                 .tag(item.id)
                 .inboxSwipeActions(for: item, handlers: handlers) {
                     snoozeTarget = item
@@ -72,6 +78,19 @@ struct InboxListView: View {
         .scrollContentBackground(.hidden)
         .focused($listFocused)
         .defaultFocus($listFocused, true)
+    }
+
+    /// The row, with the agent's suggestion under it when there is one.
+    private func row(_ item: InboxItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            InboxRow(item: item)
+            if let triage {
+                TriageRowAccessory(itemID: item.id, controls: triage)
+                    // Lines up with the row's text, past the unread dot and avatar.
+                    .padding(.leading, 55)
+                    .padding(.bottom, 4)
+            }
+        }
     }
 
     /// Right-click (Mac) or long-press (iOS) menu. Double-click or Return

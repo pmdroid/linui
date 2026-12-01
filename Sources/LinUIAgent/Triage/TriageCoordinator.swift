@@ -75,9 +75,11 @@ public final class TriageCoordinator {
     private var pending: Set<String> = []
     var unavailable: [String: String] = [:]
 
-    /// Cached issue detail for the prompt context. The window points it at
-    /// its issue store.
+    /// Cached issue detail for the prompt context: the offline cache or the
+    /// sample issues. Nothing is fetched just for the agent.
     @ObservationIgnored public var issueDetails: @MainActor (String) -> IssueDetail? = { _ in nil }
+    /// The open window's issue store, asked before `issueDetails`.
+    @ObservationIgnored public var windowIssueDetails: (@MainActor (String) -> IssueDetail?)?
 
     @ObservationIgnored private var backend: (any AgentBackend)?
     @ObservationIgnored let inbox: InboxController
@@ -283,7 +285,11 @@ public final class TriageCoordinator {
         guard let item = inbox.item(id: id), item.isUnread, !inbox.ruleOutcome.hiddenIDs.contains(id) else {
             return nil
         }
-        return TriageRequest(item: item, issue: item.issueID.flatMap(issueDetails), viewerID: viewerID)
+        return TriageRequest(item: item, issue: item.issueID.flatMap(cachedIssue), viewerID: viewerID)
+    }
+
+    func cachedIssue(_ id: String) -> IssueDetail? {
+        windowIssueDetails?(id) ?? issueDetails(id)
     }
 
     private func record(_ reply: AgentReply, for requests: [TriageRequest]) {
@@ -293,7 +299,7 @@ public final class TriageCoordinator {
             pending.remove(id)
             // Recorded either way, so the same revision isn't sent again.
             records[id] = TriageRecord(revision: request.item.revision, suggestion: decoded[id])
-            unavailable[id] = decoded[id] == nil ? "The agent gave no usable answer for this notification." : nil
+            unavailable[id] = decoded[id] == nil ? Self.noAnswer : nil
         }
         save()
     }
@@ -314,6 +320,8 @@ public final class TriageCoordinator {
     func save() {
         memory.save(records, userID: viewerID)
     }
+
+    static let noAnswer = "The agent gave no usable answer for this notification."
 
     static func message(for error: any Error) -> String {
         if let localized = error as? any LocalizedError, let description = localized.errorDescription {

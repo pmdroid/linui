@@ -50,7 +50,7 @@ struct TriageCoordinatorTests {
             rules: [rule]
         )
         await harness.start()
-        let titles = await harness.backend.prompts.flatMap { $0.context.map { $0.title } }
+        let titles = await harness.backend.prompts.flatMap { $0.context.map(\.title) }
         #expect(titles == ["Notification mine"])
         #expect(harness.triage.state(for: "ops") == nil)
     }
@@ -110,6 +110,20 @@ struct TriageCoordinatorTests {
         #expect(harness.triage.confirmation == nil)
     }
 
+    @Test func theConfirmationTheDialogShowedIsTheOneApplied() async {
+        let harness = TriageHarness(items: [triageItem("a")])
+        await harness.start()
+        let step = harness.triage.choose(.markRead, for: "a", replies: harness.replies) { _ in }
+        guard case let .needsConfirmation(shown) = step else {
+            Issue.record("Mark read should ask first")
+            return
+        }
+        // A dialog may report "dismissed" before its button action runs.
+        harness.triage.cancelConfirmation()
+        await harness.triage.confirm(shown)?.value
+        #expect(await harness.actions.calls == [.setRead(true, "a")])
+    }
+
     @Test func cancellingOrDismissingLeavesTheRowUntouched() async throws {
         let harness = TriageHarness(items: [triageItem("a")])
         await harness.start()
@@ -162,7 +176,8 @@ struct TriageCoordinatorTests {
         await harness.start()
         let target = try #require(harness.inbox.item(id: "a")?.replyTarget)
 
-        let step = harness.triage.choose(.reply(draft: "Will do."), for: "a", replies: harness.replies) { _ in }
+        let step = harness.triage
+            .choose(.reply(draft: "Will do."), for: "a", replies: harness.replies) { _ in }
         #expect(step == .filledReply(target))
         #expect(harness.replies.draft(for: target) == "Will do.")
         #expect(harness.triage.confirmation == nil)
@@ -225,7 +240,10 @@ struct TriageCoordinatorTests {
         let harness = TriageHarness(items: [triageItem("a")]) { _ in "Looks fine to me." }
         await harness.start()
         guard case .unavailable = harness.triage.state(for: "a") else {
-            Issue.record("Expected triage unavailable, got \(String(describing: harness.triage.state(for: "a")))")
+            Issue
+                .record(
+                    "Expected triage unavailable, got \(String(describing: harness.triage.state(for: "a")))"
+                )
             return
         }
         #expect(await harness.actions.calls.isEmpty)

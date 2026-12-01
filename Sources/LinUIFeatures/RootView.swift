@@ -99,10 +99,11 @@ public struct RootView: View {
                     github: $0.tokenStore,
                     linear: session.tokenStore
                 ) },
-                rules: inbox.rules
+                rules: inbox.rules,
+                triage: inbox.triage
             )
         } else {
-            MainWindow(sync: sync, controller: controller, rules: inbox.rules)
+            MainWindow(sync: sync, controller: controller, rules: inbox.rules, triage: inbox.triage)
                 // Pull request diffs come from SamplePullRequest, not GitHub.
                 .environment(\.reviewsUseSampleData, true)
         }

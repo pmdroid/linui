@@ -102,11 +102,17 @@ public enum TriagePrompt {
         field("project", "The project name."),
         field("team", "The team key."),
         field("labels", "The issue's label names."),
-        field("message", "The comment (first \(commentLimit) characters), the comment it replies to and "
-            + "the project update (first \(quoteLimit) and \(commentLimit) characters), and a reaction emoji."),
-        field("issueDetail", "Only when the issue is already cached in LinUI: state, priority, assignee "
-            + "name, due date, the description (first \(descriptionLimit) characters) and linked pull "
-            + "requests (number, title, status)."),
+        field(
+            "message",
+            "The comment (first \(commentLimit) characters), the comment it replies to (first "
+                + "\(quoteLimit)), the project update (first \(commentLimit)) and a reaction emoji."
+        ),
+        field(
+            "issueDetail",
+            "Only when the issue is already cached in LinUI: state, priority, assignee "
+                + "name, due date, the description (first \(descriptionLimit) characters) and linked pull "
+                + "requests (number, title, status)."
+        ),
         field("availableActions", "Which suggestions LinUI can apply to this notification."),
     ]
 
@@ -157,7 +163,9 @@ public enum TriagePrompt {
     }
 
     static func body(for request: TriageRequest) -> String {
-        guard let data = try? context(for: request).encoded(), let text = String(bytes: data, encoding: .utf8) else {
+        guard let data = try? context(for: request).encoded(),
+              let text = String(bytes: data, encoding: .utf8)
+        else {
             return "{}"
         }
         return text

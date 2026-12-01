@@ -6,7 +6,10 @@ import Testing
 struct TriageSchemaTests {
     private let request = TriageRequest(item: triageItem("1"), viewerID: "viewer")
 
-    private func decode(_ json: String, for requests: [TriageRequest]? = nil) throws -> [String: TriageSuggestion] {
+    private func decode(
+        _ json: String,
+        for requests: [TriageRequest]? = nil
+    ) throws -> [String: TriageSuggestion] {
         try TriageSchema.decode(JSONValue(data: Data(json.utf8)), for: requests ?? [request])
     }
 
@@ -104,7 +107,7 @@ struct TriagePlannerTests {
         let batches = planner.batches(rows)
         #expect(batches.count == 7)
         #expect(batches.allSatisfy { $0.count <= 8 })
-        let batchedIDs = batches.flatMap { $0 }.map { $0.id }
+        let batchedIDs = batches.flatMap(\.self).map(\.id)
         #expect(batchedIDs == items.map { $0.id })
     }
 
@@ -125,14 +128,14 @@ struct TriagePlannerTests {
             seen: seen,
             inFlight: ["flying"]
         )
-        let ids = rows.map { $0.id }
+        let ids = rows.map(\.id)
         #expect(ids == ["fresh", "changed"])
     }
 
     @Test func aRunTakesTheNewestRowsFirstUpToItsCap() {
         let items = (0 ..< 10).map { triageItem("\($0)", minutesAgo: 10 - $0) }
         let rows = TriagePlanner(maxPerRun: 3).candidates(in: items, hidden: [], seen: [:])
-        let ids = rows.map { $0.id }
+        let ids = rows.map(\.id)
         #expect(ids == ["9", "8", "7"])
     }
 
@@ -145,7 +148,7 @@ struct TriagePlannerTests {
 
 struct TriagePromptTests {
     @Test func everySentKeyIsDocumentedInSettings() throws {
-        let documented = Set(TriagePrompt.sentFields.map { $0.name })
+        let documented = Set(TriagePrompt.sentFields.map(\.name))
         let issue = try IssueDetailFixture.engOne()
         var item = triageItem("1")
         item.issueLabels = [IssueLabel(name: "Bug", color: "#f00")]
@@ -159,7 +162,7 @@ struct TriagePromptTests {
         #expect(keys == documented, "every documented field should be exercised here")
     }
 
-    @Test func theContextIsCompactAndLeavesOutLinksAndIDs() throws {
+    @Test func theContextIsCompactAndLeavesOutLinksAndIDs() {
         var item = triageItem("1")
         item.message.comment = MessageBody(body: String(repeating: "x", count: 5000))
         let prompt = TriagePrompt.prompt(for: [TriageRequest(item: item)])

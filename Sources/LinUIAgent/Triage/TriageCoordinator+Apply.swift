@@ -16,7 +16,7 @@ public extension TriageCoordinator {
         guard let item = inbox.item(id: itemID) else {
             return .unavailable
         }
-        let context = TriageRequest(item: item, issue: item.issueID.flatMap(issueDetails), viewerID: viewerID)
+        let context = TriageRequest(item: item, issue: item.issueID.flatMap(cachedIssue), viewerID: viewerID)
         switch action {
         case let .reply(draft):
             guard let target = item.replyTarget else {
@@ -46,10 +46,12 @@ public extension TriageCoordinator {
     }
 
     /// The user said yes: applies the picked write through the inbox's own
-    /// calls (archive, snooze, mark read) or the assigner.
+    /// calls (archive, snooze, mark read) or the assigner. Pass the
+    /// confirmation the dialog showed; a dialog can clear `confirmation`
+    /// before its button action runs.
     @discardableResult
-    func confirm() -> Task<Void, Never>? {
-        guard let confirmation else {
+    func confirm(_ picked: TriageConfirmation? = nil) -> Task<Void, Never>? {
+        guard let confirmation = picked ?? confirmation else {
             return nil
         }
         self.confirmation = nil

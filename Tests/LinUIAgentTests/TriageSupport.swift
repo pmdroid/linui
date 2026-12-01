@@ -147,7 +147,8 @@ struct TriageHarness {
 }
 
 func agentFixture(_ name: String, file: String = #filePath) throws -> Data {
-    let url = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name)")
+    let url = URL(fileURLWithPath: file).deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/\(name)")
     return try Data(contentsOf: url)
 }
 

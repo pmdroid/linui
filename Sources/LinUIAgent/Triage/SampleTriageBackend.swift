@@ -60,7 +60,12 @@ public struct SampleTriageBackend: AgentBackend {
         var actions: [JSONValue]
     }
 
-    private static func verdict(type: String, firstName: String, subject: String, context: JSONValue) -> Verdict {
+    private static func verdict(
+        type: String,
+        firstName: String,
+        subject: String,
+        context: JSONValue
+    ) -> Verdict {
         let urgentIssue = context["issueDetail"]?["priority"]?.stringValue == "Urgent"
         switch type {
         case "issueCommentMention", "issueNewComment", "projectUpdateMentionPrompt":
@@ -79,7 +84,11 @@ public struct SampleTriageBackend: AgentBackend {
                 priority: "soon",
                 summary: "You’re a requested reviewer on \(subject).",
                 reason: nil,
-                actions: [["type": "open_pr"], ["type": "open_issue"], ["type": "snooze", "snooze": "oneHour"]]
+                actions: [
+                    ["type": "open_pr"],
+                    ["type": "open_issue"],
+                    ["type": "snooze", "snooze": "oneHour"],
+                ]
             )
         case "issuePriorityUrgent":
             return Verdict(
@@ -91,9 +100,13 @@ public struct SampleTriageBackend: AgentBackend {
         case "issueAssignedToYou", "issueDue":
             return Verdict(
                 priority: "later",
-                summary: type == "issueDue" ? "\(subject) is due soon." : "\(subject) is now yours, with no ask attached.",
+                summary: type == "issueDue" ? "\(subject) is due soon." : "\(subject) is now yours.",
                 reason: nil,
-                actions: [["type": "snooze", "snooze": "tomorrow"], ["type": "open_issue"], ["type": "archive"]]
+                actions: [
+                    ["type": "snooze", "snooze": "tomorrow"],
+                    ["type": "open_issue"],
+                    ["type": "archive"],
+                ]
             )
         default:
             return Verdict(
