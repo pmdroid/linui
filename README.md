@@ -143,12 +143,13 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 
 ## Settings
 
-**LinUI → Settings…** (⌘,) has five tabs (the iPhone and iPad app has all but Agent). Choices are stored in `UserDefaults` and persist across launches.
+**LinUI → Settings…** (⌘,) has six tabs (the iPhone and iPad app has all but Agent and Experimental). Choices are stored in `UserDefaults` and persist across launches.
 
 - **General**: **Open LinUI at login** (see Menu bar), **Appearance** (System, Light or Dark; `appearance.preference`, System by default), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
 - **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
+- **Experimental** (macOS): **Live windows**, off by default (see Live windows).
 - **Accounts**: every signed-in Linear workspace with its user and email, loaded with the `viewer` query by `LinearViewerClient`, **Show** to switch to it and **Sign Out…** for that workspace alone; **Add Workspace…**; and **Sign Out of All…** (see Workspaces and Tokens). Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
 On macOS, **Appearance** sets `NSApp.appearance` (`AppAppearance`, started by the app delegate before the first window draws), so every window follows it: the inbox and welcome window, Settings, pull request windows and the menu bar popover, whose window SwiftUI's `preferredColorScheme` doesn't reach. System clears it, so LinUI follows macOS when it switches. On iOS, `RootView` and the Settings sheet use `preferredColorScheme`. Diff highlighting reads the resulting `colorScheme`.
@@ -171,7 +172,7 @@ Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull r
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
 Sources/LinUIAgent            AgentBackend protocol for triage and guided-review agents, the Guide model, prompt and validator, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, inline pull request review and the optional pull request window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
-Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
+Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock), ScreenCaptureBackend.swift (Live windows) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
 App/LinUI.entitlements        Associated domain for the https sign-in callback
 iOS/project.yml               XcodeGen spec for the iPhone and iPad app (the .xcodeproj is generated)
@@ -470,6 +471,19 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 ### Guided review
 
 `LinUIAgent/Guide` makes LinUI's own Guide for a pull request: the changed files grouped into ordered sections (core change, supporting code, tests, config, generated and low-signal files), each with a title and a short explanation, plus an overview, risk notes and a reading order. Linear's own guided review has no API LinUI can call (docs/guided-review-spike.md). `GuideGenerator` sends `GuidePrompt` with `GuideSchema.outputSchema` through the same `AgentBackend`, only while the agent is on and the privacy note is acknowledged; otherwise it returns `.agentOff` and sends nothing. `GuideValidator` checks every reply against the diff and fails closed. The schema, the prompt and the validation rules are in [docs/guided-review.md](docs/guided-review.md). The issue's Review tab shows the Guide as ordered, collapsible groups (see [Pull request diff](#pull-request-diff) below). While the agent is on, an inbox row whose issue links a GitHub pull request shows one line from that pull request's Guide, the first sentence of its overview. The Review tab and the inbox rows share one Guide per push: it is stored on disk under the pull request's head commit and the Guide schema version, so the agent is asked at most once per push, and the Guide is still there after LinUI restarts (see [One line on inbox rows](docs/guided-review.md#one-line-on-inbox-rows)).
+
+## Live windows
+
+**Settings › Experimental › Live windows** (macOS, off by default) shows live pictures of other apps' windows in a collapsible panel on the trailing side of the main window, so Google Chrome and Grok Bot stay in view while you review.
+
+- **Which apps.** Google Chrome is matched by its bundle id, `com.google.Chrome`. Grok Bot is matched by its app name at runtime (ignoring case, spaces and punctuation), so LinUI uses whatever bundle id the running app has. The **Watched apps** list in the tab adds other apps by name and/or bundle id, removes them, and restores the two defaults. A bundle id is matched first, then the name. When several running apps match, regular apps win over background ones; if that still leaves more than one, the tile asks which one and remembers it.
+- **Which window.** An app's only on-screen window is shown. With several, the tile's **Window** menu picks one, and LinUI remembers it (by window id, then by title after the app relaunches) while it is still open. Empty states cover an app that isn't running, a window that is minimized or on another Space, and a window that closed, each with **Try Again** or a way to pick another window. A stream that doesn't start or stops with an error says so and isn't retried until you ask.
+- **View-only.** Clicking a picture activates the app (`NSRunningApplication.activate`), which brings its front window forward. No click or key is sent to the captured window.
+- **Capture.** One `SCStream` per app with `SCContentFilter(desktopIndependentWindow:)`, at most 15 frames per second (`minimumFrameInterval`), at the panel tile's size in pixels (never larger than the window, at most 2560 px a side), without the cursor or audio. Streams are stopped and released, not paused, when the panel is collapsed or its window closes, when LinUI stops being the active app, and when the switch is turned off. They start again when the panel is shown and LinUI is active.
+- **Screen Recording.** Needed to see other apps' windows. LinUI doesn't check or ask for it while the switch is off. Turning it on explains why it is needed and offers **Allow Screen Recording…** (macOS's prompt, shown once) and **Open System Settings** (Privacy & Security › Screen & System Audio Recording). If it is denied or revoked later, the panel and the tab show the same explanation and buttons, nothing retries in a loop, and the rest of LinUI works as usual. LinUI checks again when it becomes active.
+- **Code.** `LiveWindowsController`, `LiveWindowsSettings`, `LiveAppMatcher` and `LiveWindowChooser` are in `LinUICore` and know nothing of ScreenCaptureKit, so Linux tests cover the default, the off switch, app matching, window choice and when to capture against a fake backend. `ScreenCaptureBackend` in `Sources/LinUI` is the only code that imports ScreenCaptureKit, which `Package.swift` links into the macOS app only.
+
+**Privacy.** Live windows is opt-in and off by default. With it on, LinUI captures only the chosen window of each watched app, and only while the panel is open and LinUI is the active app. Frames are drawn in the panel and then dropped: they stay in memory on this Mac, are never written to disk and are never sent anywhere. Capture stops when the panel is hidden, when LinUI is inactive, and when the switch is off. `App/Info.plist` carries the same note as `NSScreenCaptureUsageDescription`.
 
 ## Diff syntax highlighting
 
