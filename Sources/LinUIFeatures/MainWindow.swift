@@ -161,7 +161,7 @@ public struct MainWindow: View {
                 filter: filterBinding,
                 handlers: handlers,
                 markAllCount: markAllReadTargets.count,
-                onMarkAllRead: markAllRead,
+                onMarkAllRead: { markAllRead() },
                 triage: triageControls
             )
         }

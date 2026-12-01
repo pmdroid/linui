@@ -95,7 +95,7 @@ public struct InboxActionCommands: Commands {
 
             Divider()
 
-            Button(bulk.map { "Archive \($0.items.count) Notifications" } ?? "Archive") {
+            Button(archiveTitle) {
                 if let actions, let bulk {
                     actions.handlers.archiveSelection(bulk.ids)
                 } else {
@@ -117,6 +117,13 @@ public struct InboxActionCommands: Commands {
             .keyboardShortcut(InboxShortcut.undoArchive)
             .disabled(actions?.canUndoArchive != true)
         }
+    }
+
+    private var archiveTitle: String {
+        guard let bulk else {
+            return "Archive"
+        }
+        return "Archive \(bulk.items.count) Notifications"
     }
 
     /// The selection when more than one row is selected.
@@ -197,7 +204,7 @@ struct InboxToolbarButtons: View {
 
     var body: some View {
         if let bulk = InboxBulkSelection(selectedItems) {
-            InboxBulkButtons(bulk: bulk, handlers: handlers, iconsOnly: true)
+            InboxBulkButtons(bulk: bulk, handlers: handlers)
         } else {
             singleRowButtons
         }

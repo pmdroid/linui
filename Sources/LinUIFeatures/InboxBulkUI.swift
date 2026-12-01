@@ -31,7 +31,6 @@ struct InboxBulkSelection {
 struct InboxBulkButtons: View {
     var bulk: InboxBulkSelection
     var handlers: InboxActionHandlers
-    var iconsOnly = false
 
     var body: some View {
         Button {
