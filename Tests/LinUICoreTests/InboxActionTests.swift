@@ -255,9 +255,16 @@ struct InboxControllerTests {
 
     @Test func theUndoWindowCloses() async throws {
         let controller = makeController(RecordingActions(), undoWindow: .milliseconds(20))
-        await controller.archive(id: "a")?.value
+        // The undo is offered as soon as the archive starts. Checking it after
+        // awaiting the archive raced the 20 ms window on a busy CI runner.
+        let archive = controller.archive(id: "a")
         #expect(controller.undoableArchive != nil)
-        try await Task.sleep(for: .milliseconds(200))
+        await archive?.value
+        // Wait for the window to close, with a generous limit for loaded runners.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while controller.undoableArchive != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(controller.undoableArchive == nil)
         #expect(controller.undoArchive() == nil)
     }
