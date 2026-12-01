@@ -5,6 +5,10 @@ import SwiftUI
 /// Reviews, Muted, and Other. Buckets without rows are not in the outline, so
 /// they do not appear, except Reviews, which lists GitHub pull requests, and
 /// Muted, which lists what the rules hide. Both are always there.
+///
+/// Right-clicking a project mutes or hides it. A muted project stays,
+/// dimmed with a bell-slash; a hidden one moves to the collapsed Hidden
+/// section at the bottom, which can restore it.
 struct SidebarView: View {
     /// The workspace in the header and the person in the footer.
     var identity: SidebarIdentity
@@ -21,6 +25,8 @@ struct SidebarView: View {
     var onRefresh: @MainActor () -> Void
     /// Shows `lastFailure` in the error banner again.
     var onShowFailure: @MainActor () -> Void
+    /// Project mute and hide. Nil (previews) leaves the project menu off.
+    var projectControls: SidebarProjectControls?
     @Binding var bucketID: InboxBucketID
     @Environment(\.openLinUISettings) private var openSettings
 
@@ -32,8 +38,8 @@ struct SidebarView: View {
                 if !outline.projects.isEmpty || outline.noProject != nil {
                     sectionHeader("Projects")
                 }
-                ForEach(outline.projects) { bucket in
-                    row(bucket, glyph: bucket.glyph ?? .swatch(colorHex: nil))
+                ForEach(shownProjects) { bucket in
+                    projectRow(bucket)
                 }
                 if let noProject = outline.noProject {
                     row(noProject, symbol: "tray")
@@ -50,6 +56,9 @@ struct SidebarView: View {
                 if let other = outline.other {
                     row(other, symbol: "ellipsis.circle")
                 }
+                if let projectControls, !projectControls.state.hidden.isEmpty {
+                    SidebarHiddenSection(controls: projectControls)
+                }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
@@ -58,6 +67,35 @@ struct SidebarView: View {
         .background(LinUITheme.sidebar)
         .navigationSplitViewColumnWidth(min: 210, ideal: 236, max: 300)
         .compactNavigationTitle("Inboxes")
+    }
+
+    /// Projects with rows, less hidden ones. A hidden project's rows are in
+    /// Muted, but one shown anyway would otherwise bring its row back.
+    private var shownProjects: [InboxBucket] {
+        guard let hidden = projectControls?.state.hiddenIDs, !hidden.isEmpty else {
+            return outline.projects
+        }
+        return outline.projects.filter { bucket in
+            guard case let .project(id) = bucket.id else {
+                return true
+            }
+            return !hidden.contains(id)
+        }
+    }
+
+    @ViewBuilder
+    private func projectRow(_ bucket: InboxBucket) -> some View {
+        let glyph = bucket.glyph ?? .swatch(colorHex: nil)
+        if let projectControls, let project = SidebarProjectControls.reference(for: bucket) {
+            let muted = projectControls.state.isMuted(project.id)
+            row(bucket, glyph: glyph, isMuted: muted)
+                .help(muted ? projectControls.muteHelp(project.id) : "")
+                .contextMenu {
+                    SidebarProjectMenu(project: project, controls: projectControls)
+                }
+        } else {
+            row(bucket, glyph: glyph)
+        }
     }
 
     private var bucketSelection: Binding<InboxBucketID?> {
@@ -190,16 +228,24 @@ struct SidebarView: View {
         _ bucket: InboxBucket,
         symbol: String? = nil,
         glyph: ProjectGlyph? = nil,
-        unreadCount: Int? = nil
+        unreadCount: Int? = nil,
+        isMuted: Bool = false
     ) -> some View {
         let unread: Int = unreadCount ?? bucket.unreadCount
+        let label: String = isMuted ? "\(bucket.name), muted" : "\(bucket.name), \(unread) unread"
         return HStack(spacing: 8) {
             marker(symbol: symbol, glyph: glyph)
                 .frame(width: 14)
+                .opacity(isMuted ? 0.5 : 1)
             Text(bucket.name)
                 .lineLimit(1)
+                .opacity(isMuted ? 0.55 : 1)
             Spacer(minLength: 4)
-            if unread > 0 {
+            if isMuted {
+                Image(systemName: "bell.slash")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else if unread > 0 {
                 Text("\(unread)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -209,7 +255,7 @@ struct SidebarView: View {
             }
         }
         .tag(bucket.id)
-        .accessibilityLabel("\(bucket.name), \(unread) unread")
+        .accessibilityLabel(label)
     }
 
     /// A project's emoji icon is drawn as text. Linear's named icons are not

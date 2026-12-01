@@ -86,13 +86,20 @@ public final class InboxRules {
     public static let exceptionLimit = 500
 
     @ObservationIgnored private let store: InboxRuleStore
+    @ObservationIgnored let now: @Sendable () -> Date
+    /// Sleeps until the next rule expires, then deletes it.
+    @ObservationIgnored private var expiryTask: Task<Void, Never>?
 
-    public init(store: InboxRuleStore = InboxRuleStore()) {
+    /// - Parameter now: the clock rule expiry is checked against.
+    public init(store: InboxRuleStore = InboxRuleStore(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
+        self.now = now
         let saved = store.load()
         rules = Self.withBuiltIns(saved?.rules ?? InboxRule.defaults)
         userID = saved?.userID
         shownAnyway = saved?.exceptions ?? []
+        pruneExpired()
+        scheduleExpiry()
     }
 
     /// `shownAnyway` as a set, for `InboxRuleEngine`.
@@ -129,6 +136,7 @@ public final class InboxRules {
             shownAnyway = stashed?.exceptions ?? []
         }
         userID = newUserID
+        removeExpired()
         save()
     }
 
@@ -138,6 +146,50 @@ public final class InboxRules {
         rules = InboxRule.defaults
         userID = nil
         shownAnyway = []
+        scheduleExpiry()
+    }
+
+    /// Deletes rules whose `expiresAt` has passed, so a project muted for
+    /// an hour unmutes on its own. Runs at launch, when a rule expires, and
+    /// on every poll, which also covers a Mac that slept through the expiry.
+    public func pruneExpired() {
+        if removeExpired() {
+            save()
+        }
+    }
+
+    @discardableResult
+    private func removeExpired() -> Bool {
+        let date = now()
+        let count = rules.count
+        rules.removeAll { !$0.isBuiltIn && $0.isExpired(at: date) }
+        return rules.count != count
+    }
+
+    /// The earliest `expiresAt` still ahead.
+    public var nextExpiry: Date? {
+        rules.filter { !$0.isBuiltIn }.compactMap(\.expiresAt).min()
+    }
+
+    private func scheduleExpiry() {
+        expiryTask?.cancel()
+        guard let next = nextExpiry else {
+            expiryTask = nil
+            return
+        }
+        let wait = max(next.timeIntervalSince(now()), 0)
+        expiryTask = Task { [weak self] in
+            // Slack for a clock that reads a hair early on wake-up.
+            try? await Task.sleep(for: .seconds(wait + 0.05))
+            guard !Task.isCancelled, let self else {
+                return
+            }
+            if removeExpired() {
+                save()
+            } else {
+                scheduleExpiry()
+            }
+        }
     }
 
     public func rule(id: InboxRule.ID) -> InboxRule? {
@@ -225,6 +277,7 @@ public final class InboxRules {
 
     private func save() {
         store.save(InboxRuleStore.Snapshot(userID: userID, rules: rules, exceptions: shownAnyway))
+        scheduleExpiry()
     }
 
     /// Built-in rules missing from saved rules (a build that added one) go

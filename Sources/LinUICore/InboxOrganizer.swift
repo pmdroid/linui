@@ -10,8 +10,24 @@ import Foundation
 /// `muted` rows (hidden by a mute rule) go to Muted only: they are not in
 /// All, a project, No project, Reviews or Other, so none of those unread
 /// badges count them.
+///
+/// `silenced` rows (a `.silence` rule, as in a muted project) stay in their
+/// buckets, but each bucket's `silencedIDs` names them, so no unread badge
+/// counts them.
 public enum InboxOrganizer {
-    public static func outline(for items: [InboxItem], muted: [InboxItem] = []) -> InboxOutline {
+    public static func outline(
+        for items: [InboxItem],
+        muted: [InboxItem] = [],
+        silenced: Set<String> = []
+    ) -> InboxOutline {
+        let outline = outline(for: items, muted: muted)
+        guard !silenced.isEmpty else {
+            return outline
+        }
+        return outline.silencing(silenced)
+    }
+
+    private static func outline(for items: [InboxItem], muted: [InboxItem]) -> InboxOutline {
         let mutedIDs = Set(muted.map(\.id))
         let sorted = newestFirst(mutedIDs.isEmpty ? items : items.filter { !mutedIDs.contains($0.id) })
 
@@ -135,6 +151,26 @@ private struct ProjectGroup {
             items: items,
             glyph: ProjectGlyph(icon: icon, color: color)
         )
+    }
+}
+
+private extension InboxOutline {
+    func silencing(_ ids: Set<String>) -> InboxOutline {
+        var copy = self
+        copy.all = all.silencing(ids)
+        copy.projects = projects.map { $0.silencing(ids) }
+        copy.noProject = noProject?.silencing(ids)
+        copy.reviews = reviews?.silencing(ids)
+        copy.other = other?.silencing(ids)
+        return copy
+    }
+}
+
+private extension InboxBucket {
+    func silencing(_ ids: Set<String>) -> InboxBucket {
+        var copy = self
+        copy.silencedIDs = Set(items.lazy.map(\.id).filter { ids.contains($0) })
+        return copy
     }
 }
 
