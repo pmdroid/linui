@@ -41,6 +41,38 @@ struct LocalAccountDataTests {
         #expect(defaults.string(forKey: "notifications.preferences") == "{}")
     }
 
+    @Test func purgeKeepsAStoreThatIsStillOpen() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("linui-purge-\(UUID().uuidString)", isDirectory: true)
+        let account = root.appendingPathComponent("Account", isDirectory: true)
+        let store = account.appendingPathComponent("WorkspaceCache", isDirectory: true)
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: account.appendingPathComponent("data.json"))
+        try Data("db".utf8).write(to: store.appendingPathComponent("workspace.store"))
+        let suite = "linui-purge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let data = LocalAccountData(directories: [account])
+
+        // An open store holds its lock: its files stay, everything else goes.
+        do {
+            let lock =
+                try #require(try StoreFileLock(url: store.appendingPathComponent("workspace.store.lock")))
+            withExtendedLifetime(lock) {
+                #expect(data.purge(defaults: defaults) == [account])
+            }
+        }
+        #expect(FileManager.default.fileExists(atPath: store.appendingPathComponent("workspace.store").path))
+        #expect(!FileManager.default.fileExists(atPath: account.appendingPathComponent("data.json").path))
+
+        // Closed, it is deleted like the rest.
+        #expect(data.purge(defaults: defaults).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: account.path))
+    }
+
     @Test func accountKeysFollowThePrefixAndTheList() {
         let data = LocalAccountData(directories: [])
         #expect(data.isAccountKey("account.viewer"))

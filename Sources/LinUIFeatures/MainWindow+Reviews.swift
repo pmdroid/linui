@@ -34,8 +34,10 @@ extension MainWindow {
                 reviewRowID = nil
             }
             .onChange(of: reviewRowID) { (_: ReviewRow.ID?, newID: ReviewRow.ID?) in
+                // Marking rows read from inside the List's selection callback
+                // would be a reentrant NSTableView update; wait one turn.
                 if let newID {
-                    openReview(newID)
+                    Task { openReview(newID) }
                 }
             }
     }

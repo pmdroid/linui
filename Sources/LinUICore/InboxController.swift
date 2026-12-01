@@ -224,12 +224,20 @@ public final class InboxController {
     }
 
     /// Call when a row is opened. Marks it read when the setting is on.
+    ///
+    /// A row opens when a List's selection changes, which AppKit reports from
+    /// inside an NSTableView delegate callback. Changing the rows or the
+    /// sidebar counts there is a reentrant table update, so nothing changes
+    /// before this returns: the row is marked read on the main actor's next
+    /// turn. The returned task finishes when Linear has answered.
     @discardableResult
     public func didOpen(id: InboxItem.ID?, autoMarkRead: Bool) -> Task<Void, Never>? {
         guard autoMarkRead, let id else {
             return nil
         }
-        return setRead(true, id: id)
+        return Task { [weak self] in
+            await self?.setRead(true, id: id)?.value
+        }
     }
 
     // MARK: Snooze
