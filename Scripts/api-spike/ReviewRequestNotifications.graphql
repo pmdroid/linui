@@ -1,0 +1,62 @@
+# Spike-only (Scripts/review-request-spike.sh). Not part of the codegen set in GraphQL/Operations.
+
+# Every field the public schema has on PullRequestNotification, for the
+# notifications that look like review requests (PAS-3046). The type filter is
+# loose on purpose, so an unknown team-specific type string still shows up.
+query SpikeReviewRequestNotifications($first: Int = 100, $after: String) {
+  notifications(
+    first: $first
+    after: $after
+    includeArchived: true
+    filter: {
+      or: [
+        { type: { startsWith: "pullRequest" } }
+        { type: { containsIgnoreCase: "review" } }
+      ]
+    }
+  ) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      __typename
+      id
+      type
+      category
+      createdAt
+      updatedAt
+      archivedAt
+      readAt
+      emailedAt
+      snoozedUntilAt
+      unsnoozedAt
+      actor {
+        id
+        displayName
+      }
+      externalUserActor {
+        id
+        name
+      }
+      botActor {
+        type
+        subType
+        name
+      }
+      user {
+        id
+      }
+      ... on PullRequestNotification {
+        pullRequestId
+        pullRequestCommentId
+      }
+      ... on IssueNotification {
+        issue {
+          id
+          identifier
+        }
+      }
+    }
+  }
+}
