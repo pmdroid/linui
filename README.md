@@ -30,7 +30,50 @@ On a Mac, select an Xcode that includes Swift 6 before building:
 sudo xcode-select -s /Applications/Xcode.app
 ```
 
-OAuth client IDs are placeholders. Copy `Config/oauth.example.json` to `Config/oauth.json` (ignored by git) and fill in real IDs. On macOS, `mise run build` copies it into `LinUI.app`, and the app falls back to the placeholders without it. Keep real IDs out of git. The checked-in example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+The LinUI OAuth app's Linear client ID, `dee6ce5b011df551f3e6fec5a669654c`, is in `LinearOAuthApp.clientID` (`Sources/LinearAPI/OAuth.swift`). Client IDs are public. Sign-in uses PKCE, and Linear exchanges a PKCE code without the client secret, so the secret stays in Linear's settings and is never in the repo or the app. The GitHub client ID is still a placeholder.
+
+Without other configuration the app signs in with `OAuthClientConfig.bundled`: the LinUI client ID and the development redirect `http://localhost:8787/oauth/callback`. To point a local build at your own OAuth apps, copy `Config/oauth.example.json` to `Config/oauth.json`, which git ignores, and fill in your IDs. On macOS, `mise run build` copies it into `LinUI.app`, and it then replaces the bundled config. The example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+
+## Sign-in callback
+
+Linear accepts only absolute http(s) redirect URIs, so a custom scheme such as `com.pmdroid.linui://` cannot be registered. The LinUI OAuth app in Linear (Settings → API → OAuth applications, grant type `authorization_code`) lists exactly these two redirect URIs:
+
+| Build | Redirect URI | Defined in |
+| --- | --- | --- |
+| Release | `https://linui.example.com/linear/callback` | `LinearRedirect.production` |
+| Development | `http://localhost:8787/oauth/callback` | `LinearRedirect.development` |
+
+Linear compares the `redirect_uri` the app sends with this list character for character. `CallbackSiteTests` check that the configs send these values.
+
+For now every build uses the development URI (`OAuthClientConfig.bundled` is `.development`). The release host is still the placeholder `linui.example.com`, and `Site/` is not deployed yet. Once a real host serves `Site/`, follow "Changing the callback domain" below.
+
+`Site/` is the static site served on the callback host:
+
+- `linear/callback.html` is the release redirect target. On macOS 14.4 and later, `ASWebAuthenticationSession` captures the https redirect before the page loads. If the page does load (for example in an external browser), `callback.js` forwards `code`, `state`, `error`, and `error_description` to `com.pmdroid.linui://oauth/callback`, the URL scheme registered in `App/Info.plist` and `iOS/Info.plist`. It also removes the code from the address bar.
+- `.well-known/apple-app-site-association` lists `W363QN58YY.com.pmdroid.linui` (Team ID plus bundle ID) under `webcredentials`. This proves to macOS that the app may receive https callbacks for the host. `App/LinUI.entitlements` holds the matching `webcredentials:<host>` associated domain. Associated domains need a build signed with a provisioning profile for that team. `Scripts/build.sh` signs the bundle ad hoc only, so local builds return through the development URI.
+- `_headers` makes Cloudflare Pages and Netlify serve the association file as `application/json`.
+
+Host `Site/` on Cloudflare Pages or Netlify: connect the repository, leave the build command empty, set the output directory to `Site`, and add the callback host as a custom domain. GitHub Pages does not work here. It serves files without an extension, such as the association file, as `application/octet-stream`, and it cannot set response headers.
+
+After a deploy, check the live site against `Site/`:
+
+```sh
+mise run site-check
+```
+
+The script fails when the association file redirects, is not served as `application/json`, or differs from the repository copy. Apple's CDN can take up to a day to fetch a changed association file. The script reports a stale CDN copy as a note, not a failure.
+
+### Changing the callback domain
+
+1. Add the new host as a custom domain of the site and wait for its certificate.
+2. Set `LinearRedirect.callbackHost` in `Sources/LinearAPI/OAuthRedirect.swift`.
+3. Change `webcredentials:<host>` in `App/LinUI.entitlements`.
+4. Update the release redirect URI in the table above.
+5. In Linear, add `https://<new host>/linear/callback` to the OAuth app's redirect URIs. Keep the old URI until every installed build uses the new host, then remove it.
+6. Run `mise run test`, deploy, and run `mise run site-check`.
+7. Once the site check passes, set `OAuthClientConfig.bundled` to `.production`. A local build that isn't signed for the team can keep the localhost URI by setting `linearRedirectURI` in its `Config/oauth.json`.
+
+To change the Apple team or bundle ID, update `AppIdentity` in the same Swift file, `App/Info.plist`, and the app ID in `Site/.well-known/apple-app-site-association`. The tests fail until all three agree.
 
 ## Tasks
 
@@ -43,6 +86,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` to `Config/o
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
 | Codegen | `mise run codegen` | Downloads the pinned Linear schema and regenerates `Sources/LinearGraphQL/Generated`. |
+| Site check | `mise run site-check` | Compares the deployed callback site with `Site/`. |
 
 Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. Without a saved sign-in the app opens on the welcome screen. **Browse the sample workspace** opens a three-pane inbox filled with the fictional Northwind workspace. Its issues load after a short fake delay, so the loading and cached paths are visible.
 
@@ -87,15 +131,19 @@ Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, 
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
+App/LinUI.entitlements        Associated domain for the https sign-in callback
 iOS/project.yml               XcodeGen spec for the iPhone and iPad app (the .xcodeproj is generated)
 iOS/Info.plist                Bundle metadata for the iOS app, including the background refresh task
-Config/oauth.example.json     Placeholder OAuth client IDs
+Config/oauth.example.json     Template for a local Config/oauth.json override
+Site                          Static OAuth callback page and apple-app-site-association
 GraphQL/Operations            Inbox, IssueDetail and inbox mutation documents for codegen
 apollo-codegen-config.json    Apollo iOS codegen settings
 Scripts/build.sh              Package build and macOS app bundle
 Scripts/build-ios.sh          Generates the iOS project and builds it for the simulator
 Scripts/codegen.sh            Pinned schema download and Apollo codegen
 Scripts/codegen-linux         Docker build of apollo-ios-cli for Linux hosts
+Scripts/check-callback-site.sh
+                              Compares the deployed callback site with Site/
 Scripts/github-access-check.sh
                               Checks a GitHub token can read a PR, its files and review comments
 Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)

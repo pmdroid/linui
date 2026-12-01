@@ -26,6 +26,14 @@
         <string>linui</string>
       </array>
     </dict>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.pmdroid.linui.oauth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>com.pmdroid.linui</string>
+      </array>
+    </dict>
   </array>
   <key>CFBundleShortVersionString</key>
   <string>0.1.0</string>

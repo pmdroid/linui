@@ -135,14 +135,14 @@ struct LinUIApp: App {
     }
 
     /// `Scripts/build.sh` copies `Config/oauth.json` into the app bundle when
-    /// it exists. Without it the checked-in placeholders are used, and
-    /// sign-in explains that no client ID is configured.
+    /// it exists, which points a local build at other OAuth apps. Without it
+    /// the app uses the registered LinUI Linear app (`OAuthClientConfig.bundled`).
     private static func oauthConfig() -> OAuthClientConfig {
         guard let url = Bundle.main.url(forResource: "oauth", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let config = try? OAuthClientConfig.load(from: data)
         else {
-            return .placeholder
+            return .bundled
         }
         return config
     }

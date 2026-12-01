@@ -8,6 +8,14 @@ public enum LinearEndpoint {
     public static let revoke = staticURL("https://api.linear.app/oauth/revoke")
 }
 
+/// The LinUI OAuth application registered in Linear (grant type
+/// `authorization_code`, PKCE). A client ID is public. Linear accepts a PKCE
+/// token exchange without the client secret, so the secret stays in Linear's
+/// settings and never enters the repo or the app.
+public enum LinearOAuthApp {
+    public static let clientID = "dee6ce5b011df551f3e6fec5a669654c"
+}
+
 public struct OAuthClientConfig: Equatable, Sendable, Codable {
     public var linearClientID: String
     public var linearRedirectURI: String
@@ -26,10 +34,35 @@ public struct OAuthClientConfig: Equatable, Sendable, Codable {
         self.githubClientID = githubClientID
     }
 
-    /// Checked-in stand-in. Replace it locally; do not commit a real client ID.
+    /// What the app signs in with when no `Config/oauth.json` is bundled.
+    ///
+    /// The loopback redirect for now: the https callback host is still the
+    /// `linui.example.com` placeholder and `Site/` is not deployed yet. Switch
+    /// this to `.production` once the host serves `Site/` (README, "Changing
+    /// the callback domain").
+    public static let bundled = development
+
+    /// Signed release builds: the LinUI Linear app and the https callback page.
+    public static let production = OAuthClientConfig(
+        linearClientID: LinearOAuthApp.clientID,
+        linearRedirectURI: LinearRedirect.production.absoluteString,
+        scopes: ["read", "write"],
+        githubClientID: "YOUR_GITHUB_CLIENT_ID"
+    )
+
+    /// Local builds: the same Linear app, returning to a loopback listener.
+    public static let development = OAuthClientConfig(
+        linearClientID: LinearOAuthApp.clientID,
+        linearRedirectURI: LinearRedirect.development.absoluteString,
+        scopes: ["read", "write"],
+        githubClientID: "YOUR_GITHUB_CLIENT_ID"
+    )
+
+    /// Template for `Config/oauth.json`, which points a local build at your
+    /// own OAuth apps. Keep that copy out of git.
     public static let placeholder = OAuthClientConfig(
         linearClientID: "YOUR_LINEAR_CLIENT_ID",
-        linearRedirectURI: "http://localhost:8787/oauth/callback",
+        linearRedirectURI: LinearRedirect.development.absoluteString,
         scopes: ["read", "write"],
         githubClientID: "YOUR_GITHUB_CLIENT_ID"
     )

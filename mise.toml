@@ -38,6 +38,10 @@ run = "swiftlint lint --strict"
 description = "Format Swift sources with SwiftFormat"
 run = "swiftformat ."
 
+[tasks.site-check]
+description = "Check the deployed OAuth callback site against Site/"
+run = "bash Scripts/check-callback-site.sh"
+
 [tasks."format-check"]
 description = "Fail if Swift sources are not formatted"
 run = "swiftformat --lint ."
