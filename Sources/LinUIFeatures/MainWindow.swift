@@ -137,6 +137,7 @@ public struct MainWindow: View {
                 lastFailure: controller.lastFailure,
                 onRefresh: { sync.refreshNow() },
                 onShowFailure: { controller.showLastFailure() },
+                projectControls: projectControls,
                 bucketID: $bucketID.showing(.content, in: $compactColumn)
             )
         } content: {

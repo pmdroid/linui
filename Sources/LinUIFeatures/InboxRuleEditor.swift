@@ -39,6 +39,16 @@ struct InboxRuleEditor: View {
                     }
                 }
                 Toggle("Enabled", isOn: $rule.isEnabled)
+                if !rule.isBuiltIn {
+                    Toggle("Ends automatically", isOn: endsBinding)
+                    if let expiresAt = rule.expiresAt {
+                        DatePicker(
+                            "Ends",
+                            selection: Binding(get: { expiresAt }, set: { rule.expiresAt = $0 }),
+                            in: Date()...
+                        )
+                    }
+                }
             } footer: {
                 Text(actionNote)
                     .foregroundStyle(.secondary)
@@ -82,10 +92,25 @@ struct InboxRuleEditor: View {
         dismiss()
     }
 
+    /// A rule that ends is deleted when its time comes, like a project
+    /// muted for an hour from the sidebar.
+    private var endsBinding: Binding<Bool> {
+        Binding(
+            get: { rule.expiresAt != nil },
+            set: { ends in
+                rule.expiresAt = ends ? SnoozePreset.tomorrow.date(from: Date()) : nil
+            }
+        )
+    }
+
     private var actionNote: String {
         switch rule.action {
         case .mute:
             "Matching notifications are hidden on this device. Turn the rule off to bring them back."
+        case .silence:
+            "Matching notifications stay listed in All and in their project, but don't count as "
+                + "unread, don't alert, and stay out of the menu bar and triage. Muting a project "
+                + "from the sidebar makes one of these."
         case .archive:
             "Matching notifications are archived in Linear once. Undo brings them back, and so does "
                 + "Linear's archive. Pull requests in Reviews are hidden instead."

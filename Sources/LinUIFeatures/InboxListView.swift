@@ -104,7 +104,11 @@ struct InboxListView: View {
     /// suggestion under it when there are any.
     private func row(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            InboxRow(item: item, suggestion: guides?.badge(for: item.id))
+            InboxRow(
+                item: item,
+                suggestion: guides?.badge(for: item.id),
+                isSilenced: bucket?.isSilenced(item.id) ?? false
+            )
             if let line = guides?.summary(for: item.id) {
                 GuideSummaryLine(text: line)
                     .padding(.leading, 55)
@@ -225,11 +229,14 @@ struct InboxListView: View {
 struct InboxRow: View {
     var item: InboxItem
     var suggestion: ReviewSuggestionBadge?
+    /// In a muted project: listed, but not counted. The unread dot turns
+    /// grey and a bell-slash follows the time.
+    var isSilenced = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(item.isUnread ? LinUITheme.unread : Color.clear)
+                .fill(item.isUnread ? (isSilenced ? Color.secondary : LinUITheme.unread) : Color.clear)
                 .frame(width: 7, height: 7)
                 .padding(.top, 6)
             AvatarView(person: item.actor, size: 28)
@@ -254,6 +261,12 @@ struct InboxRow: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .fixedSize()
+                    if isSilenced {
+                        Image(systemName: "bell.slash")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .help("This project is muted: it doesn't count as unread or alert.")
+                    }
                     if let suggestion {
                         ReviewVerdictIcon(badge: suggestion)
                     }
@@ -272,6 +285,11 @@ struct InboxRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(item.isUnread ? "Unread" : "Read")
+        .accessibilityValue(accessibilityValue)
+    }
+
+    private var accessibilityValue: String {
+        let read = item.isUnread ? "Unread" : "Read"
+        return isSilenced ? "\(read), muted" : read
     }
 }

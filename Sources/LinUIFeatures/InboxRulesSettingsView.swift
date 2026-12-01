@@ -37,8 +37,9 @@ struct InboxRulesSettingsView: View {
                 Text("Rules")
             } footer: {
                 Text("Rules run on \(LinUIPlatform.deviceName) before anything is shown. The first "
-                    + "rule that matches a notification decides. Hidden notifications don't count as "
-                    + "unread and don't alert.")
+                    + "rule that matches a notification decides; mute rules apply only when no hide "
+                    + "or archive rule does. Hidden and muted notifications don't count as unread and "
+                    + "don't alert. Right-click a project in the sidebar to mute or hide it.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -163,13 +164,22 @@ struct InboxRuleRow: View {
                             .background(LinUITheme.card, in: Capsule())
                     }
                 }
-                Text("\(rule.action.title): \(rule.conditions.summary)")
+                Text(caption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
         }
         .opacity(rule.isEnabled ? 1 : 0.6)
+    }
+
+    /// "Mute (no badges or alerts): Atlas · Ends 14:00".
+    private var caption: String {
+        let what = "\(rule.action.title): \(rule.conditions.summary)"
+        guard let end = rule.expiresAt else {
+            return what
+        }
+        return "\(what) · Ends \(end.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 
