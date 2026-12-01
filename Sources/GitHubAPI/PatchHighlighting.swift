@@ -84,7 +84,7 @@ public extension PatchRow {
         switch content {
         case let .line(line): [line]
         case let .pair(left, right): [left, right].compactMap(\.self)
-        case .hunk, .thread: []
+        case .hunk, .thread, .draft, .composer: []
         }
     }
 }

@@ -128,6 +128,8 @@ struct ReviewThreadAnchoringTests {
                 result[lastLine, default: []].append(thread.id)
             case .hunk:
                 lastLine = ""
+            case .draft, .composer:
+                break
             }
         }
         return result

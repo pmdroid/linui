@@ -211,41 +211,28 @@ public enum PullRequestDetailsDecoder {
 
     public static func reviewComments(_ data: Data) throws -> [ReviewComment] {
         let wires: [WireReviewComment] = try decode(data, what: "review comments")
-        return wires.map { wire in
-            ReviewComment(
-                id: wire.id,
-                reviewID: wire.pullRequestReviewID,
-                inReplyToID: wire.inReplyToID,
-                path: wire.path,
-                line: wire.line,
-                originalLine: wire.originalLine,
-                startLine: wire.startLine,
-                side: wire.side.flatMap(DiffSide.init(rawValue:)),
-                subjectType: wire.subjectType,
-                author: wire.user?.model ?? .ghost,
-                body: wire.body,
-                createdAt: wire.createdAt,
-                url: wire.htmlURL.flatMap(URL.init(string:))
-            )
-        }
+        return wires.map(\.model)
+    }
+
+    /// One review comment, as `POST …/comments/{id}/replies` returns it.
+    public static func reviewComment(_ data: Data) throws -> ReviewComment {
+        let wire: WireReviewComment = try decode(data, what: "review comment")
+        return wire.model
     }
 
     /// Reviews in an unknown state are skipped.
     public static func reviews(_ data: Data) throws -> [PullRequestReview] {
         let wires: [WireReview] = try decode(data, what: "reviews")
-        return wires.compactMap { wire in
-            guard let state = PullRequestReview.State(rawValue: wire.state) else {
-                return nil
-            }
-            return PullRequestReview(
-                id: wire.id,
-                author: wire.user?.model ?? .ghost,
-                state: state,
-                body: wire.body ?? "",
-                submittedAt: wire.submittedAt,
-                url: wire.htmlURL.flatMap(URL.init(string:))
-            )
+        return wires.compactMap(\.model)
+    }
+
+    /// One review, as `POST …/reviews` returns it.
+    public static func review(_ data: Data) throws -> PullRequestReview {
+        let wire: WireReview = try decode(data, what: "review")
+        guard let review = wire.model else {
+            throw GitHubDecodingError(message: "Unknown review state \(wire.state).")
         }
+        return review
     }
 
     /// GitHub's `{"message": "…"}` error body, if the data is one.
@@ -265,6 +252,42 @@ public enum PullRequestDetailsDecoder {
         } catch {
             throw GitHubDecodingError(message: "Could not decode the \(what).")
         }
+    }
+}
+
+private extension WireReviewComment {
+    var model: ReviewComment {
+        ReviewComment(
+            id: id,
+            reviewID: pullRequestReviewID,
+            inReplyToID: inReplyToID,
+            path: path,
+            line: line,
+            originalLine: originalLine,
+            startLine: startLine,
+            side: side.flatMap(DiffSide.init(rawValue:)),
+            subjectType: subjectType,
+            author: user?.model ?? .ghost,
+            body: body,
+            createdAt: createdAt,
+            url: htmlURL.flatMap(URL.init(string:))
+        )
+    }
+}
+
+private extension WireReview {
+    var model: PullRequestReview? {
+        guard let state = PullRequestReview.State(rawValue: state) else {
+            return nil
+        }
+        return PullRequestReview(
+            id: id,
+            author: user?.model ?? .ghost,
+            state: state,
+            body: body ?? "",
+            submittedAt: submittedAt,
+            url: htmlURL.flatMap(URL.init(string:))
+        )
     }
 }
 

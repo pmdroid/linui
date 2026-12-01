@@ -1,11 +1,14 @@
 import GitHubAPI
 import SwiftUI
 
-/// The read-only review pane: changed files on the left, their diffs on the
-/// right, and existing GitHub review threads under the lines they are on.
+/// The review pane: changed files on the left, their diffs on the right,
+/// existing GitHub review threads under the lines they are on, and the
+/// pending review (inline drafts, replies, and the submit bar).
 /// On iOS the diffs fill the sheet and the file list is a Files button.
 struct PullRequestDiffPane: View {
     var model: PullRequestReviewModel
+    var composer: PullRequestReviewComposer
+    var isSample: Bool
     /// Shows the connect prompt when loading needs a GitHub account. Nil in
     /// the sample workspace.
     var github: GitHubConnection?
@@ -123,7 +126,16 @@ struct PullRequestDiffPane: View {
             } else {
                 PullRequestDiffList(diff: diff, model: model, layout: layout, selection: $selectedFileID)
             }
+            Divider()
+            ReviewSubmitBar(
+                diff: diff,
+                composer: composer,
+                viewerLogin: github?.account?.login,
+                isSample: isSample,
+                onSubmitted: { await model.load() }
+            )
         }
+        .environment(composer)
     }
 
     @ViewBuilder
