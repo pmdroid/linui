@@ -3,7 +3,8 @@ import LinUICore
 import SwiftUI
 
 /// The review pane a Reviews row opens: the pull request, its linked Linear
-/// issues, and the space where the diff is shown.
+/// issues, and below them the same inline diff and review as an issue's
+/// Review tab.
 struct ReviewPaneView: View {
     var row: ReviewRow?
 
@@ -12,16 +13,19 @@ struct ReviewPaneView: View {
     var body: some View {
         Group {
             if let row {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 14) {
                         header(row.pullRequest)
                         if !row.linkedIssues.isEmpty {
                             linkedIssues(row.linkedIssues)
                         }
-                        files(row)
                     }
-                    .padding(22)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                    // The connect prompt shows here when GitHub isn't connected.
+                    InlinePullRequestReview(request: request(for: row))
                 }
             } else {
                 ContentUnavailableView(
@@ -93,23 +97,13 @@ struct ReviewPaneView: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinUITheme.card))
     }
 
-    private func files(_ row: ReviewRow) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Files changed")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ReviewChangesButton(request: PullRequestWindowRequest(
-                ref: PullRequestRef(key: row.pullRequest.key),
-                issueURL: row.linkedIssues.first?.url,
-                issueIdentifier: row.linkedIssues.first?.identifier,
-                usesSampleData: usesSampleData
-            ))
-            if !usesSampleData {
-                // The connect prompt or the signed-in account.
-                GitHubReviewStatus()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+    private func request(for row: ReviewRow) -> PullRequestWindowRequest {
+        PullRequestWindowRequest(
+            ref: PullRequestRef(key: row.pullRequest.key),
+            issueURL: row.linkedIssues.first?.url,
+            issueIdentifier: row.linkedIssues.first?.identifier,
+            usesSampleData: usesSampleData
+        )
     }
 
     private func chip(_ title: String, tint: Color) -> some View {

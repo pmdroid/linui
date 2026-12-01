@@ -109,8 +109,8 @@ struct LinUIApp: App {
         #endif
 
         #if os(macOS)
-            // Review changes opens a pull request's diff here. iOS shows it
-            // in a sheet instead.
+            // Open in Window opens an inline review here. Reviewing happens
+            // inline in the issue's Review tab and the Reviews pane.
             WindowGroup("Pull Request", for: PullRequestWindowRequest.self) { $request in
                 if let request {
                     PullRequestWindow(request: request)

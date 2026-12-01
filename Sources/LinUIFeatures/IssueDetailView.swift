@@ -115,6 +115,9 @@ struct IssueDetailContent: View {
             .onChange(of: scrollTrigger, initial: true) {
                 scrollToNotifiedComment(with: proxy)
             }
+            .onChange(of: tab) { (_: IssueDetailTab, newTab: IssueDetailTab) in
+                scrollToReview(newTab, with: proxy)
+            }
         }
         .inspector(isPresented: inspectorBinding) {
             inspector
@@ -175,6 +178,7 @@ struct IssueDetailContent: View {
             }
             if let detail {
                 tabBar(for: detail)
+                    .id(Self.tabBarID)
                 tabContent(for: detail)
             } else if snapshot?.errorMessage == nil {
                 ProgressView("Loading issue…")
@@ -318,6 +322,19 @@ struct IssueDetailContent: View {
                     )
                 }
             }
+        }
+    }
+
+    /// The Review tab's diff is as tall as the column, so choosing the tab
+    /// scrolls the tab bar to the top and the diff fills the rest.
+    private static let tabBarID = "issue-detail-tab-bar"
+
+    private func scrollToReview(_ newTab: IssueDetailTab, with proxy: ScrollViewProxy) {
+        guard newTab == .review else {
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            proxy.scrollTo(Self.tabBarID, anchor: .top)
         }
     }
 

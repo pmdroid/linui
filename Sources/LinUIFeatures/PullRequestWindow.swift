@@ -40,9 +40,9 @@ extension EnvironmentValues {
     @Entry var reviewsUseSampleData = false
 }
 
-/// The diff for one pull request: a window of its own on macOS, a sheet on
-/// iOS. It reads with the GitHub account from the environment, and shows
-/// the connect prompt when there is none.
+/// The diff for one pull request in a window of its own, opened with Open in
+/// Window from an inline review. It reads with the GitHub account from the
+/// environment, and shows the connect prompt when there is none.
 public struct PullRequestWindow: View {
     private let request: PullRequestWindowRequest
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
@@ -56,20 +56,27 @@ public struct PullRequestWindow: View {
     }
 }
 
-/// Owns the model, so it is created once per window with the connection it
-/// reads through.
-private struct PullRequestReviewScreen: View {
-    let request: PullRequestWindowRequest
-    let github: GitHubConnection?
-    @State private var model: PullRequestReviewModel
-    /// Pending review drafts. They are saved per pull request, so a reopened
-    /// window, or a restarted app, picks them up again.
-    @State private var composer: PullRequestReviewComposer
+/// A pull request's diff and review inside the current window: the issue's
+/// Review tab and the Reviews pane. Switching to another pull request
+/// starts a fresh model; drafts and viewed marks are saved per pull request.
+struct InlinePullRequestReview: View {
+    var request: PullRequestWindowRequest
+    @Environment(GitHubConnection.self) private var github: GitHubConnection?
 
+    var body: some View {
+        PullRequestReviewScreen(request: request, github: github, isEmbedded: true)
+            .id(request)
+    }
+}
+
+/// The review model and draft composer for one pull request: the sample
+/// pull request in the sample workspace, GitHub otherwise.
+struct PullRequestReviewSession {
+    var model: PullRequestReviewModel
+    var composer: PullRequestReviewComposer
+
+    @MainActor
     init(request: PullRequestWindowRequest, github: GitHubConnection?) {
-        self.request = request
-        self.github = github
-        let model: PullRequestReviewModel
         let submitter: any PullRequestReviewSubmitting
         if request.usesSampleData {
             model = PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
@@ -89,21 +96,51 @@ private struct PullRequestReviewScreen: View {
             model = PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
             submitter = SampleReviewSubmitter()
         }
-        _model = State(initialValue: model)
-        _composer = State(initialValue: PullRequestReviewComposer(ref: request.ref, submitter: submitter))
+        composer = PullRequestReviewComposer(ref: request.ref, submitter: submitter)
+    }
+}
+
+/// Owns the model, so it is created once per window or inline review with
+/// the connection it reads through.
+struct PullRequestReviewScreen: View {
+    let request: PullRequestWindowRequest
+    let github: GitHubConnection?
+    /// True in the issue's Review tab and the Reviews pane: no window
+    /// title, minimum size, or color scheme of its own.
+    let isEmbedded: Bool
+    @State private var model: PullRequestReviewModel
+    /// Pending review drafts. They are saved per pull request, so a reopened
+    /// review, or a restarted app, picks them up again.
+    @State private var composer: PullRequestReviewComposer
+
+    init(request: PullRequestWindowRequest, github: GitHubConnection?, isEmbedded: Bool = false) {
+        self.request = request
+        self.github = github
+        self.isEmbedded = isEmbedded
+        let session = PullRequestReviewSession(request: request, github: github)
+        _model = State(initialValue: session.model)
+        _composer = State(initialValue: session.composer)
     }
 
     var body: some View {
+        if isEmbedded {
+            pane
+        } else {
+            windowed(pane)
+        }
+    }
+
+    private var pane: some View {
         PullRequestDiffPane(
             model: model,
             composer: composer,
             isSample: request.usesSampleData,
             github: request.usesSampleData ? nil : github,
             issueURL: request.issueURL,
-            issueIdentifier: request.issueIdentifier
+            issueIdentifier: request.issueIdentifier,
+            isEmbedded: isEmbedded,
+            windowRequest: isEmbedded ? request : nil
         )
-        .navigationTitle(model.diff?.metadata.title ?? request.title)
-        .preferredColorScheme(.dark)
         .task {
             await model.load()
         }
@@ -116,48 +153,38 @@ private struct PullRequestReviewScreen: View {
                 await model.load()
             }
         }
+    }
+
+    private func windowed(_ content: some View) -> some View {
+        content
+            .navigationTitle(model.diff?.metadata.title ?? request.title)
+            .preferredColorScheme(.dark)
         #if os(macOS)
-        .navigationSubtitle(request.title)
-        .frame(minWidth: 900, minHeight: 560)
+            .navigationSubtitle(request.title)
+            .frame(minWidth: 900, minHeight: 560)
         #endif
     }
 }
 
-/// Opens a pull request's diff: in its own window on macOS, in a sheet on
-/// iOS.
-struct ReviewChangesButton: View {
+/// Opens an inline review in a window of its own, for a bigger diff. The
+/// Mac only; the inline review is the default everywhere.
+struct OpenPullRequestWindowButton: View {
     var request: PullRequestWindowRequest
 
     #if os(macOS)
         @Environment(\.openWindow) private var openWindow
-    #else
-        @State private var isPresented = false
     #endif
 
     var body: some View {
-        Button {
-            #if os(macOS)
+        #if os(macOS)
+            Button {
                 openWindow(value: request)
-            #else
-                isPresented = true
-            #endif
-        } label: {
-            Label("Review changes", systemImage: "doc.text.magnifyingglass")
-        }
-        .help("Show the files changed in \(request.title) with their review comments")
-        #if os(iOS)
-            .sheet(isPresented: $isPresented) {
-                NavigationStack {
-                    PullRequestWindow(request: request)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    isPresented = false
-                                }
-                            }
-                        }
-                }
+            } label: {
+                Label("Open in Window", systemImage: "macwindow.badge.plus")
             }
+            .help("Open \(request.title) in a window of its own")
+        #else
+            EmptyView()
         #endif
     }
 }
