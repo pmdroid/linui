@@ -3,7 +3,13 @@ import { generateKeyPairSync, verify } from "node:crypto";
 import { ApnsSender, type ApnsRequest, type ApnsResponse, type ApnsTransport } from "../src/apns.ts";
 import { ConfigError, loadConfig } from "../src/config.ts";
 import { DecryptionError, Vault, hashSecret, newSecret } from "../src/crypto.ts";
-import { INBOX_QUERY, type InboxNotification } from "../src/linear.ts";
+import {
+  INBOX_QUERY,
+  LinearClient,
+  LinearRateLimitError,
+  LinearUnavailableError,
+  type InboxNotification,
+} from "../src/linear.ts";
 import { buildPayload, describeType, detectNew } from "../src/notifications.ts";
 import { MASTER_KEY } from "./fakes.ts";
 
@@ -120,6 +126,29 @@ describe("buildPayload", () => {
     expect(describeType("issueAssignedToYou")).toBe("Assigned to you");
     expect(describeType("projectUpdateCreated")).toBe("Update created");
     expect(describeType("issue")).toBe("New notification");
+  });
+});
+
+describe("LinearClient errors", () => {
+  const client = (response: Response) =>
+    new LinearClient({ apiURL: "https://linear.test", clientId: "c", clientSecret: null, fetch: async () => response });
+
+  test("RATELIMITED is a rate limit even when Linear answers HTTP 400", async () => {
+    const body = { errors: [{ message: "slow down", extensions: { code: "RATELIMITED" } }] };
+    const error = await client(Response.json(body, { status: 400, headers: { "retry-after": "60" } }))
+      .inbox("t")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LinearRateLimitError);
+    expect((error as LinearRateLimitError).retryAfterMs).toBe(60_000);
+  });
+
+  test("429 and 5xx map to rate limit and unavailable", async () => {
+    expect(await client(new Response("", { status: 429 })).inbox("t").catch((e: unknown) => e)).toBeInstanceOf(
+      LinearRateLimitError,
+    );
+    expect(await client(new Response("<html>", { status: 502 })).inbox("t").catch((e: unknown) => e)).toBeInstanceOf(
+      LinearUnavailableError,
+    );
   });
 });
 

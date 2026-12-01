@@ -188,7 +188,9 @@ export class LinearClient {
       body: JSON.stringify({ query, variables }),
     });
     if (response.status === 401) throw new LinearAuthError("Linear rejected the access token.");
-    rejectUnavailable(response);
+    if (response.status === 429) throw new LinearRateLimitError(retryAfter(response));
+    // Linear reports some GraphQL errors, RATELIMITED included, with HTTP 400,
+    // so read the error codes before judging the status.
     const json = (await readJSON(response)) as {
       data?: unknown;
       errors?: { message?: string; extensions?: { code?: string } }[];
@@ -199,6 +201,7 @@ export class LinearClient {
     if (codes.includes("AUTHENTICATION_ERROR")) {
       throw new LinearAuthError("Linear rejected the access token.");
     }
+    rejectUnavailable(response);
     if (!json?.data) {
       throw new LinearUnavailableError(errors[0]?.message ?? "GraphQL response had no data.");
     }

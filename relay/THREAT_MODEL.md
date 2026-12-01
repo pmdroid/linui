@@ -86,7 +86,7 @@ Every outbound call uses TLS: Linear over HTTPS and APNs over HTTP/2 with TLS. I
 
 ### Token rotation races
 
-The relay stores a rotated token pair before it uses the new access token. A crash between Linear's response and the database write can still lose the new refresh token. That session then moves to `reauth` on its next refresh, and the user re-enables push. Sign-out first stops polling and waits for any poll in flight, then deletes, then revokes. A refresh that lands mid-sign-out cannot leave a fresh grant behind.
+The relay stores a rotated token pair before it uses the new access token. A crash between Linear's response and the database write leaves the old refresh token in the database. Linear answers a replay of that token within 30 minutes with the same new pair, so a restart recovers. After a longer outage the refresh fails, the session moves to `reauth`, and the user re-enables push. Sign-out first stops polling and waits for any poll in flight, then deletes, then revokes. A refresh that lands mid-sign-out cannot leave a fresh grant behind.
 
 ### Logs
 
