@@ -1,0 +1,30 @@
+specVersion: "0.1"
+description: Changed Swift code passes SwiftFormat, SwiftLint and the Swift Testing suite on Linux; GitHub CI builds the macOS and iOS apps and runs the full suite before a merge.
+retry:
+  maxFailedAttemptsPerItem: 3
+  scope: task
+rerun:
+  ci:
+    run: failed
+items:
+  - id: format
+    kind: command
+    gate: beforePR
+    exec: ["mise", "run", "format-check"]
+    timeoutSeconds: 600
+    paths: ["**/*.swift", ".swiftformat"]
+    ci: "Lint, build, and test"
+  - id: lint
+    kind: command
+    gate: beforePR
+    exec: ["mise", "run", "lint"]
+    timeoutSeconds: 600
+    paths: ["**/*.swift", ".swiftlint.yml"]
+    ci: "Lint, build, and test"
+  - id: test
+    kind: command
+    gate: beforePR
+    exec: ["mise", "run", "test"]
+    timeoutSeconds: 1800
+    paths: ["Sources/**", "Tests/**", "Package.swift", "Package.resolved"]
+    ci: "Lint, build, and test"
