@@ -1,15 +1,71 @@
 import AppKit
 import Foundation
-@testable import LinUICore
+import LinUICore
 import SwiftUI
 import Testing
+
+/// Resolves SwiftUI colors to sRGB.
+@MainActor
+enum Resolve {
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)
+
+    /// Through SwiftUI's environment, as a view with that color scheme draws it.
+    static func environment(_ color: Color, _ appearance: ThemeAppearance) throws -> ThemeColor {
+        var environment = EnvironmentValues()
+        environment.colorScheme = appearance == .dark ? .dark : .light
+        let cgColor = color.resolve(in: environment).cgColor
+        let space = try #require(srgb)
+        let converted = try #require(cgColor.converted(to: space, intent: .defaultIntent, options: nil))
+        let parts = try #require(converted.components)
+        try #require(parts.count == 4)
+        return ThemeColor(
+            SyntaxColor(red: Double(parts[0]), green: Double(parts[1]), blue: Double(parts[2])),
+            opacity: Double(parts[3])
+        )
+    }
+
+    /// Through AppKit, as a window with that system appearance draws it.
+    static func appKit(_ color: Color, _ appearance: ThemeAppearance) throws -> ThemeColor {
+        let named = try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua))
+        var resolved: NSColor?
+        named.performAsCurrentDrawingAppearance {
+            resolved = NSColor(color).usingColorSpace(.sRGB)
+        }
+        let nsColor = try #require(resolved)
+        return ThemeColor(
+            SyntaxColor(
+                red: Double(nsColor.redComponent),
+                green: Double(nsColor.greenComponent),
+                blue: Double(nsColor.blueComponent)
+            ),
+            opacity: Double(nsColor.alphaComponent)
+        )
+    }
+
+    /// Within about 3/255 per channel, enough for color management.
+    static func matches(_ actual: SyntaxColor?, _ expected: SyntaxColor) -> Bool {
+        guard let actual else {
+            return false
+        }
+        let tolerance = 0.015
+        return abs(actual.red - expected.red) < tolerance
+            && abs(actual.green - expected.green) < tolerance
+            && abs(actual.blue - expected.blue) < tolerance
+    }
+}
 
 /// Renders a view in an offscreen window with a Light or Dark system
 /// appearance and writes it as a PNG to `LINUI_SNAPSHOT_DIR` (CI uploads
 /// that folder) or a temporary folder.
 @MainActor
 enum Snapshot {
-    static func render(_ view: some View, appearance: ThemeAppearance, name: String) throws -> RenderedImage {
+    /// - Parameter appearance: the window's appearance. Nil gives the window
+    ///   none, so it inherits `NSApp.appearance` like LinUI's windows do.
+    static func render(
+        _ view: some View,
+        appearance: ThemeAppearance?,
+        name: String
+    ) throws -> RenderedImage {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: AnyView(view))
         let size = host.fittingSize
@@ -21,7 +77,7 @@ enum Snapshot {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+        window.appearance = appearance.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
@@ -76,5 +132,30 @@ struct RenderedImage {
             green: Double(samples[first + 1]) / maximum,
             blue: Double(samples[first + 2]) / maximum
         )
+    }
+
+    /// The median WCAG luminance of a 16 × 16 grid of points in `area`
+    /// (points; the whole image when nil): near 1 for a view drawn Light,
+    /// near 0 for Dark, whatever text sits on it.
+    func medianLuminance(in area: CGRect? = nil) -> Double {
+        let steps = 16
+        let pointHeight = pointWidth * CGFloat(rep.pixelsHigh) / CGFloat(rep.pixelsWide)
+        let area = area ?? CGRect(x: 0, y: 0, width: pointWidth, height: pointHeight)
+        var values: [Double] = []
+        for row in 0 ..< steps {
+            for column in 0 ..< steps {
+                let point = CGPoint(
+                    x: area.minX + (CGFloat(column) + 0.5) * area.width / CGFloat(steps),
+                    y: area.minY + (CGFloat(row) + 0.5) * area.height / CGFloat(steps)
+                )
+                if let color = color(atPoint: point) {
+                    values.append(color.luminance)
+                }
+            }
+        }
+        guard !values.isEmpty else {
+            return .nan
+        }
+        return values.sorted()[values.count / 2]
     }
 }
