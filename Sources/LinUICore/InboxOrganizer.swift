@@ -15,8 +15,7 @@ public enum InboxOrganizer {
             return lhs.id < rhs.id
         }
 
-        var projectItems: [String: [InboxItem]] = [:]
-        var projectNames: [String: String] = [:]
+        var groups: [String: ProjectGroup] = [:]
         var noProject: [InboxItem] = []
         var reviews: [InboxItem] = []
         var other: [InboxItem] = []
@@ -24,8 +23,7 @@ public enum InboxOrganizer {
         for item in sorted {
             switch destination(of: item) {
             case let .project(id, name):
-                projectItems[id, default: []].append(item)
-                projectNames[id] = name
+                groups[id, default: ProjectGroup(id: id)].add(item, name: name)
             case .noProject:
                 noProject.append(item)
             case .reviews:
@@ -35,16 +33,16 @@ public enum InboxOrganizer {
             }
         }
 
-        let projects = projectItems.map { id, grouped in
-            InboxBucket(id: .project(id), name: projectNames[id] ?? "Project", items: grouped)
-        }
-        .sorted { lhs, rhs in
-            let left = lhs.items.map(\.createdAt).max() ?? .distantPast
-            let right = rhs.items.map(\.createdAt).max() ?? .distantPast
+        let projects = groups.values.map(\.bucket).sorted { lhs, rhs in
+            let left = lhs.latestActivity ?? .distantPast
+            let right = rhs.latestActivity ?? .distantPast
             if left != right {
                 return left > right
             }
-            return lhs.name < rhs.name
+            if lhs.name != rhs.name {
+                return lhs.name < rhs.name
+            }
+            return lhs.id.sortKey < rhs.id.sortKey
         }
 
         return InboxOutline(
@@ -90,5 +88,53 @@ public enum InboxOrganizer {
 
     private static func bucket(_ id: InboxBucketID, name: String, items: [InboxItem]) -> InboxBucket? {
         items.isEmpty ? nil : InboxBucket(id: id, name: name, items: items)
+    }
+}
+
+/// Rows of one project, newest first, plus the name, color, and icon to show.
+private struct ProjectGroup {
+    var id: String
+    var name: String?
+    var color: String?
+    var icon: String?
+    var items: [InboxItem] = []
+
+    init(id: String) {
+        self.id = id
+    }
+
+    /// Rows arrive newest first, so the first real value wins: a rename or a
+    /// new color shows as soon as the newest row carries it.
+    mutating func add(_ item: InboxItem, name rowName: String) {
+        items.append(item)
+        if name == nil || name == "Project" {
+            name = rowName
+        }
+        if color == nil, let value = item.projectColor, !value.isEmpty {
+            color = value
+        }
+        if icon == nil, let value = item.projectIcon, !value.isEmpty {
+            icon = value
+        }
+    }
+
+    var bucket: InboxBucket {
+        InboxBucket(
+            id: .project(id),
+            name: name ?? "Project",
+            items: items,
+            glyph: ProjectGlyph(icon: icon, color: color)
+        )
+    }
+}
+
+private extension InboxBucketID {
+    var sortKey: String {
+        switch self {
+        case let .project(id):
+            id
+        case .all, .noProject, .reviews, .other:
+            ""
+        }
     }
 }

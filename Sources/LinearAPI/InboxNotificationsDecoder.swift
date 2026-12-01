@@ -1,18 +1,6 @@
 import Foundation
 import LinUICore
 
-public struct InboxPage: Equatable, Sendable {
-    public var items: [InboxItem]
-    public var hasNextPage: Bool
-    public var endCursor: String?
-
-    public init(items: [InboxItem], hasNextPage: Bool, endCursor: String?) {
-        self.items = items
-        self.hasNextPage = hasNextPage
-        self.endCursor = endCursor
-    }
-}
-
 public enum InboxNotificationsDecoder {
     public static func decode(_ data: Data) throws -> InboxPage {
         let envelope: InboxEnvelope
@@ -60,7 +48,10 @@ private struct GraphQLError: Decodable {
     var message: String
 }
 
+/// One `Notification`. Fields from inline fragments arrive flat in the node,
+/// so every fragment's fields are optional here.
 private struct InboxNode: Decodable {
+    var typename: String?
     var id: String
     var type: String
     var category: String?
@@ -68,6 +59,7 @@ private struct InboxNode: Decodable {
     var snoozedUntilAt: Date?
     var createdAt: Date
     var actor: WireActor?
+    var botActor: WireBotActor?
     var url: String?
     var reactionEmoji: String?
     var comment: WireComment?
@@ -76,12 +68,48 @@ private struct InboxNode: Decodable {
     var project: WireProject?
     var projectUpdate: WireProjectUpdate?
     var pullRequestId: String?
+    var documentId: String?
+    var initiative: WireInitiative?
+
+    enum CodingKeys: String, CodingKey {
+        case typename = "__typename"
+        case id
+        case type
+        case category
+        case readAt
+        case snoozedUntilAt
+        case createdAt
+        case actor
+        case botActor
+        case url
+        case reactionEmoji
+        case comment
+        case parentComment
+        case issue
+        case project
+        case projectUpdate
+        case pullRequestId
+        case documentId
+        case initiative
+    }
 }
 
 private struct WireActor: Decodable {
     var id: String
     var displayName: String
     var avatarUrl: String?
+}
+
+/// An integration (GitHub, for example) that sent the notification instead of a user.
+private struct WireBotActor: Decodable {
+    var id: String?
+    var name: String?
+    var avatarUrl: String?
+}
+
+private struct WireInitiative: Decodable {
+    var id: String
+    var name: String
 }
 
 private struct WireComment: Decodable {
@@ -116,6 +144,8 @@ private struct WireProject: Decodable {
     var id: String
     var name: String
     var url: String?
+    var color: String?
+    var icon: String?
 }
 
 private struct WireProjectUpdate: Decodable {
@@ -129,7 +159,7 @@ extension InboxItem {
     fileprivate init(node: InboxNode) {
         let project = node.issue?.project ?? node.project
         let category = InboxCategory.resolve(
-            named: node.category,
+            typename: node.typename,
             pullRequestID: node.pullRequestId,
             hasIssue: node.issue != nil,
             hasProject: project != nil
@@ -142,22 +172,30 @@ extension InboxItem {
             readAt: node.readAt,
             snoozedUntilAt: node.snoozedUntilAt,
             createdAt: node.createdAt,
-            actor: node.actor.map(Person.init(actor:)) ?? Person(
-                id: "linear",
-                displayName: "Linear",
-                avatarURL: nil
-            ),
+            actor: Self.actor(for: node),
             title: Self.title(for: node),
             message: Self.message(for: node),
             issueID: node.issue?.id,
             issueIdentifier: node.issue?.identifier,
             projectID: project?.id,
             projectName: project?.name,
+            projectColor: project?.color,
+            projectIcon: project?.icon,
             pullRequestID: node.pullRequestId,
             commentID: node.comment?.id,
             commentParentID: node.comment?.parent?.id ?? node.parentComment?.id,
             url: Self.url(for: node)
         )
+    }
+
+    private static func actor(for node: InboxNode) -> Person {
+        if let actor = node.actor {
+            return Person(actor: actor)
+        }
+        if let bot = node.botActor, let name = bot.name, !name.isEmpty {
+            return Person(id: bot.id ?? name, displayName: name, avatarURL: optionalURL(from: bot.avatarUrl))
+        }
+        return Person(id: "linear", displayName: "Linear", avatarURL: nil)
     }
 
     private static func message(for node: InboxNode) -> NotificationMessage {
@@ -219,19 +257,28 @@ extension InboxItem {
         if let name = node.project?.name, !name.isEmpty {
             return name
         }
+        if let name = node.initiative?.name, !name.isEmpty {
+            return name
+        }
+        if node.documentId != nil {
+            return "Document"
+        }
         return node.type
     }
 }
 
 private extension InboxCategory {
+    /// `__typename` decides. Linear's `category` is the notification reason
+    /// (`mentions`, `reviews`, ...), not the subject, so it is not used here.
+    /// The payload is only a fallback for a response without `__typename`.
     static func resolve(
-        named raw: String?,
+        typename: String?,
         pullRequestID: String?,
         hasIssue: Bool,
         hasProject: Bool
     ) -> InboxCategory {
-        if let raw, let known = InboxCategory(rawValue: raw), known != .unknown {
-            return known
+        if let typename, !typename.isEmpty {
+            return InboxCategory(typename: typename)
         }
         if pullRequestID != nil {
             return .pullRequest

@@ -19,6 +19,12 @@ public struct Person: Equatable, Sendable, Hashable {
     }
 }
 
+/// What a notification is about. It decides the sidebar bucket.
+///
+/// This is not Linear's `Notification.category`, which says why you were
+/// notified (`mentions`, `assignments`, ...) and is kept in
+/// `InboxItem.notificationCategory`. It comes from the GraphQL `__typename`
+/// of the inbox node.
 public enum InboxCategory: String, Equatable, Sendable, Codable, CaseIterable {
     case issue
     case project
@@ -27,6 +33,40 @@ public enum InboxCategory: String, Equatable, Sendable, Codable, CaseIterable {
     case initiative
     case system
     case unknown
+
+    /// Concrete `Notification` types that are neither issue, project, pull
+    /// request, document nor initiative rows. From Linear's published schema.
+    public static let systemTypenames: Set<String> = [
+        "AgentSessionNotification",
+        "CustomerNeedNotification",
+        "CustomerNotification",
+        "OauthClientApprovalNotification",
+        "PostNotification",
+        "ProductAnnouncementNotification",
+        "UsageAlertNotification",
+        "WelcomeMessageNotification",
+        "WorkflowDefinitionNotification",
+        "WorkspaceAnnouncementNotification",
+    ]
+
+    /// Maps a GraphQL `__typename` to a category. Types the schema did not
+    /// list when this was written become `.unknown`, which sorts into Other.
+    public init(typename: String) {
+        switch typename {
+        case "IssueNotification":
+            self = .issue
+        case "ProjectNotification":
+            self = .project
+        case "PullRequestNotification":
+            self = .pullRequest
+        case "DocumentNotification":
+            self = .document
+        case "InitiativeNotification":
+            self = .initiative
+        default:
+            self = Self.systemTypenames.contains(typename) ? .system : .unknown
+        }
+    }
 }
 
 /// One piece of text inside a notification: a comment, its parent, or a project update.
@@ -96,6 +136,10 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
     public var issueIdentifier: String?
     public var projectID: String?
     public var projectName: String?
+    /// Linear's project color, a hex string such as `#5E6AD2`.
+    public var projectColor: String?
+    /// Linear's project icon: an emoji or the name of one of Linear's icons.
+    public var projectIcon: String?
     public var pullRequestID: String?
     /// The comment the notification is about, for comment and mention rows.
     public var commentID: String?
@@ -119,6 +163,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         issueIdentifier: String? = nil,
         projectID: String? = nil,
         projectName: String? = nil,
+        projectColor: String? = nil,
+        projectIcon: String? = nil,
         pullRequestID: String? = nil,
         commentID: String? = nil,
         commentParentID: String? = nil,
@@ -138,6 +184,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable {
         self.issueIdentifier = issueIdentifier
         self.projectID = projectID
         self.projectName = projectName
+        self.projectColor = projectColor
+        self.projectIcon = projectIcon
         self.pullRequestID = pullRequestID
         self.commentID = commentID
         self.commentParentID = commentParentID
@@ -204,15 +252,26 @@ public struct InboxBucket: Equatable, Sendable, Identifiable {
     public var id: InboxBucketID
     public var name: String
     public var items: [InboxItem]
+    /// Project buckets only: the sidebar marker built from the project's
+    /// color and icon. Nil for All, No project, Reviews, and Other.
+    public var glyph: ProjectGlyph?
 
-    public init(id: InboxBucketID, name: String, items: [InboxItem]) {
+    public init(id: InboxBucketID, name: String, items: [InboxItem], glyph: ProjectGlyph? = nil) {
         self.id = id
         self.name = name
         self.items = items
+        self.glyph = glyph
     }
 
+    /// Unread rows in `items`. The sidebar badge and the list header both
+    /// read this, so the count always matches what the list shows.
     public var unreadCount: Int {
         items.count(where: \.isUnread)
+    }
+
+    /// Newest `createdAt` in the bucket. Projects are sorted by it.
+    public var latestActivity: Date? {
+        items.map(\.createdAt).max()
     }
 }
 

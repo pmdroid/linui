@@ -81,7 +81,7 @@ public struct InboxFetchResult: Equatable, Sendable {
     }
 }
 
-/// Loads the first page of the inbox. Throw `RateLimitedError` on 429.
+/// Loads the inbox for one poll. Throw `RateLimitedError` on 429.
 public protocol InboxFetching: Sendable {
     func fetchInbox() async throws -> InboxFetchResult
 }

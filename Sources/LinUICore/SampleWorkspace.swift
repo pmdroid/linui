@@ -79,6 +79,13 @@ public enum SampleWorkspace {
         "search-revamp": "#F2994A",
     ]
 
+    /// Linear sends an emoji or one of its icon names. Mobile Onboarding uses
+    /// an emoji and Search Revamp a named icon, so both sidebar markers show.
+    public static let projectIcons: [String: String] = [
+        "mobile-onboarding": "📱",
+        "search-revamp": "Search",
+    ]
+
     public static let items: [InboxItem] =
         atlasSync
             + issueItems(
@@ -226,6 +233,8 @@ public enum SampleWorkspace {
             issueIdentifier: identifier,
             projectID: projectID,
             projectName: projectName,
+            projectColor: projectID.flatMap { projectColors[$0] },
+            projectIcon: projectID.flatMap { projectIcons[$0] },
             pullRequestID: pullRequestID,
             commentID: commentID,
             url: identifier.flatMap { URL(string: "https://linear.app/northwind/issue/\($0)") }
