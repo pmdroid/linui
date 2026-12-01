@@ -145,7 +145,11 @@ struct LinUIApp: App {
                     .environment(github)
                     .environment(notifier)
                     .environment(inbox)
+                    .settingsWindowSizing()
             }
+            // The window takes its min, ideal and max height from the
+            // content, which caps it to the screen (SettingsWindowSizing).
+            .windowResizability(.contentSize)
         #endif
     }
 

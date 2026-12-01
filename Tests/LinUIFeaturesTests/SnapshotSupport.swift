@@ -59,12 +59,16 @@ enum Resolve {
 /// that folder) or a temporary folder.
 @MainActor
 enum Snapshot {
-    /// - Parameter appearance: the window's appearance. Nil gives the window
-    ///   none, so it inherits `NSApp.appearance` like LinUI's windows do.
+    /// - Parameters:
+    ///   - appearance: the window's appearance. Nil gives the window none,
+    ///     so it inherits `NSApp.appearance` like LinUI's windows do.
+    ///   - prepare: runs on the laid-out hosting view before it is drawn,
+    ///     for example to scroll it.
     static func render(
         _ view: some View,
         appearance: ThemeAppearance?,
-        name: String
+        name: String,
+        prepare: (NSView) throws -> Void = { _ in }
     ) throws -> RenderedImage {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: AnyView(view))
@@ -82,6 +86,8 @@ enum Snapshot {
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         defer { window.close() }
+        try prepare(host)
+        host.layoutSubtreeIfNeeded()
 
         let cached = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: cached)

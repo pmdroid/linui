@@ -104,4 +104,11 @@ public enum AgentPrivacyNote {
     Linear or GitHub: you apply or dismiss each suggestion yourself. Codex via ACP runs on this Mac, \
     but Codex usually sends that text on to OpenAI through your existing Codex, ChatGPT or API login.
     """
+
+    /// The short form Settings › Agent shows above the full `text`. It
+    /// isn't what users acknowledge, so changing it doesn't bump `version`.
+    public static let summary = """
+    The selected agent gets notification and issue text and, for guided review, pull request diffs. \
+    It never gets your tokens and can't change anything. Codex usually sends that text on to OpenAI.
+    """
 }

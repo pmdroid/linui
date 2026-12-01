@@ -164,6 +164,21 @@ struct AgentSettingsTests {
         }
     }
 
+    /// Settings › Agent shows the summary with the full note collapsed
+    /// below it (PAS-3081), so the summary must keep the parts that matter.
+    @Test func thePrivacySummaryKeepsTheEssentials() {
+        let summary = AgentPrivacyNote.summary
+        for phrase in [
+            "notification and issue text",
+            "pull request diffs",
+            "never gets your tokens",
+            "OpenAI",
+        ] {
+            #expect(summary.contains(phrase))
+        }
+        #expect(summary.count < AgentPrivacyNote.text.count / 2)
+    }
+
     private func freshDefaults() throws -> UserDefaults {
         let suite = "AgentSettingsTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
