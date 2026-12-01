@@ -34,6 +34,8 @@ public struct PullRequestMetadata: Equatable, Sendable {
     public var headRef: String
     public var baseRef: String
     public var headSHA: String?
+    /// The base branch's tip when the pull request was loaded.
+    public var baseSHA: String?
     public var url: URL?
     public var additions: Int
     public var deletions: Int
@@ -48,6 +50,7 @@ public struct PullRequestMetadata: Equatable, Sendable {
         headRef: String,
         baseRef: String,
         headSHA: String? = nil,
+        baseSHA: String? = nil,
         url: URL? = nil,
         additions: Int = 0,
         deletions: Int = 0,
@@ -61,6 +64,7 @@ public struct PullRequestMetadata: Equatable, Sendable {
         self.headRef = headRef
         self.baseRef = baseRef
         self.headSHA = headSHA
+        self.baseSHA = baseSHA
         self.url = url
         self.additions = additions
         self.deletions = deletions
@@ -197,6 +201,7 @@ public enum PullRequestDetailsDecoder {
             headRef: wire.head.ref,
             baseRef: wire.base.ref,
             headSHA: wire.head.sha,
+            baseSHA: wire.base.sha,
             url: wire.htmlURL.flatMap(URL.init(string:)),
             additions: wire.additions ?? 0,
             deletions: wire.deletions ?? 0,

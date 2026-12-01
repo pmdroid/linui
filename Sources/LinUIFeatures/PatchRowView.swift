@@ -1,29 +1,38 @@
 import GitHubAPI
+import LinUICore
 import SwiftUI
 
 /// One row of a file diff: a hunk header, a unified line, a split pair, or a
 /// review thread under its line.
-struct PatchRowView: View {
+///
+/// Source lines take their syntax colors from `highlighted`, keyed by
+/// `PatchLine.id`. Until the file's highlighting pass finishes the map is
+/// empty and the row shows plain text in the palette's text color, so
+/// scrolling never waits on the lexer. Equatable, so a row is only redrawn
+/// when its line, its colors or the appearance change.
+struct PatchRowView: View, Equatable {
     var row: PatchRow
+    var palette: HighlightPalette
+    var highlighted: [PatchLine.ID: HighlightedLine] = [:]
 
     var body: some View {
         switch row.content {
         case let .hunk(header):
             Text(header)
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(syntax: palette.hunkHeader))
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PatchColors.hunk)
+                .background(Color(syntax: palette.hunkHeaderBackground))
         case let .line(line):
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 LineNumber(value: line.oldLine)
                 LineNumber(value: line.newLine)
-                PatchLineText(line: line)
+                PatchLineText(line: line, highlighted: highlighted[line.id], palette: palette)
             }
-            .background(PatchColors.background(line.kind))
+            .background(PatchColors.background(line.kind, palette: palette))
         case let .pair(left, right):
             HStack(alignment: .top, spacing: 0) {
                 half(left, number: left?.oldLine)
@@ -39,13 +48,13 @@ struct PatchRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             LineNumber(value: number)
             if let line {
-                PatchLineText(line: line)
+                PatchLineText(line: line, highlighted: highlighted[line.id], palette: palette)
             } else {
                 Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(line.map { PatchColors.background($0.kind) } ?? PatchColors.filler)
+        .background(line.map { PatchColors.background($0.kind, palette: palette) } ?? PatchColors.filler)
     }
 }
 
@@ -63,13 +72,15 @@ private struct LineNumber: View {
 
 private struct PatchLineText: View {
     var line: PatchLine
+    var highlighted: HighlightedLine?
+    var palette: HighlightPalette
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(marker)
                 .foregroundStyle(PatchColors.marker(line.kind))
                 .frame(width: 14, alignment: .leading)
-            Text(line.text.isEmpty ? " " : line.text)
+            Text(source)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if line.noNewlineAtEnd {
@@ -86,6 +97,15 @@ private struct PatchLineText: View {
         .padding(.trailing, 8)
     }
 
+    /// The colored line, or the plain text until highlighting finishes. An
+    /// empty line keeps one space so the row keeps its height.
+    private var source: AttributedString {
+        if line.text.isEmpty {
+            return AttributedString(" ")
+        }
+        return palette.attributed(highlighted ?? .plain(line.text))
+    }
+
     private var marker: String {
         switch line.kind {
         case .addition: "+"
@@ -96,14 +116,16 @@ private struct PatchLineText: View {
 }
 
 enum PatchColors {
-    static let hunk = Color(red: 0.36, green: 0.42, blue: 0.82).opacity(0.12)
     static let filler = Color.white.opacity(0.02)
 
-    static func background(_ kind: PatchLineKind) -> Color {
+    /// Row tints from the highlight palette, whose token colors are checked
+    /// for contrast against exactly these backgrounds in light and dark mode.
+    /// The dark context background is the pane's own (`LinUITheme.detail`).
+    static func background(_ kind: PatchLineKind, palette: HighlightPalette) -> Color {
         switch kind {
-        case .addition: Color.green.opacity(0.14)
-        case .deletion: Color.red.opacity(0.14)
-        case .context: Color.clear
+        case .addition: Color(syntax: palette.additionBackground)
+        case .deletion: Color(syntax: palette.deletionBackground)
+        case .context: Color(syntax: palette.background)
         }
     }
 
