@@ -11,6 +11,8 @@ public struct SettingsView: View {
         case filters
         case agent
         case accounts
+        /// macOS only: Live windows (PAS-3085).
+        case experimental
 
         /// Where the selected tab is stored. Setting it before opening
         /// Settings opens that tab (the Muted bucket's Edit Rules…).
@@ -42,6 +44,9 @@ public struct SettingsView: View {
                 AccountsSettingsView(session: session)
                     .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                     .tag(Tab.accounts)
+                ExperimentalSettingsTab()
+                    .tabItem { Label("Experimental", systemImage: "testtube.2") }
+                    .tag(Tab.experimental)
             }
             // No vertical fixedSize: the app gives every tab one height
             // within the screen and long tabs scroll (PAS-3081). Growing to

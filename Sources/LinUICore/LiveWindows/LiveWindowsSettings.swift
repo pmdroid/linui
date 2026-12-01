@@ -1,0 +1,80 @@
+import Foundation
+
+/// Settings › Experimental › Live windows, stored in `UserDefaults`. They are
+/// preferences of this Mac, not account data, so they survive sign-out.
+///
+/// The switch is off by default. While it is off LinUI doesn't touch
+/// ScreenCaptureKit and never asks for Screen Recording.
+public struct LiveWindowsSettings {
+    public static let enabledKey = "experimental.liveWindows.enabled"
+    public static let enabledDefault = false
+    public static let appsKey = "experimental.liveWindows.apps"
+    public static let panelExpandedKey = "experimental.liveWindows.panelExpanded"
+    public static let windowPicksKey = "experimental.liveWindows.windowPicks"
+    public static let appChoicesKey = "experimental.liveWindows.appChoices"
+    /// Set once LinUI has asked macOS for Screen Recording, which shows its
+    /// prompt only the first time.
+    public static let permissionRequestedKey = "experimental.liveWindows.permissionRequested"
+
+    /// Frames per second a stream delivers at most.
+    public static let framesPerSecond = 15
+
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Whether the switch is on. False when it was never set.
+    public static func isEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: enabledKey) as? Bool ?? enabledDefault
+    }
+
+    public var isEnabled: Bool {
+        get { Self.isEnabled(in: defaults) }
+        nonmutating set { defaults.set(newValue, forKey: Self.enabledKey) }
+    }
+
+    /// The watched apps, in panel order. `WatchedApp.defaults` until changed.
+    public var apps: [WatchedApp] {
+        get { decode([WatchedApp].self, forKey: Self.appsKey) ?? WatchedApp.defaults }
+        nonmutating set { encode(newValue, forKey: Self.appsKey) }
+    }
+
+    /// The panel starts open; collapsing it is remembered.
+    public var isPanelExpanded: Bool {
+        get { defaults.object(forKey: Self.panelExpandedKey) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Self.panelExpandedKey) }
+    }
+
+    public var permissionRequested: Bool {
+        get { defaults.bool(forKey: Self.permissionRequestedKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.permissionRequestedKey) }
+    }
+
+    /// The last window picked per watched app id.
+    public var windowPicks: [String: LiveWindowPick] {
+        get { decode([String: LiveWindowPick].self, forKey: Self.windowPicksKey) ?? [:] }
+        nonmutating set { encode(newValue, forKey: Self.windowPicksKey) }
+    }
+
+    /// The app picked per watched app id when several running apps matched.
+    public var appChoices: [String: LiveAppChoice] {
+        get { decode([String: LiveAppChoice].self, forKey: Self.appChoicesKey) ?? [:] }
+        nonmutating set { encode(newValue, forKey: Self.appChoicesKey) }
+    }
+
+    private func decode<Value: Decodable>(_: Value.Type, forKey key: String) -> Value? {
+        guard let data = defaults.data(forKey: key) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(Value.self, from: data)
+    }
+
+    private func encode(_ value: some Encodable, forKey key: String) {
+        guard let data = try? JSONEncoder().encode(value) else {
+            return
+        }
+        defaults.set(data, forKey: key)
+    }
+}

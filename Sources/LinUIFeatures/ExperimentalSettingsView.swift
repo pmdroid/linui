@@ -1,0 +1,212 @@
+#if os(macOS)
+    import LinUICore
+    import SwiftUI
+
+    /// Settings › Experimental (macOS). The app puts its
+    /// `LiveWindowsController` in the environment; previews without one show a
+    /// placeholder.
+    struct ExperimentalSettingsTab: View {
+        @Environment(LiveWindowsController.self) private var liveWindows: LiveWindowsController?
+
+        var body: some View {
+            if let liveWindows {
+                ExperimentalSettingsView(liveWindows: liveWindows)
+            } else {
+                Text("Experimental features are not set up in this window.")
+                    .foregroundStyle(.secondary)
+                    .padding()
+            }
+        }
+    }
+
+    /// Live windows: the switch (off by default), Screen Recording, the
+    /// watched apps and the privacy note.
+    struct ExperimentalSettingsView: View {
+        let liveWindows: LiveWindowsController
+        @State private var addsApp = false
+
+        var body: some View {
+            Form {
+                Section {
+                    Toggle("Show live windows next to the inbox", isOn: Binding(
+                        get: { liveWindows.isArmed },
+                        set: { liveWindows.setArmed($0) }
+                    ))
+                } header: {
+                    Text("Live windows")
+                } footer: {
+                    Text(LiveWindowsCopy.summary)
+                        .foregroundStyle(.secondary)
+                }
+                if liveWindows.isArmed, liveWindows.permission != .granted {
+                    Section {
+                        LiveWindowsPermissionView(liveWindows: liveWindows)
+                    }
+                }
+                appsSection
+                Section {
+                    Text(LiveWindowsCopy.privacyNote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Privacy")
+                }
+            }
+            .formStyle(.grouped)
+            .sheet(isPresented: $addsApp) {
+                AddWatchedAppSheet { name, bundleID in
+                    liveWindows.addWatchedApp(name: name, bundleID: bundleID)
+                }
+            }
+        }
+
+        private var appsSection: some View {
+            Section {
+                ForEach(liveWindows.watchedApps) { app in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.title)
+                            Text(app.bundleID ?? "Matched by name")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            liveWindows.removeWatchedApp(id: app.id)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Stop watching \(app.title)")
+                        .accessibilityLabel("Remove \(app.title)")
+                    }
+                }
+                HStack {
+                    Button("Add App…") {
+                        addsApp = true
+                    }
+                    Spacer()
+                    Button("Restore Defaults") {
+                        liveWindows.restoreDefaultApps()
+                    }
+                    .disabled(liveWindows.watchedApps == WatchedApp.defaults)
+                }
+            } header: {
+                Text("Watched apps")
+            } footer: {
+                Text("A bundle id is matched first; without one, or when no running app has it, "
+                    + "the app name is. When several apps match, the panel asks which one.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Adds a watched app by name and/or bundle id.
+    private struct AddWatchedAppSheet: View {
+        /// Returns false when the app can't be added (empty or already watched).
+        let onAdd: (String, String?) -> Bool
+        @Environment(\.dismiss) private var dismiss
+        @State private var name = ""
+        @State private var bundleID = ""
+        @State private var rejected = false
+
+        var body: some View {
+            Form {
+                Section {
+                    TextField("Name", text: $name, prompt: Text("Grok Bot"))
+                    TextField("Bundle ID", text: $bundleID, prompt: Text("com.example.app (optional)"))
+                } header: {
+                    Text("Watch another app")
+                } footer: {
+                    if rejected {
+                        Text("Enter a name or a bundle id of an app that isn't watched yet.")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: 380)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        if onAdd(name, bundleID) {
+                            dismiss()
+                        } else {
+                            rejected = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Why LinUI needs Screen Recording, with the buttons to allow it. Shown
+    /// in Settings › Experimental and in the panel while it isn't allowed.
+    struct LiveWindowsPermissionView: View {
+        let liveWindows: LiveWindowsController
+        @Environment(\.openURL) private var openURL
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(title, systemImage: "rectangle.dashed.badge.record")
+                    .font(.headline)
+                Text(LiveWindowsCopy.permissionReason)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    if liveWindows.permission == .notRequested {
+                        Button("Allow Screen Recording…") {
+                            liveWindows.requestPermission()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Button("Open System Settings") {
+                        openURL(LiveWindowsCopy.screenRecordingSettingsURL)
+                    }
+                    if liveWindows.permission == .denied {
+                        Button("Check Again") {
+                            liveWindows.retry()
+                        }
+                    }
+                }
+                if liveWindows.permission == .denied {
+                    Text("Turn on LinUI under Screen & System Audio Recording. "
+                        + "macOS may ask you to quit and reopen LinUI afterwards.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+
+        private var title: String {
+            liveWindows.permission == .denied
+                ? "Screen Recording is off for LinUI"
+                : "LinUI needs Screen Recording"
+        }
+    }
+
+    /// The words Settings and the panel use.
+    enum LiveWindowsCopy {
+        static let summary = "Experimental. Shows live pictures of Google Chrome, Grok Bot and the other "
+            + "apps below in a panel beside the issue, so you can watch them while you review. "
+            + "Click a picture to bring that app to the front."
+
+        static let permissionReason = "LinUI needs Screen Recording to show a live picture of the chosen "
+            + "windows inside LinUI. It doesn't record to disk and doesn't send frames off this Mac."
+
+        static let privacyNote = "Off by default. When on, LinUI captures only the chosen window of each "
+            + "watched app, about 15 times a second, at the size of the panel. Frames are drawn in the "
+            + "panel and dropped; they are never saved or sent anywhere. Capture stops when the panel "
+            + "is collapsed or closed, when LinUI isn't the active app, and when this switch is off."
+
+        /// System Settings › Privacy & Security › Screen & System Audio Recording.
+        static let screenRecordingSettingsURL = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        )!
+    }
+#endif

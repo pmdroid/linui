@@ -76,14 +76,15 @@
     }
 
     /// Tells the inbox whether LinUI is the active app, which picks the fast or
-    /// slow poll interval. `scenePhase` doesn't change when another app takes
+    /// slow poll interval, and the Live windows panel, which captures only
+    /// while LinUI is active. `scenePhase` doesn't change when another app takes
     /// focus on macOS, and every window may be closed, so this listens to AppKit.
     @MainActor
     final class AppActivityObserver {
         static let shared = AppActivityObserver()
         private var tokens: [any NSObjectProtocol] = []
 
-        func observe(_ inbox: AppInbox) {
+        func observe(_ inbox: AppInbox, liveWindows: LiveWindowsController) {
             guard tokens.isEmpty else {
                 return
             }
@@ -94,14 +95,20 @@
                     object: nil,
                     queue: .main
                 ) { _ in
-                    MainActor.assumeIsolated { inbox.setAppActive(true) }
+                    MainActor.assumeIsolated {
+                        inbox.setAppActive(true)
+                        liveWindows.setAppActive(true)
+                    }
                 },
                 center.addObserver(
                     forName: NSApplication.didResignActiveNotification,
                     object: nil,
                     queue: .main
                 ) { _ in
-                    MainActor.assumeIsolated { inbox.setAppActive(false) }
+                    MainActor.assumeIsolated {
+                        inbox.setAppActive(false)
+                        liveWindows.setAppActive(false)
+                    }
                 },
             ]
         }

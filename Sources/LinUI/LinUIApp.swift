@@ -17,6 +17,12 @@ struct LinUIApp: App {
     @State private var inbox: AppInbox
     @State private var github: GitHubConnection
     @State private var notifier: InboxNotifier
+    #if os(macOS)
+        /// Settings › Experimental › Live windows. Off by default; until it is
+        /// on, nothing touches ScreenCaptureKit.
+        @State private var liveWindows: LiveWindowsController
+        @State private var liveFrames: LiveWindowFrames
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -59,7 +65,11 @@ struct LinUIApp: App {
         let inbox = AppInbox(session: session, notifier: notifier, githubTokens: githubStore)
         inbox.start()
         #if os(macOS)
-            AppActivityObserver.shared.observe(inbox)
+            let frames = LiveWindowFrames()
+            let liveWindows = LiveWindowsController(backend: ScreenCaptureBackend(frames: frames))
+            _liveFrames = State(initialValue: frames)
+            _liveWindows = State(initialValue: liveWindows)
+            AppActivityObserver.shared.observe(inbox, liveWindows: liveWindows)
         #endif
         _inbox = State(initialValue: inbox)
     }
@@ -70,6 +80,8 @@ struct LinUIApp: App {
                 .environment(github)
                 .environment(notifier)
             #if os(macOS)
+                .environment(liveWindows)
+                .environment(liveFrames)
                 .onAppear {
                     MainWindowScene.didOpen()
                 }
@@ -146,6 +158,7 @@ struct LinUIApp: App {
                     .environment(github)
                     .environment(notifier)
                     .environment(inbox)
+                    .environment(liveWindows)
                     .settingsWindowSizing()
             }
             // The window takes its min, ideal and max height from the

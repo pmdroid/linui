@@ -142,7 +142,7 @@ public struct MainWindow: View {
         } content: {
             contentView(outline)
         } detail: {
-            detailView
+            detailColumn
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -176,7 +176,7 @@ public struct MainWindow: View {
     }
 
     @ViewBuilder
-    private var detailView: some View {
+    var detailView: some View {
         if bucketID == .reviews {
             ReviewPaneView(row: selectedReviewRow)
         } else if bucketID == .muted {

@@ -75,9 +75,13 @@ var platformDependencies: [Package.Dependency] = []
     ]
     targets += [
         .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI", "GitHubAPI", "LinUIAgent"]),
+        // ScreenCaptureKit backs Settings › Experimental › Live windows (off by
+        // default). Only the app target uses it; LinUICore holds the settings
+        // and app matching, so their tests need no display or permission.
         .executableTarget(
             name: "LinUI",
-            dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"]
+            dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"],
+            linkerSettings: [.linkedFramework("ScreenCaptureKit", .when(platforms: [.macOS]))]
         ),
         .testTarget(
             name: "LinUIFeaturesTests",
