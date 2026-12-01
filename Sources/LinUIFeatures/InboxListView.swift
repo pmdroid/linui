@@ -15,7 +15,7 @@ struct InboxListView: View {
                 ContentUnavailableView(
                     showsUnreadOnly ? "All caught up" : "Nothing in this inbox",
                     systemImage: "checkmark.circle",
-                    description: Text("This sample inbox has no matching notifications.")
+                    description: Text("No notifications match this view.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

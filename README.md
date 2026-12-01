@@ -4,7 +4,7 @@ LinUI is a native macOS client for [Linear](https://linear.app). It sorts your i
 
 Sign-in uses OAuth 2.0 with PKCE. The review pane is built on GitHub's API, because Linear's review UI has no public diff or review API. macOS is the first target. The SwiftUI feature module stays free of AppKit so an iOS target can be added later.
 
-This repository is the project skeleton. Sign-in, inbox sync, and review submission arrive as later issues.
+This repository is the project skeleton. The inbox is polled on a schedule (see Inbox polling). Interactive sign-in and review submission arrive as later issues.
 
 ![CI](https://github.com/pmdroid/linui/actions/workflows/ci.yml/badge.svg)
 
@@ -62,15 +62,15 @@ The data protection keychain needs a code-signed app with a team ID. An unsigned
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, sample workspace
-Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, GraphQL decoders
+Sources/LinUICore             Inbox models, bucket grouping, sample workspace, poll scheduler
+Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client, rate-limit headers, GraphQL decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
 Scripts/build.sh              Package build and macOS app bundle
-Tests                         Swift Testing suites for models, decoders, PKCE, and tokens
+Tests                         Swift Testing suites for models, decoders, PKCE, tokens, and polling
 ```
 
 `LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). The Keychain item is compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
@@ -81,6 +81,22 @@ Inbox rows are grouped client-side:
 - a project update goes to that project
 - a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
+
+## Inbox polling
+
+Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) polls the first page of `inboxNotifications`. Each poll is one request. Signed in, `LinearInboxClient` sends it through `AuthorizedTransport`, so it gets the same token refresh as every other API call. The sample workspace polls the bundled Northwind rows.
+
+| When | Next poll |
+| --- | --- |
+| App active | every 60 s (about 60 requests an hour; the OAuth limit is 5,000) |
+| App inactive or window hidden | every 5 min |
+| App becomes active, **Refresh Inbox** (⌘R), or a mutation calls `refreshNow()` | at once, but at least 5 s after the previous request |
+| HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |
+| A successful response says a budget is spent | the `X-RateLimit-*-Reset` time |
+
+Change both intervals under **Settings → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. `InboxDiff.newUnread` lists the rows a local notification should announce later. It stays empty on the first load. The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
+
+The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
 ## Continuous integration
 

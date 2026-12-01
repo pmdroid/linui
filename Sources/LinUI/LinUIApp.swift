@@ -1,3 +1,4 @@
+import AppKit
 import LinearAPI
 import LinUIFeatures
 import SwiftUI
@@ -5,6 +6,9 @@ import SwiftUI
 @main
 struct LinUIApp: App {
     @State private var session: AuthSession
+    /// scenePhase does not change when another app takes focus on macOS, so
+    /// app activation also drives the fast and slow poll cadence.
+    @State private var isAppActive = true
 
     init() {
         let client = OAuthTokenClient(
@@ -17,7 +21,17 @@ struct LinUIApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session)
+            RootView(session: session, isAppActive: isAppActive)
+                .onReceive(NotificationCenter.default.publisher(
+                    for: NSApplication.didBecomeActiveNotification
+                )) { _ in
+                    isAppActive = true
+                }
+                .onReceive(NotificationCenter.default.publisher(
+                    for: NSApplication.didResignActiveNotification
+                )) { _ in
+                    isAppActive = false
+                }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -27,6 +41,11 @@ struct LinUIApp: App {
                 }
                 .disabled(!session.canSignOut)
             }
+            InboxCommands()
+        }
+
+        Settings {
+            SettingsView()
         }
     }
 }

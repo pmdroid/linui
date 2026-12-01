@@ -1,5 +1,14 @@
 import Foundation
 
+/// Serves the sample inbox to `PollScheduler` until sign-in provides a real client.
+public struct SampleInboxFetcher: InboxFetching {
+    public init() {}
+
+    public func fetchInbox() async throws -> InboxFetchResult {
+        InboxFetchResult(items: SampleWorkspace.items)
+    }
+}
+
 /// Fictional Northwind inbox used by the placeholder window.
 /// Names, projects, and issues are sample data, not a live workspace.
 public enum SampleWorkspace {
