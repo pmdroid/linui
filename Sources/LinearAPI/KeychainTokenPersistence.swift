@@ -1,14 +1,5 @@
 #if canImport(Security)
     import Foundation
-    import Security
-
-    public enum KeychainError: Error, Equatable, Sendable {
-        /// A Security framework status. `-34018` (`errSecMissingEntitlement`)
-        /// means the app isn't signed with a team ID, which the data
-        /// protection keychain requires.
-        case status(OSStatus)
-        case unexpectedData
-    }
 
     /// Keeps the tokens as one generic-password item in the data protection
     /// keychain. Access token, refresh token and expiry are encoded together,
@@ -25,60 +16,19 @@
         }
 
         public func load() throws -> OAuthTokens? {
-            var query = itemQuery
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &result)
-            switch status {
-            case errSecSuccess:
-                guard let data = result as? Data else {
-                    throw KeychainError.unexpectedData
-                }
-                return try OAuthTokens(keychainData: data)
-            case errSecItemNotFound:
-                return nil
-            default:
-                throw KeychainError.status(status)
-            }
+            try item.read().map { try OAuthTokens(keychainData: $0) }
         }
 
         public func save(_ tokens: OAuthTokens) throws {
-            let attributes: [String: Any] = try [
-                kSecValueData as String: tokens.keychainData(),
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            ]
-            let status = SecItemUpdate(itemQuery as CFDictionary, attributes as CFDictionary)
-            switch status {
-            case errSecSuccess:
-                return
-            case errSecItemNotFound:
-                var item = itemQuery
-                item.merge(attributes) { _, new in new }
-                item[kSecAttrLabel as String] = "LinUI Linear sign-in"
-                let added = SecItemAdd(item as CFDictionary, nil)
-                guard added == errSecSuccess else {
-                    throw KeychainError.status(added)
-                }
-            default:
-                throw KeychainError.status(status)
-            }
+            try item.write(tokens.keychainData())
         }
 
         public func delete() throws {
-            let status = SecItemDelete(itemQuery as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw KeychainError.status(status)
-            }
+            try item.delete()
         }
 
-        private var itemQuery: [String: Any] {
-            [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: account,
-                kSecUseDataProtectionKeychain as String: true,
-            ]
+        private var item: KeychainItem {
+            KeychainItem(service: service, account: account, label: "LinUI Linear sign-in")
         }
     }
 #endif

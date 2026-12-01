@@ -86,7 +86,7 @@ public struct OAuthTokenClient: Sendable {
         return request
     }
 
-    static func formEncode(_ fields: [(String, String)]) -> String {
+    public static func formEncode(_ fields: [(String, String)]) -> String {
         fields
             .map { "\(percentEncode($0.0))=\(percentEncode($0.1))" }
             .joined(separator: "&")
