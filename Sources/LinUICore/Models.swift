@@ -147,6 +147,15 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
     public var commentParentID: String?
     /// Where the notification points in Linear: the comment, update, issue or project.
     public var url: URL?
+    /// The issue's Linear team, for issue rows.
+    public var teamID: String?
+    public var teamKey: String?
+    public var teamName: String?
+    /// The issue's labels, for issue rows. Nil when they weren't loaded
+    /// (rows cached by an older build, project rows), so label rules skip them.
+    public var issueLabels: [IssueLabel]?
+    /// True when an integration or bot sent the notification instead of a person.
+    public var actorIsBot: Bool?
 
     public init(
         id: String,
@@ -168,7 +177,12 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         pullRequestID: String? = nil,
         commentID: String? = nil,
         commentParentID: String? = nil,
-        url: URL? = nil
+        url: URL? = nil,
+        teamID: String? = nil,
+        teamKey: String? = nil,
+        teamName: String? = nil,
+        issueLabels: [IssueLabel]? = nil,
+        actorIsBot: Bool? = nil
     ) {
         self.id = id
         self.type = type
@@ -190,6 +204,11 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         self.commentID = commentID
         self.commentParentID = commentParentID
         self.url = url
+        self.teamID = teamID
+        self.teamKey = teamKey
+        self.teamName = teamName
+        self.issueLabels = issueLabels
+        self.actorIsBot = actorIsBot
     }
 
     /// Where a reply to the notified comment goes: the top of its thread.

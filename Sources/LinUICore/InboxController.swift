@@ -42,17 +42,27 @@ public struct InboxActionFailure: Equatable, Sendable, Identifiable {
 
 /// Runs inbox actions optimistically: the rows change at once, the Linear call runs in
 /// the background, and a failed call puts the rows back and reports a failure.
+///
+/// The inbox rules run on every change. Muted rows stay in `items`, so actions and
+/// links still find them, but not in `visibleItems` or `outline`, which feed every
+/// list, unread badge and the menu bar. Rows an archive rule matches are archived
+/// in Linear once, with the usual undo.
 @MainActor
 @Observable
 public final class InboxController {
     public private(set) var state: InboxState {
         didSet {
-            outline = InboxOrganizer.outline(for: state.items)
+            refreshVisibleRows()
         }
     }
 
     /// Sidebar buckets and their unread counts, recomputed on every change.
+    /// Rows the rules hide are left out.
     public private(set) var outline: InboxOutline
+    /// The rules in the order they apply.
+    public private(set) var rules: [InboxRule]
+    /// Which rows the rules hide, and which rule hid each.
+    public private(set) var ruleOutcome: InboxRuleOutcome
     public private(set) var failure: InboxActionFailure?
 
     public var undoableArchive: ArchiveUndo? {
@@ -65,6 +75,9 @@ public final class InboxController {
     private let onConfirmed: @MainActor () -> Void
     @ObservationIgnored private var undoExpiry: Task<Void, Never>?
     private var openArchive: OpenArchive?
+    /// Rows an archive rule already sent to Linear. They are not sent again,
+    /// so undoing the archive keeps the row.
+    @ObservationIgnored private var archivedByRule: Set<InboxItem.ID> = []
 
     private struct OpenArchive {
         var undo: ArchiveUndo
@@ -75,21 +88,32 @@ public final class InboxController {
     public init(
         items: [InboxItem],
         actions: any InboxActionPerforming,
+        rules: [InboxRule] = [],
         undoWindow: Duration = .seconds(5),
         now: @escaping @Sendable () -> Date = { Date() },
         onConfirmed: @escaping @MainActor () -> Void = {}
     ) {
         let state = InboxState(items: items)
         self.state = state
-        outline = InboxOrganizer.outline(for: state.items)
+        self.rules = rules
+        let outcome = InboxRuleEngine.evaluate(state.items, rules: rules)
+        ruleOutcome = outcome
+        outline = InboxOrganizer.outline(for: Self.visible(state.items, outcome: outcome))
         self.actions = actions
         self.undoWindow = undoWindow
         self.now = now
         self.onConfirmed = onConfirmed
     }
 
+    /// Every row, including the ones the rules hide.
     public var items: [InboxItem] {
         state.items
+    }
+
+    /// The rows the rules leave visible: what the lists, the menu bar and the
+    /// unread counts show.
+    public var visibleItems: [InboxItem] {
+        Self.visible(state.items, outcome: ruleOutcome)
     }
 
     public func item(id: InboxItem.ID) -> InboxItem? {
@@ -99,6 +123,58 @@ public final class InboxController {
     /// Takes a fresh poll result. Changes still in flight stay applied on top of it.
     public func applyPoll(_ items: [InboxItem]) {
         state.replaceServerItems(items)
+        applyArchiveRules()
+    }
+
+    /// Applies edited rules at once: muted rows leave the lists and counts,
+    /// rows a rule no longer matches come back.
+    public func setRules(_ rules: [InboxRule]) {
+        guard rules != self.rules else {
+            return
+        }
+        self.rules = rules
+        refreshVisibleRows()
+        applyArchiveRules()
+    }
+
+    private func refreshVisibleRows() {
+        ruleOutcome = InboxRuleEngine.evaluate(state.items, rules: rules)
+        outline = InboxOrganizer.outline(for: Self.visible(state.items, outcome: ruleOutcome))
+    }
+
+    /// Muted rows are filtered here. Rows an archive rule matches leave
+    /// through the archive itself, so an undo or a failed archive shows them again.
+    private static func visible(_ items: [InboxItem], outcome: InboxRuleOutcome) -> [InboxItem] {
+        outcome.muted.isEmpty ? items : items.filter { outcome.muted[$0.id] == nil }
+    }
+
+    /// Archives rows an archive rule matches and that no rule archived
+    /// before, in one undoable batch.
+    private func applyArchiveRules() {
+        let ids = Set(ruleOutcome.archived.keys).subtracting(archivedByRule)
+        guard !ids.isEmpty else {
+            return
+        }
+        archivedByRule.formUnion(ids)
+        let rows = state.items.filter { ids.contains($0.id) }
+        let names = Set(rows.compactMap { ruleOutcome.archived[$0.id] }).compactMap { id in
+            rules.first { $0.id == id }?.name
+        }
+        let by = names.count == 1 ? "Rule “\(names[0])”" : "Inbox rules"
+        let what = rows.count == 1 ? "“\(rows[0].title)”" : "\(rows.count) notifications"
+        let rowIDs = rows.map(\.id)
+        let actions = actions
+        runArchive(
+            items: rows,
+            message: "\(by) archived \(what)",
+            failureAction: "archive \(what) (\(by))"
+        ) {
+            var archived: [String] = []
+            for id in rowIDs {
+                archived += try await actions.archive(notificationID: id)
+            }
+            return archived
+        }
     }
 
     public func dismissFailure() {
@@ -267,6 +343,7 @@ public final class InboxController {
         }
     }
 
+    @discardableResult
     private func runArchive(
         items rows: [InboxItem],
         message: String,
