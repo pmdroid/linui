@@ -6,6 +6,12 @@ public enum InboxRuleAction: String, Equatable, Hashable, Sendable, Codable, Cas
     /// local notifications. Local and reversible: turning the rule off brings
     /// the row back.
     case mute
+    /// Keeps the row listed in All and in its project, but leaves it out of
+    /// every unread count, the menu bar, local notifications and triage.
+    /// Muting a project from the sidebar makes one of these (PAS-3086).
+    /// Weaker than the other actions: a row that a hide or archive rule
+    /// also matches is hidden or archived, whatever the order.
+    case silence
     /// Archives the row's notification group in Linear, once. The undo
     /// banner and Linear's own archive can bring it back. GitHub review rows
     /// can't be archived, so for them this hides the row like `mute`.
@@ -19,6 +25,8 @@ public enum InboxRuleAction: String, Equatable, Hashable, Sendable, Codable, Cas
         switch self {
         case .mute:
             "Hide from inbox"
+        case .silence:
+            "Mute (no badges or alerts)"
         case .archive:
             "Archive in Linear"
         }
@@ -139,19 +147,25 @@ public struct InboxRule: Equatable, Hashable, Sendable, Codable, Identifiable {
     public var isEnabled: Bool
     public var action: InboxRuleAction
     public var conditions: InboxRuleConditions
+    /// When the rule ends on its own, as for a project muted for an hour.
+    /// Nil keeps it until it is turned off or deleted. `InboxRules` deletes
+    /// a rule once this passes, and until then the engine skips it.
+    public var expiresAt: Date?
 
     public init(
         id: String = UUID().uuidString,
         name: String,
         isEnabled: Bool = true,
         action: InboxRuleAction = .mute,
-        conditions: InboxRuleConditions
+        conditions: InboxRuleConditions,
+        expiresAt: Date? = nil
     ) {
         self.id = id
         self.name = name
         self.isEnabled = isEnabled
         self.action = action
         self.conditions = conditions
+        self.expiresAt = expiresAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -164,6 +178,16 @@ public struct InboxRule: Equatable, Hashable, Sendable, Codable, Identifiable {
             .flatMap(InboxRuleAction.init(rawValue:)) ?? .mute
         conditions = try container.decodeIfPresent(InboxRuleConditions.self, forKey: .conditions)
             ?? InboxRuleConditions()
+        expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
+    }
+
+    /// Whether the rule applies at `now`: on, and not expired.
+    public func isActive(at now: Date) -> Bool {
+        isEnabled && !isExpired(at: now)
+    }
+
+    public func isExpired(at now: Date) -> Bool {
+        expiresAt.map { $0 <= now } ?? false
     }
 
     /// True for rules LinUI ships. They can be edited and turned off, but not deleted.
