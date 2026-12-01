@@ -1,0 +1,26 @@
+# Spike-only (Scripts/api-spike.sh). Not part of the codegen set in GraphQL/Operations.
+
+# All notifications, archived included, for wider type and category coverage
+# than the visible inbox gives.
+query SpikeNotifications($first: Int = 250, $after: String) {
+  notifications(first: $first, after: $after, includeArchived: true) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      __typename
+      id
+      type
+      category
+      botActor {
+        type
+        subType
+      }
+      ... on PullRequestNotification {
+        pullRequestId
+        pullRequestCommentId
+      }
+    }
+  }
+}

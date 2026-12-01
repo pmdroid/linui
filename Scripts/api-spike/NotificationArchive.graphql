@@ -1,0 +1,13 @@
+# Exactly as LinearAPI's InboxMutation sends it (Sources/LinearAPI/InboxMutations.swift).
+# Keep the two in step. Used by Scripts/api-spike.sh mutate.
+
+# Archives one notification. The rest of its group stays.
+mutation NotificationArchive($id: String!) {
+  notificationArchive(id: $id) {
+    success
+    entity {
+      id
+      archivedAt
+    }
+  }
+}

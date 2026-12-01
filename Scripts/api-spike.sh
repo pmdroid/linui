@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Runs the LinUI GraphQL operations against the live Linear API and records
-# what comes back. Raw responses stay in the output directory (git-ignored).
+# Runs LinUI's GraphQL operations against the live Linear API and records
+# what comes back. Inbox and IssueDetail come from GraphQL/Operations (the
+# codegen set). The inbox mutations in Scripts/api-spike/{InboxNotificationUpdate,
+# NotificationArchive,NotificationUnarchive}.graphql are the ones LinearAPI's
+# InboxMutation sends. Raw responses stay in the output directory (git-ignored).
 # summary.md holds only counts, field names and URL shapes, so it can be
 # copied into docs/api-findings.md.
 #
@@ -38,14 +41,25 @@ done
 GRAPHQL_URL="${LINEAR_GRAPHQL_URL:-https://api.linear.app/graphql}"
 AUTHORIZE_URL="${LINEAR_AUTHORIZE_URL:-https://linear.app/oauth/authorize}"
 TOKEN_URL="${LINEAR_TOKEN_URL:-https://api.linear.app/oauth/token}"
-OPS="GraphQL/Linear"
-SPIKE_OPS="Scripts/api-spike/Spike.graphql"
+SPIKE="Scripts/api-spike"
 OUT="${SPIKE_OUT:-build/api-spike}"
 mkdir -p "${OUT}"
 chmod 700 "${OUT}"
 SUMMARY="${OUT}/summary.md"
 SECRETS="$(mktemp -d)"
 trap 'rm -rf "${SECRETS}"' EXIT
+# One document per operation, so a server that lacks one field fails only the
+# check that uses it. Apollo adds __typename to every selection when it sends a
+# query; the inbox node needs it here too, because it picks the bucket.
+# IssueDetail uses the UserSummary fragment from Inbox.graphql.
+INBOX_DOC="${SECRETS}/Inbox.graphql"
+ISSUE_DOC="${SECRETS}/IssueDetail.graphql"
+awk '{ print } /^fragment InboxNotification on Notification \{$/ { print "  __typename" }' \
+  GraphQL/Operations/Inbox.graphql >"${INBOX_DOC}"
+{
+  cat GraphQL/Operations/IssueDetail.graphql
+  awk '/^fragment UserSummary /,/^}/' GraphQL/Operations/Inbox.graphql
+} >"${ISSUE_DOC}"
 
 config_value() {
   local key="$1"
@@ -115,12 +129,13 @@ url_shape_filter='
   if test("^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+$") then "https://github.com/{owner}/{repo}/pull/{number}"
   else sub("^(?<scheme>https?://[^/]+)/.*$"; "\(.scheme)/… (other)") end'
 
+# page_all TOKEN FILE OPERATION FIELD NAME MAX_PAGES PAGE_SIZE
 page_all() {
-  local token="$1" file="$2" operation="$3" field="$4" name="$5" max_pages="$6"
+  local token="$1" file="$2" operation="$3" field="$4" name="$5" max_pages="$6" first="$7"
   local after="null" page=1
   : >"${OUT}/${name}.nodes.jsonl"
   while ((page <= max_pages)); do
-    gql "${token}" "${file}" "${operation}" "{\"after\": ${after}}" "${name}.page${page}"
+    gql "${token}" "${file}" "${operation}" "{\"first\": ${first}, \"after\": ${after}}" "${name}.page${page}"
     if [[ "$(status_of "${name}.page${page}")" != "200" ]] || ! jq -e ".data.${field}" "${OUT}/${name}.page${page}.json" >/dev/null; then
       echo "${operation} page ${page} failed: HTTP $(status_of "${name}.page${page}") $(errors_of "${name}.page${page}")" >&2
       return 1
@@ -188,7 +203,7 @@ cmd_read() {
     echo
   } >"${SUMMARY}"
 
-  gql "${token}" "${SPIKE_OPS}" SpikeViewer '{}' viewer
+  gql "${token}" "${SPIKE}/Viewer.graphql" SpikeViewer '{}' viewer
   {
     echo "## Viewer"
     echo
@@ -205,7 +220,7 @@ cmd_read() {
     echo "## Inbox query"
     echo
   } >>"${SUMMARY}"
-  if page_all "${token}" "${OPS}/Inbox.graphql" Inbox inboxNotifications inbox 20; then
+  if page_all "${token}" "${INBOX_DOC}" Inbox inboxNotifications inbox 20 50; then
     local inbox="${OUT}/inbox.nodes.json"
     {
       echo "Succeeded. $(jq length "${inbox}") inbox rows."
@@ -229,7 +244,6 @@ cmd_read() {
       echo '```'
       echo
       echo "Rows with a botActor and no actor: $(jq '[.[] | select(.actor == null and .botActor != null)] | length' "${inbox}")."
-      echo "Bot actor types: $(jq -c '[.[] | .botActor | select(. != null) | "\(.type)/\(.subType)"] | unique' "${inbox}")."
       echo
     } >>"${SUMMARY}"
   else
@@ -244,7 +258,7 @@ cmd_read() {
     echo "## All notifications, archived included"
     echo
   } >>"${SUMMARY}"
-  if page_all "${token}" "${SPIKE_OPS}" SpikeNotifications notifications notifications 4; then
+  if page_all "${token}" "${SPIKE}/Notifications.graphql" SpikeNotifications notifications notifications 4 250; then
     local all="${OUT}/notifications.nodes.json"
     {
       echo "$(jq length "${all}") rows (first 1,000 at most)."
@@ -262,6 +276,8 @@ cmd_read() {
       echo '```'
       jq -r 'map("\(.__typename)  \(.type)  \(.category)") | unique | .[]' "${all}"
       echo '```'
+      echo
+      echo "Bot actor type/subType pairs: $(jq -c '[.[] | .botActor | select(. != null) | "\(.type)/\(.subType)"] | unique' "${all}")."
       echo
     } >>"${SUMMARY}"
   else
@@ -286,10 +302,11 @@ cmd_read() {
   local index=0
   for id in "${issues[@]}"; do
     index=$((index + 1))
-    gql "${token}" "${OPS}/IssueDetail.graphql" IssueDetail "$(jq -n --arg id "${id}" '{id: $id}')" "issue${index}"
+    gql "${token}" "${ISSUE_DOC}" IssueDetail "$(jq -n --arg id "${id}" '{id: $id}')" "issue${index}"
     {
       echo "- issue ${index}: HTTP $(status_of "issue${index}"), errors $(errors_of "issue${index}"),"
-      echo "  $(jq -r '.data.issue | if . == null then "no issue" else "\(.comments.nodes | length) comments, \(.attachments.nodes | length) attachments, sourceTypes \([.attachments.nodes[].sourceType] | unique | tostring)" end' "${OUT}/issue${index}.json")"
+      echo "  $(jq -r '.data.issue | if . == null then "no issue" else "\(.comments.nodes | length) comments (more: \(.comments.pageInfo.hasNextPage)), \(.labels.nodes | length) labels" end' "${OUT}/issue${index}.json")"
+      echo "  X-Complexity: $(grep -i '^x-complexity:' "${OUT}/issue${index}.headers" | tr -d '\r' | cut -d ' ' -f 2 || true)"
     } >>"${SUMMARY}"
   done
   if ((index == 0)); then
@@ -302,7 +319,7 @@ cmd_read() {
     echo "## Attachments"
     echo
   } >>"${SUMMARY}"
-  if page_all "${token}" "${SPIKE_OPS}" SpikeAttachments attachments attachments 4; then
+  if page_all "${token}" "${SPIKE}/Attachments.graphql" SpikeAttachments attachments attachments 4 250; then
     local attachments="${OUT}/attachments.nodes.json"
     {
       echo "$(jq length "${attachments}") attachments (first 1,000 at most)."
@@ -323,7 +340,7 @@ cmd_read() {
     echo >>"${SUMMARY}"
   fi
 
-  gql "${token}" "${SPIKE_OPS}" SpikeGitHubAttachments '{}' github
+  gql "${token}" "${SPIKE}/Attachments.graphql" SpikeGitHubAttachments '{}' github
   {
     echo "## GitHub attachments (sourceType == \"github\")"
     echo
@@ -369,7 +386,7 @@ cmd_read() {
 mutation_step() {
   local token="$1" label="$2" operation="$3" variables="$4" field="$5" name
   name="mutate-${label}"
-  gql "${token}" "${OPS}/InboxMutations.graphql" "${operation}" "${variables}" "${name}"
+  gql "${token}" "${SPIKE}/${operation}.graphql" "${operation}" "${variables}" "${name}"
   local success
   success="$(jq -r ".data.${field}.success // \"null\"" "${OUT}/${name}.json" 2>/dev/null || echo null)"
   echo "| ${label} | \`${operation}\` | $(status_of "${name}") | ${success} | \`$(errors_of "${name}")\` |" >>"${SUMMARY}"
@@ -380,14 +397,14 @@ cmd_mutate() {
   require_env LINEAR_ACCESS_TOKEN
   local token="${LINEAR_ACCESS_TOKEN}" id="${NOTIFICATION_ID:-}"
   if [[ -z "${id}" ]]; then
-    gql "${token}" "${OPS}/Inbox.graphql" Inbox '{"first": 1}' mutate-pick
+    gql "${token}" "${INBOX_DOC}" Inbox '{"first": 1}' mutate-pick
     id="$(jq -r '.data.inboxNotifications.nodes[0].id // empty' "${OUT}/mutate-pick.json")"
   fi
   if [[ -z "${id}" ]]; then
     echo "No inbox notification to work on. Set NOTIFICATION_ID." >&2
     exit 1
   fi
-  gql "${token}" "${OPS}/Inbox.graphql" Inbox '{"first": 50}' mutate-before
+  gql "${token}" "${INBOX_DOC}" Inbox '{"first": 50}' mutate-before
   local was_read
   was_read="$(jq -r --arg id "${id}" '[.data.inboxNotifications.nodes[] | select(.id == $id)][0].readAt != null' "${OUT}/mutate-before.json")"
   local flip="true" restore="false"
@@ -448,7 +465,7 @@ cmd_mutate() {
   mutation_step "${token}" unarchive NotificationUnarchive "${id_var}" notificationUnarchive || true
   {
     echo
-    echo "Group size reported by updatedNotifications on the read step: $(jq '.data.inboxNotificationUpdate.updatedNotifications | length' "${OUT}/mutate-read.json" 2>/dev/null || echo unknown)."
+    echo "Group size reported by updatedNotifications on the read step: $(jq -r '.data.inboxNotificationUpdate.updatedNotifications | if . == null then "no payload" else length end' "${OUT}/mutate-read.json" 2>/dev/null || echo unknown)."
     echo "snoozedUntilAt echoed after snooze: $(jq -r '.data.inboxNotificationUpdate.notification.snoozedUntilAt // "null"' "${OUT}/mutate-snooze.json" 2>/dev/null || echo unknown) (sent ${snooze_until})."
     echo "archivedAt after archive: $(jq -r '.data.notificationArchive.entity.archivedAt // "null"' "${OUT}/mutate-archive.json" 2>/dev/null || echo unknown)."
     echo
@@ -459,7 +476,7 @@ cmd_mutate() {
     echo '```'
   } >>"${SUMMARY}"
 
-  gql "${token}" "${OPS}/Inbox.graphql" Inbox '{"first": 50}' mutate-after
+  gql "${token}" "${INBOX_DOC}" Inbox '{"first": 50}' mutate-after
   echo >>"${SUMMARY}"
   echo "Notification back in the inbox with its read state: $(jq -r --arg id "${id}" --argjson was "${was_read}" '[.data.inboxNotifications.nodes[] | select(.id == $id)][0] | if . == null then "no" else ((.readAt != null) == $was | tostring) end' "${OUT}/mutate-after.json")." >>"${SUMMARY}"
   echo "Wrote ${SUMMARY}"
@@ -507,13 +524,13 @@ cmd_refresh() {
   } >"${report}"
 
   if [[ -n "${LINEAR_ACCESS_TOKEN:-}" ]]; then
-    gql "${LINEAR_ACCESS_TOKEN}" "${SPIKE_OPS}" SpikeViewer '{}' refresh-old-access
+    gql "${LINEAR_ACCESS_TOKEN}" "${SPIKE}/Viewer.graphql" SpikeViewer '{}' refresh-old-access
     echo "Old access token after refresh: HTTP $(status_of refresh-old-access), errors $(errors_of refresh-old-access)." >>"${report}"
   fi
   local new_access
   new_access="$(jq -r '.access_token // empty' "${file}")"
   if [[ -n "${new_access}" ]]; then
-    gql "${new_access}" "${SPIKE_OPS}" SpikeViewer '{}' refresh-new-access
+    gql "${new_access}" "${SPIKE}/Viewer.graphql" SpikeViewer '{}' refresh-new-access
     echo "New access token: HTTP $(status_of refresh-new-access), errors $(errors_of refresh-new-access)." >>"${report}"
   fi
   if [[ "${SPIKE_REUSE_OLD_REFRESH:-0}" == "1" ]]; then

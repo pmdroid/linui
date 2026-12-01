@@ -1,0 +1,8 @@
+# As LinearAPI's InboxMutation sends it (Sources/LinearAPI/InboxMutations.swift), for one id;
+# the app aliases one field per id. Used by Scripts/api-spike.sh mutate.
+
+mutation NotificationUnarchive($id: String!) {
+  notificationUnarchive(id: $id) {
+    success
+  }
+}
