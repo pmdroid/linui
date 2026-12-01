@@ -2,14 +2,17 @@ import LinUICore
 import SwiftUI
 
 /// All, then one inbox per project (newest activity first), No project,
-/// Reviews, and Other. Buckets without rows are not in the outline, so they
-/// do not appear, except Reviews, which lists GitHub pull requests and is
-/// always there.
+/// Reviews, Muted, and Other. Buckets without rows are not in the outline, so
+/// they do not appear, except Reviews, which lists GitHub pull requests, and
+/// Muted, which lists what the rules hide. Both are always there.
 struct SidebarView: View {
     var outline: InboxOutline
     var status: SyncStatus
     /// Unread pull requests waiting for my review on GitHub.
     var reviewsUnreadCount: Int
+    /// Rows the mute rules hide, Linear and GitHub together. Muted shows
+    /// this count instead of an unread count.
+    var mutedCount: Int
     var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
     @Environment(\.openLinUISettings) private var openSettings
@@ -36,6 +39,7 @@ struct SidebarView: View {
                     symbol: "eye",
                     unreadCount: reviewsUnreadCount
                 )
+                mutedRow
                 if let other = outline.other {
                     row(other, symbol: "ellipsis.circle")
                 }
@@ -145,6 +149,25 @@ struct SidebarView: View {
         case .idle, .syncing:
             "Inbox is checked on the interval set in Settings."
         }
+    }
+
+    private var mutedRow: some View {
+        HStack(spacing: 8) {
+            marker(symbol: "bell.slash", glyph: nil)
+                .frame(width: 14)
+            Text("Muted")
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if mutedCount > 0 {
+                Text("\(mutedCount)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
+        }
+        .tag(InboxBucketID.muted)
+        .accessibilityLabel(mutedCount == 1 ? "Muted, 1 item" : "Muted, \(mutedCount) items")
+        .help("Notifications and review requests your mute rules hide")
     }
 
     private func sectionHeader(_ title: String) -> some View {

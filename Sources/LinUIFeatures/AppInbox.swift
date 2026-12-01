@@ -163,10 +163,11 @@ public final class AppInbox {
         }
     }
 
-    /// Hands edited rules to the controller as soon as they change.
+    /// Hands edited rules and shown-anyway exceptions to the controller as
+    /// soon as they change.
     private func followRules() {
         let current = withObservationTracking {
-            rules.rules
+            (rules.rules, rules.exceptions)
         } onChange: { [weak self] in
             guard let self else {
                 return
@@ -175,7 +176,7 @@ public final class AppInbox {
                 self.followRules()
             }
         }
-        controller?.setRules(current)
+        controller?.setRules(current.0, exceptions: current.1)
     }
 
     private func follow(_ state: AuthSession.State) {
@@ -224,6 +225,7 @@ public final class AppInbox {
             items: sync.items,
             actions: sync.actions,
             rules: rules.rules,
+            exceptions: rules.exceptions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
         let notifier = notifier
@@ -232,7 +234,11 @@ public final class AppInbox {
                 return
             }
             controller.applyPoll(items)
-            let hidden = InboxRuleEngine.evaluate(items, rules: controller.rules).hiddenIDs
+            let hidden = InboxRuleEngine.evaluate(
+                items,
+                rules: controller.rules,
+                exceptions: controller.exceptions
+            ).hiddenIDs
             notifier?.didPoll(items: items, diff: diff, hiddenIDs: hidden)
         }
         notifier?.connect(controller: controller, actions: sync.actions)

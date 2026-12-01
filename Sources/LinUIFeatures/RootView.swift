@@ -98,10 +98,11 @@ public struct RootView: View {
                 reviews: github.map { ReviewQueueSync.live(
                     github: $0.tokenStore,
                     linear: session.tokenStore
-                ) }
+                ) },
+                rules: inbox.rules
             )
         } else {
-            MainWindow(sync: sync, controller: controller)
+            MainWindow(sync: sync, controller: controller, rules: inbox.rules)
                 // Pull request diffs come from SamplePullRequest, not GitHub.
                 .environment(\.reviewsUseSampleData, true)
         }

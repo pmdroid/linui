@@ -94,15 +94,21 @@ struct ReviewsListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List(rows, selection: $rowID) { row in
-                rowView(row)
+                ReviewRowView(row: row)
                     .tag(row.id)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
     }
+}
 
-    private func rowView(_ row: ReviewRow) -> some View {
+/// One pull request: unread dot, author, repository and number, title, and
+/// the linked Linear issue. The Reviews and Muted lists both show it.
+struct ReviewRowView: View {
+    var row: ReviewRow
+
+    var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
                 .fill(row.isUnread ? LinUITheme.unread : Color.clear)
@@ -132,7 +138,7 @@ struct ReviewsListView: View {
                 Text(row.pullRequest.title)
                     .font(.subheadline)
                     .lineLimit(2)
-                issueLine(row)
+                issueLine
             }
         }
         .padding(.vertical, 4)
@@ -140,7 +146,7 @@ struct ReviewsListView: View {
     }
 
     @ViewBuilder
-    private func issueLine(_ row: ReviewRow) -> some View {
+    private var issueLine: some View {
         if let issue = row.primaryIssue {
             HStack(spacing: 6) {
                 Text(issue.identifier)

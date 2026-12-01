@@ -10,10 +10,14 @@ public struct SettingsView: View {
         case notifications
         case filters
         case accounts
+
+        /// Where the selected tab is stored. Setting it before opening
+        /// Settings opens that tab (the Muted bucket's Edit Rules…).
+        static let storageKey = "settings.selectedTab"
     }
 
     private let session: AuthSession
-    @AppStorage("settings.selectedTab") private var tab = Tab.general
+    @AppStorage(Tab.storageKey) private var tab = Tab.general
 
     public init(session: AuthSession) {
         self.session = session
