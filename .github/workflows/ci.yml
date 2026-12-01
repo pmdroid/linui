@@ -52,3 +52,24 @@ jobs:
 
       - name: Test
         run: mise run test
+
+  relay:
+    name: Push relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same Bun version as mise.toml. Plain setup-bun keeps mise from
+      # pulling the Linux Swift toolchain into this job.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        working-directory: relay
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and test
+        working-directory: relay
+        run: bun run check

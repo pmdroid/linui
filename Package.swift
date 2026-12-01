@@ -11,6 +11,7 @@ var products: [Product] = [
     .library(name: "LinUICore", targets: ["LinUICore"]),
     .library(name: "LinearAPI", targets: ["LinearAPI"]),
     .library(name: "GitHubAPI", targets: ["GitHubAPI"]),
+    .library(name: "PushRelay", targets: ["PushRelay"]),
 ]
 
 var targets: [Target] = [
@@ -23,12 +24,15 @@ var targets: [Target] = [
         ]
     ),
     .target(name: "GitHubAPI"),
+    // Client for the optional push relay in relay/. Nothing else depends on it.
+    .target(name: "PushRelay", dependencies: ["LinearAPI"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
     .testTarget(
         name: "LinearAPITests",
         dependencies: ["LinearAPI", "LinUICore"],
         exclude: ["Fixtures"]
     ),
+    .testTarget(name: "PushRelayTests", dependencies: ["PushRelay", "LinearAPI"]),
     .testTarget(
         name: "GitHubAPITests",
         dependencies: ["GitHubAPI"],

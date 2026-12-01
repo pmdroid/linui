@@ -3,6 +3,8 @@ min_version = "2025.1.0"
 [tools]
 swiftlint = "0.65.1"
 swiftformat = "0.64.7"
+# Optional push relay in relay/.
+bun = "1.4.4"
 
 # Swift.org toolchains do not ship the macOS SDK. Macs use Xcode's Swift 6;
 # Linux hosts pin the latest stable release so library tests run headlessly.
@@ -29,3 +31,8 @@ run = "swiftformat ."
 [tasks."format-check"]
 description = "Fail if Swift sources are not formatted"
 run = "swiftformat --lint ."
+
+[tasks."relay-test"]
+description = "Typecheck and test the optional push relay"
+dir = "relay"
+run = ["bun install --frozen-lockfile", "bun run check"]

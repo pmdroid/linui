@@ -12,7 +12,7 @@ This repository is the project skeleton. Inbox sync, Keychain token storage, and
 
 - macOS 14 or later to run the app
 - Xcode 16 or later (Swift 6) on a Mac
-- [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, and the Linux Swift toolchain
+- [mise](https://mise.jdx.dev) for SwiftLint, SwiftFormat, the Linux Swift toolchain, and Bun for the optional push relay
 
 Linux and CI hosts compile the library modules. The SwiftUI app target is part of the package only when the manifest is evaluated on macOS, because that build needs the macOS SDK. `mise.toml` pins Swift 6.4.3 for Linux. On a Mac, mise leaves Swift to Xcode so the app links the Xcode SDK.
 
@@ -41,6 +41,7 @@ OAuth client IDs are placeholders. Copy `Config/oauth.example.json` if you want 
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
 | Format | `mise run format` | Rewrites Swift sources with SwiftFormat. |
 | Format check | `mise run format-check` | Fails when sources differ from SwiftFormat. |
+| Relay test | `mise run relay-test` | Typechecks and tests the optional push relay with Bun. |
 
 Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mise run build` and open `build/LinUI.app`. The window is a placeholder three-pane inbox filled with the fictional Northwind workspace.
 
@@ -51,15 +52,17 @@ Package.swift                 Swift package: libraries, tests, and the macOS app
 Sources/LinUICore             Inbox models, bucket grouping, sample workspace
 Sources/LinearAPI             OAuth + PKCE, GraphQL inbox and issue decoders
 Sources/GitHubAPI             Pull request URL parsing and file JSON
+Sources/PushRelay             Client for the optional push relay
 Sources/LinUIFeatures         SwiftUI sidebar, notification list, and issue detail
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
 Scripts/build.sh              Package build and macOS app bundle
-Tests                         Swift Testing suites for models, decoders, and PKCE
+Tests                         Swift Testing suites for models, decoders, PKCE, and the relay client
+relay/                        Optional APNs push relay server (Bun + TypeScript)
 ```
 
-`LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
+`LinUICore`, `LinearAPI`, `GitHubAPI`, and `PushRelay` depend only on Foundation (and swift-crypto for the PKCE hash). They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
 
 Inbox rows are grouped client-side:
 
@@ -68,9 +71,13 @@ Inbox rows are grouped client-side:
 - a pull-request notification goes to **Reviews**
 - document, initiative, system, and unknown rows go to **Other**
 
+## Push relay (optional)
+
+Linear has no webhook for a user's inbox, so iOS push needs a server that holds a read-only Linear grant and polls. `relay/` is that server: one Bun process and a SQLite file. It sends a push within about 32 seconds of a new notification. It seals tokens with AES-256-GCM, and sign-out revokes its grant and deletes everything it stored. The app does not need it. Without a configured relay, LinUI polls Linear itself and nothing changes. See [relay/README.md](relay/README.md) and [relay/THREAT_MODEL.md](relay/THREAT_MODEL.md).
+
 ## Continuous integration
 
-GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, `build`, and `test`.
+GitHub Actions runs on `macos-26` with Xcode 26.6. The workflow installs SwiftLint and SwiftFormat through mise, then runs `lint`, `format-check`, `build`, and `test`. A second job on Ubuntu typechecks and tests `relay/` with Bun.
 
 ## License
 
