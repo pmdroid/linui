@@ -3,9 +3,13 @@ import SwiftUI
 /// Shows the welcome screen or the inbox, following `AuthSession`.
 public struct RootView: View {
     private let session: AuthSession
+    private let isAppActive: Bool
 
-    public init(session: AuthSession) {
+    /// - Parameter isAppActive: false while another app is frontmost. The
+    ///   inbox then polls on the slower background interval.
+    public init(session: AuthSession, isAppActive: Bool = true) {
         self.session = session
+        self.isAppActive = isAppActive
     }
 
     public var body: some View {
@@ -19,8 +23,14 @@ public struct RootView: View {
                 WelcomeView(notice: session.notice) {
                     session.browseSampleWorkspace()
                 }
-            case .signedIn, .sampleWorkspace:
-                MainWindow()
+            case .signedIn:
+                MainWindow(
+                    sync: .linear(tokenStore: session.tokenStore),
+                    details: [:],
+                    isAppActive: isAppActive
+                )
+            case .sampleWorkspace:
+                MainWindow(sync: .sample(), isAppActive: isAppActive)
             }
         }
         .preferredColorScheme(.dark)

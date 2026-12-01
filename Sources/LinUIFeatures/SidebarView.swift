@@ -4,6 +4,8 @@ import SwiftUI
 struct SidebarView: View {
     var outline: InboxOutline
     var projectColors: [String: String]
+    var status: SyncStatus
+    var onRefresh: @MainActor () -> Void
     @Binding var bucketID: InboxBucketID
 
     var body: some View {
@@ -69,12 +71,29 @@ struct SidebarView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(Color.green.opacity(0.85))
+                .fill(statusColor)
                 .frame(width: 7, height: 7)
-            Text("Sample inbox")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            // Redraws every second so "Synced 12s ago" keeps counting.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(status.label(now: context.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .help(statusHelp)
             Spacer()
+            Button {
+                onRefresh()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Refresh now")
+            .accessibilityLabel("Refresh inbox")
             AvatarView(
                 person: Person(id: "viewer", displayName: SampleWorkspace.viewerName, avatarURL: nil),
                 size: 22
@@ -82,6 +101,28 @@ struct SidebarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    private var statusColor: Color {
+        switch status.phase {
+        case .rateLimited, .failed:
+            Color.orange.opacity(0.9)
+        case .syncing where status.lastSyncedAt == nil:
+            Color.secondary
+        case .idle, .syncing:
+            Color.green.opacity(0.85)
+        }
+    }
+
+    private var statusHelp: String {
+        switch status.phase {
+        case let .failed(message, _):
+            message
+        case .rateLimited:
+            "Linear asked LinUI to slow down. Polling resumes after the wait."
+        case .idle, .syncing:
+            "Inbox is checked on the interval set in Settings."
+        }
     }
 
     private func sectionHeader(_ title: String) -> some View {

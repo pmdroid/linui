@@ -185,7 +185,7 @@ struct OAuthTests {
     }
 }
 
-private func fixture(_ name: String, file: String = #filePath) throws -> Data {
+func fixture(_ name: String, file: String = #filePath) throws -> Data {
     let url = URL(fileURLWithPath: file)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures")

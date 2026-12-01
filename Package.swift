@@ -43,7 +43,7 @@ var targets: [Target] = [
     ]
     targets += [
         .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI"]),
-        .executableTarget(name: "LinUI", dependencies: ["LinUIFeatures", "LinearAPI"]),
+        .executableTarget(name: "LinUI", dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI"]),
     ]
 #endif
 

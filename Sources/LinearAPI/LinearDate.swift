@@ -31,11 +31,15 @@ enum LinearJSON {
     }
 }
 
-public struct LinearDecodingError: Error, Equatable, Sendable {
+public struct LinearDecodingError: Error, Equatable, Sendable, LocalizedError {
     public var message: String
 
     public init(message: String) {
         self.message = message
+    }
+
+    public var errorDescription: String? {
+        message
     }
 }
 
