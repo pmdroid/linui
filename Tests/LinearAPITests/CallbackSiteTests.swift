@@ -26,6 +26,27 @@ struct CallbackSiteTests {
         #expect(OAuthClientConfig.development.linearRedirectURI == LinearRedirect.development.absoluteString)
     }
 
+    @Test func appSignsInWithTheRegisteredClientOverLoopback() throws {
+        // The client ID of the LinUI app in Linear (public; no secret anywhere).
+        #expect(LinearOAuthApp.clientID == "dee6ce5b011df551f3e6fec5a669654c")
+        // Until the https host serves Site/, builds return through localhost.
+        #expect(OAuthClientConfig.bundled == .development)
+        try OAuthClientConfig.bundled.validate()
+        #expect(!OAuthClientConfig.bundled.isPlaceholder)
+
+        let request = OAuthAuthorizeRequest(config: .bundled, state: "s", codeChallenge: "c")
+        let url = try #require(request.url())
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(items.first { $0.name == "client_id" }?.value == LinearOAuthApp.clientID)
+        #expect(items.first { $0.name == "redirect_uri" }?.value == "http://localhost:8787/oauth/callback")
+    }
+
+    @Test func exampleConfigUsesTheSameLoopbackRedirect() throws {
+        let url = repositoryRoot().appendingPathComponent("Config/oauth.example.json")
+        let example = try OAuthClientConfig.load(from: Data(contentsOf: url))
+        #expect(example.linearRedirectURI == LinearRedirect.development.absoluteString)
+    }
+
     @Test func callbackPageIsServedAtTheRedirectPath() throws {
         let page = siteFile(LinearRedirect.callbackPath + ".html")
         let html = try String(contentsOf: page, encoding: .utf8)
@@ -37,11 +58,13 @@ struct CallbackSiteTests {
         #expect(script.contains("\"\(LinearRedirect.appFallback.absoluteString)\""))
         #expect(script.contains("[\"code\", \"state\", \"error\", \"error_description\"]"))
 
-        let plist = try infoPlist()
-        #expect(plist["CFBundleIdentifier"] as? String == AppIdentity.bundleID)
-        let urlTypes = try #require(plist["CFBundleURLTypes"] as? [[String: Any]])
-        let schemes = urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-        #expect(schemes == [LinearRedirect.appScheme])
+        let mac = try infoPlist("App/Info.plist")
+        #expect(mac["CFBundleIdentifier"] as? String == AppIdentity.bundleID)
+        for plist in try [mac, infoPlist("iOS/Info.plist")] {
+            let urlTypes = try #require(plist["CFBundleURLTypes"] as? [[String: Any]])
+            let schemes = urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+            #expect(schemes.contains(LinearRedirect.appScheme))
+        }
     }
 
     @Test func associationFileListsTheAppForWebCredentials() throws {
@@ -49,6 +72,7 @@ struct CallbackSiteTests {
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let webcredentials = try #require(json["webcredentials"] as? [String: Any])
         #expect(webcredentials["apps"] as? [String] == [AppIdentity.applicationIdentifier])
+        #expect(AppIdentity.applicationIdentifier == "W363QN58YY.com.pmdroid.linui")
         #expect(AppIdentity.teamID.count == 10)
         #expect(AppIdentity.teamID.allSatisfy { $0.isUppercase || $0.isNumber })
     }
@@ -75,8 +99,8 @@ private func siteFile(_ path: String) -> URL {
     repositoryRoot().appendingPathComponent("Site").appendingPathComponent(path)
 }
 
-private func infoPlist() throws -> [String: Any] {
-    try plistDictionary(Data(contentsOf: repositoryRoot().appendingPathComponent("App/Info.plist")))
+private func infoPlist(_ path: String) throws -> [String: Any] {
+    try plistDictionary(Data(contentsOf: repositoryRoot().appendingPathComponent(path)))
 }
 
 private func plistDictionary(_ data: Data) throws -> [String: Any] {

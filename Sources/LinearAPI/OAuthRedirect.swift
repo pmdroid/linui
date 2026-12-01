@@ -5,7 +5,7 @@ import Foundation
 public enum AppIdentity {
     public static let bundleID = "com.pmdroid.linui"
     /// Apple Developer Team ID that signs LinUI.
-    public static let teamID = "TEAMID0000"
+    public static let teamID = "W363QN58YY"
     public static var applicationIdentifier: String {
         "\(teamID).\(bundleID)"
     }

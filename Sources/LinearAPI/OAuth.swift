@@ -13,7 +13,7 @@ public enum LinearEndpoint {
 /// token exchange without the client secret, so the secret stays in Linear's
 /// settings and never enters the repo or the app.
 public enum LinearOAuthApp {
-    public static let clientID = "YOUR_LINEAR_CLIENT_ID"
+    public static let clientID = "dee6ce5b011df551f3e6fec5a669654c"
 }
 
 public struct OAuthClientConfig: Equatable, Sendable, Codable {
@@ -33,6 +33,14 @@ public struct OAuthClientConfig: Equatable, Sendable, Codable {
         self.scopes = scopes
         self.githubClientID = githubClientID
     }
+
+    /// What the app signs in with when no `Config/oauth.json` is bundled.
+    ///
+    /// The loopback redirect for now: the https callback host is still the
+    /// `linui.example.com` placeholder and `Site/` is not deployed yet. Switch
+    /// this to `.production` once the host serves `Site/` (README, "Changing
+    /// the callback domain").
+    public static let bundled = development
 
     /// Signed release builds: the LinUI Linear app and the https callback page.
     public static let production = OAuthClientConfig(
