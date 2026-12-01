@@ -21,10 +21,16 @@
 
     /// The inbox triage agent: on/off, which backend, where its binary is,
     /// and what it gets to see. Turning it on shows the privacy note first.
+    /// The binary's path and arguments, the full privacy note and the list
+    /// of sent fields are disclosure groups, so the tab stays short enough to
+    /// read on a laptop screen; the window scrolls the rest (PAS-3081).
     struct AgentSettingsView: View {
         let preferences: AgentPreferences
         @State private var confirmsEnable = false
         @State private var lookup: BinaryLookup?
+        @State private var showsCommand = false
+        @State private var showsPrivacyNote = false
+        @State private var showsSentFields = false
 
         private var settings: AgentSettings {
             preferences.settings
@@ -110,22 +116,48 @@
 
         private var binarySection: some View {
             Section {
-                TextField("Binary path", text: Binding(
-                    get: { settings.command.binaryPath },
-                    set: { preferences.setBinaryPath($0, for: settings.backend) }
-                ), prompt: Text(settings.backend.defaultCommand ?? ""))
-                    .font(.body.monospaced())
-                TextField("Extra arguments", text: Binding(
-                    get: { settings.command.extraArguments },
-                    set: { preferences.setExtraArguments($0, for: settings.backend) }
-                ), prompt: Text("None"))
-                    .font(.body.monospaced())
                 binaryStatus
+                DisclosureGroup(isExpanded: $showsCommand) {
+                    TextField("Binary path", text: Binding(
+                        get: { settings.command.binaryPath },
+                        set: { preferences.setBinaryPath($0, for: settings.backend) }
+                    ), prompt: Text(settings.backend.defaultCommand ?? ""))
+                        .font(.body.monospaced())
+                    TextField("Extra arguments", text: Binding(
+                        get: { settings.command.extraArguments },
+                        set: { preferences.setExtraArguments($0, for: settings.backend) }
+                    ), prompt: Text("None"))
+                        .font(.body.monospaced())
+                    Text(binaryFooter)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } label: {
+                    HStack {
+                        Text("Binary path and arguments")
+                        Spacer()
+                        if !commandSummary.isEmpty {
+                            Text(commandSummary)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             } header: {
                 Text(settings.backend.title)
-            } footer: {
-                Text(binaryFooter)
-                    .foregroundStyle(.secondary)
+            }
+        }
+
+        /// Shown beside the collapsed path and arguments, so a custom
+        /// command isn't hidden.
+        private var commandSummary: String {
+            let command = settings.command
+            let isCustomPath = !command.binaryPath.trimmingCharacters(in: .whitespaces).isEmpty
+            let hasArguments = !command.extraArguments.trimmingCharacters(in: .whitespaces).isEmpty
+            switch (isCustomPath, hasArguments) {
+            case (true, true): return "Custom path, arguments"
+            case (true, false): return "Custom path"
+            case (false, true): return "Arguments"
+            case (false, false): return ""
             }
         }
 
@@ -156,11 +188,17 @@
         private var privacySection: some View {
             Section {
                 Label {
-                    Text(AgentPrivacyNote.text)
+                    Text(AgentPrivacyNote.summary)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "lock")
                         .foregroundStyle(LinUITheme.accent)
+                }
+                DisclosureGroup("Full privacy note", isExpanded: $showsPrivacyNote) {
+                    Text(AgentPrivacyNote.text)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             } header: {
                 Text("Privacy")
@@ -179,14 +217,19 @@
         /// `TriagePrompt` builds, so this list can't drift from the code.
         private var sentFieldsSection: some View {
             Section {
-                ForEach(TriagePrompt.sentFields) { (field: TriageSentField) in
-                    LabeledContent {
-                        Text(field.description)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } label: {
-                        Text(field.name)
-                            .font(.body.monospaced())
+                DisclosureGroup(
+                    "\(TriagePrompt.sentFields.count) fields per notification",
+                    isExpanded: $showsSentFields
+                ) {
+                    ForEach(TriagePrompt.sentFields) { (field: TriageSentField) in
+                        LabeledContent {
+                            Text(field.description)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } label: {
+                            Text(field.name)
+                                .font(.body.monospaced())
+                        }
                     }
                 }
                 Text(TriagePrompt.preferencesSent)
@@ -318,6 +361,6 @@
 
     #Preview("Agent") {
         AgentSettingsView(preferences: AgentPreferences())
-            .frame(width: 480, height: 640)
+            .frame(width: 480, height: 560)
     }
 #endif
