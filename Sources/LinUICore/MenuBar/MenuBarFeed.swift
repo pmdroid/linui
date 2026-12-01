@@ -35,23 +35,48 @@ public enum MenuBarFilter: String, CaseIterable, Sendable, Identifiable {
             item.category == .pullRequest || AlertCategory.classify(item) == .reviews
         }
     }
+
+    /// What the popover says when no unread row matches the filter.
+    public var caughtUpDetail: String {
+        switch self {
+        case .all:
+            "No unread notifications."
+        case .mentions:
+            "No unread mentions."
+        case .reviews:
+            "No unread review requests."
+        }
+    }
 }
 
-/// What the menu bar shows: the newest rows for a filter, the unread total
-/// for the badge, and the rows "Mark all read" sends to Linear.
+/// What the menu bar shows: the newest unread rows for a filter, the unread
+/// total for the badge, and the rows "Mark all read" sends to Linear.
+///
+/// Every function here works on one set: the unread rows of the rows it is
+/// given. The popover passes `InboxController.visibleItems`, which already
+/// leaves out muted rows and rows archived or snoozed (including changes
+/// still on their way to Linear, or settling against stale polls), so the
+/// list, the header count and the badge always count the same rows.
 public enum MenuBarFeed {
     /// Rows the popover lists at most.
     public static let defaultLimit = 8
 
-    /// The newest `limit` rows that match `filter`, newest first. Ties keep
-    /// the sidebar's order (by id).
+    /// The empty state's title when no unread row matches the filter.
+    public static let caughtUpTitle = "All caught up"
+
+    /// The unread rows that match `filter`, in the order given.
+    public static func unread(_ items: [InboxItem], filter: MenuBarFilter = .all) -> [InboxItem] {
+        items.filter { $0.isUnread && filter.matches($0) }
+    }
+
+    /// The newest `limit` unread rows that match `filter`, newest first. Read
+    /// rows are left out. Ties keep the sidebar's order (by id).
     public static func latest(
         _ items: [InboxItem],
         filter: MenuBarFilter,
         limit: Int = defaultLimit
     ) -> [InboxItem] {
-        let matching = items.filter(filter.matches)
-        let sorted = matching.sorted { lhs, rhs in
+        let sorted = unread(items, filter: filter).sorted { lhs, rhs in
             if lhs.createdAt != rhs.createdAt {
                 return lhs.createdAt > rhs.createdAt
             }
@@ -60,21 +85,41 @@ public enum MenuBarFeed {
         return Array(sorted.prefix(max(limit, 0)))
     }
 
-    /// Unread rows in the whole inbox. This is the badge number and equals the
-    /// sidebar's "All" unread count.
+    /// The rows the popover draws. While the pointer is over the list,
+    /// `pinned` holds the rows it showed when the pointer came in: they stay
+    /// in place, in the same order, so nothing moves under the cursor. Each
+    /// takes its current state from `current` (a row read meanwhile loses its
+    /// unread dot); a row no longer there (archived) keeps its last state.
+    /// Once the pointer leaves (`pinned` is nil) the rows that left `latest`
+    /// go, and new ones come in.
+    public static func rows(
+        latest: [InboxItem],
+        pinned: [InboxItem]?,
+        current: [InboxItem]
+    ) -> [InboxItem] {
+        guard let pinned else {
+            return latest
+        }
+        let byID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return pinned.map { byID[$0.id] ?? $0 }
+    }
+
+    /// Unread rows in the whole inbox: the badge number. It counts the same
+    /// rows the popover's All list draws from, and equals the sidebar's
+    /// "All" unread count.
     public static func unreadCount(_ items: [InboxItem]) -> Int {
         items.count(where: \.isUnread)
     }
 
     /// Unread rows in `filter`, across the whole inbox rather than only the
-    /// rows the popover lists.
+    /// rows the popover lists: the header count.
     public static func unreadCount(_ items: [InboxItem], filter: MenuBarFilter) -> Int {
-        items.count { $0.isUnread && filter.matches($0) }
+        unread(items, filter: filter).count
     }
 
     /// The ids "Mark all read" sends: every unread row in `filter`.
     public static func unreadIDs(_ items: [InboxItem], filter: MenuBarFilter) -> [InboxItem.ID] {
-        items.filter { $0.isUnread && filter.matches($0) }.map(\.id)
+        unread(items, filter: filter).map(\.id)
     }
 
     /// Opening the popover polls when the rows are older than the shortest

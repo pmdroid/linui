@@ -28,6 +28,7 @@ struct MenuBarFeedTests {
             feedItem("plain", type: "issueComment"),
             feedItem("prompt", type: "projectUpdateMentionPrompt", category: .project),
             feedItem("review", type: "pullRequestReviewRequested", category: .pullRequest),
+            feedItem("read-mention", type: "issueMention", unread: false),
         ]
         let ids = Set(MenuBarFeed.latest(items, filter: .mentions).map(\.id))
         #expect(ids == ["issue", "comment", "document", "reason"])
@@ -40,9 +41,67 @@ struct MenuBarFeedTests {
             feedItem("issue-review", type: "issueReviewRequested"),
             feedItem("reason", type: "somethingNew", reason: "reviews"),
             feedItem("mention", type: "issueMention"),
+            feedItem("read-pr", type: "pullRequestReviewRequested", category: .pullRequest, unread: false),
         ]
         let ids = Set(MenuBarFeed.latest(items, filter: .reviews).map(\.id))
         #expect(ids == ["pr", "pr-comment", "issue-review", "reason"])
+    }
+
+    /// The popover lists only unread rows (PAS-3083); the main window still
+    /// lists read ones.
+    @Test func latestLeavesOutReadRows() {
+        let items = (0 ..< 20).map { feedItem("n\($0)", unread: $0 % 3 != 0, minutesAgo: $0) }
+        let latest = MenuBarFeed.latest(items, filter: .all)
+        #expect(latest.allSatisfy { $0.isUnread })
+        #expect(latest.map(\.id) == ["n1", "n2", "n4", "n5", "n7", "n8", "n10", "n11"])
+        // The newest row is read, so it is not listed even though it is newest.
+        #expect(!latest.contains { $0.id == "n0" })
+        #expect(MenuBarFeed.latest(items.map(readCopy), filter: .all).isEmpty)
+        for filter in MenuBarFilter.allCases {
+            #expect(MenuBarFeed.unread(items, filter: filter)
+                .allSatisfy { $0.isUnread && filter.matches($0) })
+        }
+    }
+
+    /// The list, the header count, Mark all read and the badge all draw from
+    /// the same unread set; the list is that set's newest rows, capped.
+    @Test func theListTheHeaderCountAndTheBadgeShareOneUnreadSet() {
+        var items = (0 ..< 20).map { feedItem("n\($0)", unread: $0 % 3 != 0, minutesAgo: $0) }
+        items.append(feedItem("mention", type: "issueMention", minutesAgo: 30))
+        items.append(feedItem("read-mention", type: "issueMention", unread: false, minutesAgo: 31))
+        for filter in MenuBarFilter.allCases {
+            let unread = Set(MenuBarFeed.unreadIDs(items, filter: filter))
+            let latest = MenuBarFeed.latest(items, filter: filter)
+            #expect(MenuBarFeed.unreadCount(items, filter: filter) == unread.count)
+            #expect(Set(latest.map(\.id)).isSubset(of: unread))
+            #expect(latest.count == min(unread.count, MenuBarFeed.defaultLimit))
+        }
+        #expect(MenuBarFeed.unreadCount(items) == MenuBarFeed.unreadIDs(items, filter: .all).count)
+        #expect(MenuBarFeed.unreadCount(items) == 14)
+    }
+
+    @Test func theEmptyStateSaysAllCaughtUp() {
+        #expect(MenuBarFeed.caughtUpTitle == "All caught up")
+        #expect(MenuBarFilter.all.caughtUpDetail == "No unread notifications.")
+        #expect(MenuBarFilter.mentions.caughtUpDetail == "No unread mentions.")
+        #expect(MenuBarFilter.reviews.caughtUpDetail == "No unread review requests.")
+    }
+
+    /// Rows stay put while the pointer is over the list, showing their
+    /// current state, and the ones that left go once it leaves.
+    @Test func rowsUnderThePointerStayUntilItLeaves() {
+        let shown = [feedItem("a"), feedItem("b", minutesAgo: 1), feedItem("c", minutesAgo: 2)]
+        // "a" was read and "b" archived meanwhile; "d" is new.
+        let current = [readCopy(shown[0]), shown[2], feedItem("d", minutesAgo: 3)]
+        let latest = MenuBarFeed.latest(current, filter: .all)
+        #expect(latest.map(\.id) == ["c", "d"])
+
+        let held = MenuBarFeed.rows(latest: latest, pinned: shown, current: current)
+        #expect(held.map(\.id) == ["a", "b", "c"])
+        #expect(held[0].isUnread == false)
+        #expect(held[1].isUnread)
+
+        #expect(MenuBarFeed.rows(latest: latest, pinned: nil, current: current).map(\.id) == ["c", "d"])
     }
 
     @Test func badgeCountIsTheWholeInboxUnreadTotal() {
@@ -105,6 +164,7 @@ struct MarkAllReadTests {
 
         let task = controller.markRead(ids: ["a", "seen", "b", "a", "c"])
         #expect(MenuBarFeed.unreadCount(controller.items) == 0)
+        #expect(MenuBarFeed.latest(controller.visibleItems, filter: .all).isEmpty)
         #expect(controller.outline.all.unreadCount == 0)
         #expect(controller.item(id: "a")?.readAt == now)
 
@@ -145,6 +205,103 @@ struct MarkAllReadTests {
     }
 
     private func makeController(_ remote: BatchActions) -> InboxController {
+        InboxController(items: rows(), actions: remote, now: { [now] in now })
+    }
+
+    private func rows() -> [InboxItem] {
+        [
+            feedItem("a"),
+            feedItem("b", minutesAgo: 1),
+            feedItem("c", minutesAgo: 2),
+            feedItem("seen", unread: false),
+        ]
+    }
+}
+
+/// The popover reads the shared controller's visible rows, so a row read or
+/// archived anywhere leaves the popover and the badge at once, and stale
+/// Linear polls do not bring it back (PAS-3072 settling, PAS-3083).
+@MainActor
+struct MenuBarFeedSettlingTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aJustReadRowStaysOutAcrossStalePolls() async {
+        let controller = makeController()
+        #expect(listed(controller) == ["a", "b", "c"])
+        await controller.setRead(true, id: "a")?.value
+        for _ in 0 ..< 3 {
+            controller.applyPoll(rows())
+            #expect(listed(controller) == ["b", "c"])
+            #expect(badge(controller) == 2)
+        }
+    }
+
+    @Test func aJustArchivedRowStaysOutAcrossStalePolls() async {
+        let controller = makeController()
+        await controller.archive(id: "b")?.value
+        for _ in 0 ..< 3 {
+            controller.applyPoll(rows())
+            #expect(listed(controller) == ["a", "c"])
+            #expect(badge(controller) == 2)
+        }
+    }
+
+    /// Optimistic: the row leaves before Linear answers.
+    @Test func aReadRowLeavesBeforeLinearAnswers() async {
+        let remote = BatchActions()
+        await remote.hold()
+        let controller = makeController(remote)
+        let task = controller.markRead(ids: MenuBarFeed.unreadIDs(controller.visibleItems, filter: .all))
+        #expect(listed(controller).isEmpty)
+        #expect(badge(controller) == 0)
+        #expect(MenuBarFeed.badgeText(unreadCount: badge(controller)) == nil)
+        controller.applyPoll(rows())
+        #expect(listed(controller).isEmpty)
+        await remote.release()
+        await task?.value
+        controller.applyPoll(rows())
+        #expect(listed(controller).isEmpty)
+    }
+
+    /// Muted rows count nowhere: not in the list, not in the badge.
+    @Test func theBadgeCountsTheListedSetNotMutedRows() {
+        let rule = InboxRule(
+            id: "status",
+            name: "Status changes",
+            conditions: InboxRuleConditions(notificationTypes: ["issueStatusChanged"])
+        )
+        var all = rows()
+        all.append(feedItem("muted", type: "issueStatusChanged", minutesAgo: 3))
+        let controller = InboxController(
+            items: all,
+            actions: BatchActions(),
+            rules: [rule],
+            now: { [now] in now }
+        )
+        #expect(MenuBarFeed.unreadCount(controller.items) == 4)
+        #expect(listed(controller) == ["a", "b", "c"])
+        #expect(badge(controller) == 3)
+        #expect(badge(controller) == controller.outline.all.unreadCount)
+    }
+
+    /// The main window still lists the read row.
+    @Test func theMainWindowKeepsReadRows() async {
+        let controller = makeController()
+        await controller.setRead(true, id: "a")?.value
+        #expect(controller.outline.all.items.map(\.id).contains("a"))
+        #expect(!listed(controller).contains("a"))
+    }
+
+    private func listed(_ controller: InboxController) -> [String] {
+        MenuBarFeed.latest(controller.visibleItems, filter: .all).map(\.id)
+    }
+
+    /// What `AppInbox.unreadCount` shows in the menu bar.
+    private func badge(_ controller: InboxController) -> Int {
+        MenuBarFeed.unreadCount(controller.visibleItems)
+    }
+
+    private func makeController(_ remote: BatchActions = BatchActions()) -> InboxController {
         InboxController(items: rows(), actions: remote, now: { [now] in now })
     }
 
@@ -228,4 +385,10 @@ private func feedItem(
         actor: Person(id: "actor", displayName: "Maya Chen", avatarURL: nil),
         title: "Title \(id)"
     )
+}
+
+private func readCopy(_ item: InboxItem) -> InboxItem {
+    var item = item
+    item.readAt = item.createdAt
+    return item
 }
