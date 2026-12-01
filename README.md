@@ -79,11 +79,11 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning, Reviews queue and GitHub poll planner, diff syntax highlighting
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, Settings, highlighted diff rows
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -96,7 +96,7 @@ Scripts/github-access-check.sh
                               Checks a GitHub token can read a PR, its files and review comments
 Scripts/subscription-probe.ts Bun probe for Linear's websocket subscriptions (person-run, needs a token)
 docs/                         API spike results, GitHub auth decision (github-auth.md)
-Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, and the GraphQL client
+Tests                         Swift Testing suites for models, decoders, PKCE, tokens, GitHub sign-in, polling, the GraphQL client, and diff highlighting
 ```
 
 `LinUICore`, `LinearAPI`, and `GitHubAPI` depend only on Foundation (and swift-crypto for the PKCE hash). `GitHubAPI` reuses the HTTP transport and Keychain item from `LinearAPI`, and the review models from `LinUICore`. The Keychain items are compiled only where the Security framework exists. They build and test without a GUI. `LinUIFeatures` is the shared SwiftUI layer. An iOS app can depend on it later and add its own entry point next to `Sources/LinUI`.
@@ -255,6 +255,18 @@ Polling follows GitHub's rate-limit guidance:
 - After a 403 or 429 rate-limit answer, it waits for `retry-after` or the reset time. With neither, it waits a minute and doubles the wait each time, up to 30 minutes.
 
 Signed in to Linear, `RootView` passes `ReviewQueueSync.live` to `MainWindow`. It sends the searches through `GitHubAuthorizedTransport`, so the GitHub token refreshes like every other GitHub call, and the link lookup through Linear's `AuthorizedTransport`. Without a GitHub account, the Reviews list shows the connect prompt, and connecting restarts the poller at once. Opening a row also marks its linked Linear review notifications read through `InboxController`. Seen marks are kept in `UserDefaults` (`reviews.seenMarks`), pruned when a pull request closes, and purged on sign-out. The sample workspace shows sample Northwind pull requests.
+
+## Diff syntax highlighting
+
+`LinUICore/Highlighting` colors diff lines without any GUI code, so Linux tests cover it.
+
+- `SyntaxLanguage.detect(path:)` maps the file name to Swift, TypeScript, JavaScript, Go, Python, Markdown, JSON, or YAML. Any other file is plain text.
+- Each language has a line lexer. A lexer returns the state the next line starts in (open block comment, multi-line string, Markdown fence, YAML block scalar). Lines over 2,000 bytes stay plain.
+- `DiffHighlighter` lexes the old side (context and deletions) and the new side (context and additions) as two streams. A comment opened on a deleted line does not color the added lines next to it. Each hunk starts from a clean state.
+- `HighlightCache` is an actor. It highlights on a detached background task, keeps the 128 most recent files (LRU), and runs one pass for concurrent requests for the same file. The key is a revision string (use `base...head` SHAs) plus the path. If the same key arrives with different lines, the entry is recomputed.
+- `HighlightPalette` has a light and a dark set. A test checks that every token color has at least 4.5:1 contrast (WCAG AA) on context, added, and deleted row backgrounds.
+
+In `LinUIFeatures`, `HighlightedDiffView` draws the rows in a `LazyVStack`. A row shows plain text until its file's pass finishes, so scrolling never waits for the lexer. A release build highlights a 20,000-line diff in about 0.15 s on the Linux runner.
 
 ## Continuous integration
 
