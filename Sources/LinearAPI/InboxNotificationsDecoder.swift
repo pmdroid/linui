@@ -82,7 +82,13 @@ private struct WireActor: Decodable {
 }
 
 private struct WireComment: Decodable {
+    var id: String?
     var body: String
+    var parent: WireCommentParent?
+}
+
+private struct WireCommentParent: Decodable {
+    var id: String
 }
 
 private struct WireIssue: Decodable {
@@ -128,7 +134,9 @@ extension InboxItem {
             issueIdentifier: node.issue?.identifier,
             projectID: project?.id,
             projectName: project?.name,
-            pullRequestID: node.pullRequestId
+            pullRequestID: node.pullRequestId,
+            commentID: node.comment?.id,
+            commentParentID: node.comment?.parent?.id
         )
     }
 

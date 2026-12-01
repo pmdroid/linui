@@ -20,12 +20,17 @@ struct InboxNotificationsDecoderTests {
         #expect(mention.createdAt.timeIntervalSince1970 == 1_796_061_600)
         #expect(mention.snoozedUntilAt != nil)
         #expect(mention.eventLabel == "mentioned you")
+        #expect(mention.commentID == "c1")
+        #expect(mention.commentParentID == "c0")
+        // A reply to a reply nests under the thread's top-level comment.
+        #expect(mention.replyTarget == ReplyTarget(issueID: "issue-1", parentID: "c0"))
 
         let orphan = try #require(page.items.first { $0.id == "n-noproject" })
         #expect(orphan.projectID == nil)
         #expect(!orphan.isUnread)
         #expect(orphan.readAt?.timeIntervalSince1970 == 1_796_058_000)
         #expect(orphan.actor.avatarURL == nil)
+        #expect(orphan.replyTarget == nil)
 
         let pullRequest = try #require(page.items.first { $0.id == "n-pr" })
         #expect(pullRequest.category == .pullRequest)
