@@ -1,4 +1,5 @@
 import Foundation
+import LinUIAgent
 import LinUICore
 import Observation
 
@@ -31,6 +32,9 @@ public final class AppInbox {
     /// controller (lists, counts, menu bar), the Reviews bucket (through the
     /// controller) and local notifications at once.
     public let rules: InboxRules
+    /// The account's triage agent settings (Settings › Agent). Scoped to the
+    /// signed-in user like `rules`, and off until the user turns it on.
+    public let agent: AgentPreferences
 
     @ObservationIgnored private let notifier: InboxNotifier?
     @ObservationIgnored private let defaults: UserDefaults
@@ -52,6 +56,7 @@ public final class AppInbox {
         self.notifier = notifier
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))
+        agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
         configuration = Self.configuration(from: defaults)
     }
 
@@ -146,7 +151,8 @@ public final class AppInbox {
         follow(state)
     }
 
-    /// Scopes the rules to the signed-in Linear user once the account loads.
+    /// Scopes the rules and agent settings to the signed-in Linear user once
+    /// the account loads.
     private func followAccount() {
         let userID = withObservationTracking {
             session.account?.userID
@@ -160,6 +166,7 @@ public final class AppInbox {
         }
         if let userID {
             rules.claim(userID: userID)
+            agent.claim(userID: userID)
         }
     }
 
@@ -185,8 +192,9 @@ public final class AppInbox {
         }
         followedState = state
         if state == .signedOut {
-            // Sign-out deleted the saved rules with the account data.
+            // Sign-out deleted the saved rules and agent settings with the account data.
             rules.reset()
+            agent.reset()
         }
         generation += 1
         sync?.stop()

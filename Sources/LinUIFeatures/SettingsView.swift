@@ -9,6 +9,7 @@ public struct SettingsView: View {
         case general
         case notifications
         case filters
+        case agent
         case accounts
 
         /// Where the selected tab is stored. Setting it before opening
@@ -35,6 +36,9 @@ public struct SettingsView: View {
                 FiltersSettingsTab()
                     .tabItem { Label("Filters", systemImage: "line.3.horizontal.decrease.circle") }
                     .tag(Tab.filters)
+                AgentSettingsTab()
+                    .tabItem { Label("Agent", systemImage: "sparkles") }
+                    .tag(Tab.agent)
                 AccountsSettingsView(session: session)
                     .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                     .tag(Tab.accounts)

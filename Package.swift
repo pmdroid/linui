@@ -18,6 +18,7 @@ var products: [Product] = [
     .library(name: "LinUICore", targets: ["LinUICore"]),
     .library(name: "LinearAPI", targets: ["LinearAPI"]),
     .library(name: "GitHubAPI", targets: ["GitHubAPI"]),
+    .library(name: "LinUIAgent", targets: ["LinUIAgent"]),
 ]
 
 var targets: [Target] = [
@@ -32,7 +33,12 @@ var targets: [Target] = [
     // GitHubAPI reuses LinearAPI's HTTP transport and Keychain item helpers,
     // and LinUICore's review models.
     .target(name: "GitHubAPI", dependencies: ["LinearAPI", "LinUICore"]),
+    // LinUIAgent runs AI agents for triage: the AgentBackend protocol and the
+    // Agent Client Protocol (ACP) client for Codex. Foundation-only, so Linux
+    // tests cover it; spawning the agent process works on macOS and Linux.
+    .target(name: "LinUIAgent", dependencies: ["LinUICore"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
+    .testTarget(name: "LinUIAgentTests", dependencies: ["LinUIAgent", "LinUICore"]),
     .testTarget(
         name: "LinearAPITests",
         dependencies: ["LinearAPI", "LinUICore"],
@@ -61,7 +67,7 @@ var platformDependencies: [Package.Dependency] = []
         .executable(name: "LinUI", targets: ["LinUI"]),
     ]
     targets += [
-        .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI", "GitHubAPI"]),
+        .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI", "GitHubAPI", "LinUIAgent"]),
         .executableTarget(
             name: "LinUI",
             dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"]
