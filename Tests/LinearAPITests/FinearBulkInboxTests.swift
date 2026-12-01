@@ -12,7 +12,7 @@ import Testing
 /// Off unless `LINUI_FINEAR_URL` names finear's GraphQL endpoint, for
 /// example `http://127.0.0.1:4471/graphql`. Use a freshly seeded server: the
 /// test changes the primary workspace's inbox. It needs finear's
-/// `inboxNotificationUpdate` and `notificationUnarchive`.
+/// `inboxNotificationUpdate`, `notificationArchiveAll` and `notificationUnarchive`.
 @MainActor
 @Suite(.enabled(if: finearEndpoint != nil))
 struct FinearBulkInboxTests {
@@ -66,11 +66,11 @@ struct FinearBulkInboxTests {
     }
 }
 
-private let finearEndpoint: URL? = ProcessInfo.processInfo.environment["LINUI_FINEAR_URL"]
+let finearEndpoint: URL? = ProcessInfo.processInfo.environment["LINUI_FINEAR_URL"]
     .flatMap(URL.init(string:))
 
 /// Sends finear's fixture API key the way Linear takes a personal API key.
-private struct APIKeyTransport: HTTPTransport {
+struct APIKeyTransport: HTTPTransport {
     var key: String
     var base = URLSessionTransport()
 
