@@ -127,7 +127,7 @@ struct ReviewRowView: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .background(Capsule().fill(LinUITheme.tagFill))
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)

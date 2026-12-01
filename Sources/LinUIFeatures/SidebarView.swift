@@ -69,12 +69,14 @@ struct SidebarView: View {
     private var workspaceHeader: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(identity.isPlaceholder ? Color.white.opacity(0.08) : LinUITheme.accent)
+                .fill(identity.isPlaceholder ? LinUITheme.tagFill : LinUITheme.accentFill)
                 .frame(width: 22, height: 22)
                 .overlay {
+                    // The placeholder tile is a faint fill, so its letter
+                    // uses secondary text instead of white.
                     Text(identity.monogram)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(identity.isPlaceholder ? LinUITheme.secondaryText : Color.white)
                 }
                 .accessibilityHidden(true)
             Text(identity.workspaceName)
@@ -203,7 +205,7 @@ struct SidebarView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .background(Capsule().fill(LinUITheme.tagFill))
             }
         }
         .tag(bucket.id)

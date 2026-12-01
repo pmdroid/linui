@@ -258,7 +258,7 @@ struct IssueDetailContent: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(Capsule()
-                            .fill(selected == candidate ? Color.white.opacity(0.10) : Color.clear))
+                            .fill(selected == candidate ? LinUITheme.selectedFill : Color.clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

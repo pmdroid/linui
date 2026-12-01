@@ -264,7 +264,9 @@ struct InboxToolbarButtons: View {
     }
 }
 
-/// Undo and error messages at the bottom of the window.
+/// Undo and error messages at the bottom of the window. They float over the
+/// list rows, so they draw on an opaque theme surface (`LinUITheme.banner`)
+/// that is light in Light mode and dark in Dark mode.
 struct InboxBanners: View {
     var undo: ArchiveUndo?
     var failure: InboxActionFailure?
@@ -276,14 +278,14 @@ struct InboxBanners: View {
             if let failure {
                 banner(
                     systemImage: "exclamationmark.triangle.fill",
-                    tint: .orange,
+                    tint: LinUITheme.warning,
                     message: failure.message
                 ) {
                     Button("Dismiss", action: onDismissFailure)
                 }
             }
             if let undo {
-                banner(systemImage: "archivebox", tint: .secondary, message: undo.message) {
+                banner(systemImage: "archivebox", tint: LinUITheme.secondaryText, message: undo.message) {
                     Button("Undo", action: onUndo)
                         .help("Undo archive (⌃⌘Z)")
                 }
@@ -312,7 +314,7 @@ struct InboxBanners: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: 520)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.card))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinUITheme.banner))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(LinUITheme.hairline, lineWidth: 1)

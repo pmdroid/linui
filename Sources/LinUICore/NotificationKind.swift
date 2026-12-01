@@ -124,7 +124,7 @@ public enum NotificationKind: String, Equatable, Sendable, Codable, CaseIterable
     }
 }
 
-public enum NotificationTint: String, Equatable, Sendable {
+public enum NotificationTint: String, Equatable, Sendable, CaseIterable {
     case blue
     case gray
     case yellow

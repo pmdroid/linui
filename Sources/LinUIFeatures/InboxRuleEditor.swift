@@ -27,7 +27,6 @@ struct InboxRuleEditor: View {
                 }
         }
         .frame(minWidth: 460, minHeight: 520)
-        .preferredColorScheme(.dark)
     }
 
     private var form: some View {

@@ -1,36 +1,80 @@
 import LinUICore
 import SwiftUI
 
+/// The app's colors. Each one has a Light and a Dark value from
+/// `ThemePalette` and follows the appearance it is drawn in: the system
+/// appearance, or a view's `colorScheme`. `ThemePaletteTests` checks their
+/// contrast.
 enum LinUITheme {
-    static let window = Color(red: 0.086, green: 0.090, blue: 0.102)
-    static let sidebar = Color(red: 0.067, green: 0.071, blue: 0.082)
-    static let list = Color(red: 0.094, green: 0.098, blue: 0.114)
-    static let detail = Color(red: 0.102, green: 0.106, blue: 0.122)
-    static let selection = Color(red: 0.165, green: 0.188, blue: 0.345)
-    static let accent = Color(red: 0.369, green: 0.416, blue: 0.824)
-    static let unread = Color(red: 0.353, green: 0.541, blue: 0.980)
-    static let hairline = Color.white.opacity(0.08)
-    static let card = Color.white.opacity(0.05)
-    static let link = Color(red: 0.55, green: 0.62, blue: 1.0)
-    static let mention = Color(red: 0.62, green: 0.67, blue: 1.0)
-    static let mentionBackground = Color(red: 0.369, green: 0.416, blue: 0.824).opacity(0.24)
-    static let codeBackground = Color.white.opacity(0.08)
-    static let quoteBar = Color.white.opacity(0.18)
+    static let window = solid(\.window)
+    static let sidebar = solid(\.sidebar)
+    static let list = solid(\.list)
+    static let detail = solid(\.detail)
+    static let selection = solid(\.selection)
+    /// Undo and error banners: opaque, because they float over list rows.
+    static let banner = solid(\.banner)
+    /// Issue identifiers and other accent text.
+    static let accent = solid(\.accent)
+    /// Solid accent fills with white text on them.
+    static let accentFill = solid(\.accentFill)
+    static let unread = solid(\.unread)
+    static let link = solid(\.link)
+    static let mention = solid(\.mention)
+    /// Captions in the menu bar popover and banners. Darker than the
+    /// system's secondary label on Light, which is below 4.5:1 on white.
+    static let secondaryText = solid(\.secondaryText)
+    /// Error and warning text and icons.
+    static let warning = solid(\.warning)
+    static let hairline = layer(\.hairline)
+    static let card = layer(\.card)
+    static let hover = layer(\.hover)
+    static let tagFill = layer(\.tagFill)
+    static let selectedFill = layer(\.selectedFill)
+    static let mentionBackground = layer(\.mentionBackground)
+    static let codeBackground = layer(\.codeBackground)
+    static let quoteBar = layer(\.quoteBar)
+    static let diffFiller = layer(\.diffFiller)
 
     static func tint(_ tint: NotificationTint) -> Color {
-        switch tint {
-        case .blue: Color(red: 0.42, green: 0.56, blue: 0.98)
-        case .gray: Color(red: 0.62, green: 0.64, blue: 0.70)
-        case .yellow: Color(red: 0.95, green: 0.79, blue: 0.30)
-        case .purple: Color(red: 0.66, green: 0.52, blue: 0.95)
-        case .green: Color(red: 0.30, green: 0.72, blue: 0.51)
-        case .red: Color(red: 0.92, green: 0.40, blue: 0.40)
-        case .orange: Color(red: 0.95, green: 0.60, blue: 0.29)
-        }
+        Color(
+            light: ThemeColor(ThemePalette.light.tint(tint)),
+            dark: ThemeColor(ThemePalette.dark.tint(tint))
+        )
+    }
+
+    private static func solid(_ key: KeyPath<ThemePalette, SyntaxColor>) -> Color {
+        Color(
+            light: ThemeColor(ThemePalette.light[keyPath: key]),
+            dark: ThemeColor(ThemePalette.dark[keyPath: key])
+        )
+    }
+
+    private static func layer(_ key: KeyPath<ThemePalette, ThemeColor>) -> Color {
+        Color(light: ThemePalette.light[keyPath: key], dark: ThemePalette.dark[keyPath: key])
     }
 }
 
 extension Color {
+    /// A color that resolves to `light` or `dark` for the appearance it is
+    /// drawn in, including a forced `colorScheme` and high-contrast modes.
+    /// SwiftUI has no public dynamic color, so this wraps the platform's
+    /// (`NSColor`/`UIColor` come in through `import SwiftUI`; this file is the
+    /// only one in LinUIFeatures that names them).
+    init(light: ThemeColor, dark: ThemeColor) {
+        #if os(macOS)
+            let dynamic = NSColor(name: nil) { appearance in
+                let match = appearance.bestMatch(from: [.aqua, .darkAqua])
+                return NSColor(theme: match == .darkAqua ? dark : light)
+            }
+            self.init(nsColor: dynamic)
+        #else
+            let dynamic = UIColor { traits in
+                UIColor(theme: traits.userInterfaceStyle == .dark ? dark : light)
+            }
+            self.init(uiColor: dynamic)
+        #endif
+    }
+
     init?(hex: String) {
         var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.hasPrefix("#") {
@@ -45,3 +89,27 @@ extension Color {
         self.init(red: red, green: green, blue: blue)
     }
 }
+
+#if os(macOS)
+    extension NSColor {
+        convenience init(theme color: ThemeColor) {
+            self.init(
+                srgbRed: CGFloat(color.rgb.red),
+                green: CGFloat(color.rgb.green),
+                blue: CGFloat(color.rgb.blue),
+                alpha: CGFloat(color.opacity)
+            )
+        }
+    }
+#else
+    extension UIColor {
+        convenience init(theme color: ThemeColor) {
+            self.init(
+                red: CGFloat(color.rgb.red),
+                green: CGFloat(color.rgb.green),
+                blue: CGFloat(color.rgb.blue),
+                alpha: CGFloat(color.opacity)
+            )
+        }
+    }
+#endif

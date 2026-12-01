@@ -92,11 +92,11 @@ extension LinkedPullRequest.Status {
     var tint: Color {
         switch self {
         case .open:
-            Color(red: 0.30, green: 0.72, blue: 0.45)
+            LinUITheme.tint(.green)
         case .merged:
-            Color(red: 0.60, green: 0.45, blue: 0.90)
+            LinUITheme.tint(.purple)
         case .closed:
-            Color(red: 0.90, green: 0.35, blue: 0.35)
+            LinUITheme.tint(.red)
         case .draft, .unknown:
             .secondary
         }

@@ -183,7 +183,7 @@ private struct PatchLineText: View {
 }
 
 enum PatchColors {
-    static let filler = Color.white.opacity(0.02)
+    static let filler = LinUITheme.diffFiller
 
     /// Row tints from the highlight palette, whose token colors are checked
     /// for contrast against exactly these backgrounds in light and dark mode.

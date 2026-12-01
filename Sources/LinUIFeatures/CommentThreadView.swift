@@ -106,7 +106,7 @@ struct CommentThreadView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color(red: 0.30, green: 0.72, blue: 0.45))
+                    .foregroundStyle(LinUITheme.tint(.green))
                 Text(resolvedText)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
