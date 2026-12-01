@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Person: Equatable, Sendable, Hashable {
+public struct Person: Equatable, Sendable, Hashable, Codable {
     public var id: String
     public var displayName: String
     public var avatarURL: URL?
@@ -70,7 +70,7 @@ public enum InboxCategory: String, Equatable, Sendable, Codable, CaseIterable {
 }
 
 /// One piece of text inside a notification: a comment, its parent, or a project update.
-public struct MessageBody: Equatable, Sendable {
+public struct MessageBody: Equatable, Sendable, Codable {
     public var author: Person?
     /// Markdown source as Linear sends it.
     public var body: String
@@ -90,7 +90,7 @@ public struct MessageBody: Equatable, Sendable {
 }
 
 /// The full content Linear attaches to a notification.
-public struct NotificationMessage: Equatable, Sendable {
+public struct NotificationMessage: Equatable, Sendable, Codable {
     /// The comment that triggered the notification, or the comment that was reacted to.
     public var comment: MessageBody?
     /// The comment `comment` replies to, when it is part of a thread.
@@ -120,7 +120,7 @@ public struct NotificationMessage: Equatable, Sendable {
     }
 }
 
-public struct InboxItem: Equatable, Sendable, Identifiable {
+public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
     public var id: String
     public var type: String
     public var category: InboxCategory

@@ -28,16 +28,7 @@ public struct RootView: View {
                     session.browseSampleWorkspace()
                 }
             case .signedIn:
-                MainWindow(
-                    sync: .linear(tokenStore: session.tokenStore),
-                    replies: .linear(tokenStore: session.tokenStore),
-                    issues: .linear(tokenStore: session.tokenStore),
-                    reviews: github.map { ReviewQueueSync.live(
-                        github: $0.tokenStore,
-                        linear: session.tokenStore
-                    ) },
-                    isAppActive: isAppActive
-                )
+                SignedInWindow(session: session, github: github, isAppActive: isAppActive)
             case .sampleWorkspace:
                 MainWindow(sync: .sample(), isAppActive: isAppActive)
             }
@@ -50,6 +41,49 @@ public struct RootView: View {
         // Notification links (linui://inbox/<id>) go to the open window instead
         // of opening a second one. MainWindow selects the row.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+    }
+}
+
+/// The signed-in inbox, drawn from the offline cache first so a launch
+/// without network still shows the last inbox and opened issues. Reading the
+/// cache is local and quick; the first poll then reconciles it.
+struct SignedInWindow: View {
+    let session: AuthSession
+    let github: GitHubConnection?
+    let isAppActive: Bool
+
+    @State private var isRestored = false
+    @State private var snapshot: WorkspaceSnapshot?
+
+    var body: some View {
+        if isRestored {
+            MainWindow(
+                sync: .linear(
+                    tokenStore: session.tokenStore,
+                    initialItems: snapshot?.items ?? [],
+                    cache: session.cache
+                ),
+                replies: .linear(tokenStore: session.tokenStore),
+                issues: .linear(
+                    tokenStore: session.tokenStore,
+                    restored: snapshot.map { Array($0.issues.values) } ?? [],
+                    cache: session.cache
+                ),
+                reviews: github.map { ReviewQueueSync.live(
+                    github: $0.tokenStore,
+                    linear: session.tokenStore
+                ) },
+                isAppActive: isAppActive
+            )
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(LinUITheme.window)
+                .task {
+                    snapshot = await session.cache?.restore()
+                    isRestored = true
+                }
+        }
     }
 }
 

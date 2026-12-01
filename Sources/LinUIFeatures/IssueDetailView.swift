@@ -5,12 +5,20 @@ import SwiftUI
 extension IssueDetailStore {
     /// Loads issues from Linear with the signed-in user's token.
     /// `AuthorizedTransport` adds the bearer token and refreshes it on a 401.
+    /// `restored` issues come from the offline cache, and `cache` keeps each
+    /// fetched issue for the next launch.
     static func linear(
         tokenStore: TokenStore,
-        transport: any HTTPTransport = URLSessionTransport()
+        transport: any HTTPTransport = URLSessionTransport(),
+        restored: [IssueDetail] = [],
+        cache: WorkspaceCacheSync? = nil
     ) -> IssueDetailStore {
         let authorized = AuthorizedTransport(tokenStore: tokenStore, base: transport)
-        return IssueDetailStore(fetcher: LinearIssueDetailFetcher(transport: authorized))
+        return IssueDetailStore(
+            fetcher: LinearIssueDetailFetcher(transport: authorized),
+            restored: restored,
+            persistence: cache
+        )
     }
 }
 
