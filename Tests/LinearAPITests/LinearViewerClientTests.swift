@@ -108,7 +108,11 @@ struct LinearViewerClientTests {
     }
 
     private var tokens: OAuthTokens {
-        OAuthTokens(accessToken: "access-1", refreshToken: "refresh-1", expiresAt: now.addingTimeInterval(86400))
+        OAuthTokens(
+            accessToken: "access-1",
+            refreshToken: "refresh-1",
+            expiresAt: now.addingTimeInterval(86400)
+        )
     }
 
     private func makeStore(http: FakeHTTP, persistence: InMemoryTokenPersistence) -> TokenStore {

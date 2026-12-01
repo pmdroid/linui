@@ -1,8 +1,10 @@
 import Foundation
 import LinearAPI
+import LinUICore
 import Observation
 
-/// Which screen the app shows, driven by the `TokenStore`.
+/// Which screen the app shows, driven by the `TokenStore`, plus the
+/// signed-in account for the Settings window.
 @MainActor
 @Observable
 public final class AuthSession {
@@ -19,11 +21,35 @@ public final class AuthSession {
     public private(set) var state: State = .restoring
     /// One line for the welcome screen, such as why the user was signed out.
     public private(set) var notice: String?
+    /// The signed-in user and workspace, or the sample account. Nil while
+    /// loading, after a failed load, and when signed out.
+    public private(set) var account: LinearAccount?
+    /// Why the account couldn't be loaded, for the Settings window.
+    public private(set) var accountError: String?
+    public private(set) var isLoadingAccount = false
+    public private(set) var isSigningOut = false
 
     public let tokenStore: TokenStore
+    private let accountFetcher: any AccountFetching
+    private let localData: LocalAccountData
+    private let defaults: UserDefaults
 
-    public init(tokenStore: TokenStore) {
+    /// - Parameters:
+    ///   - accountFetcher: loads the viewer. Nil asks Linear with the
+    ///     store's token.
+    ///   - localData: what sign-out deletes besides the Keychain item.
+    public init(
+        tokenStore: TokenStore,
+        accountFetcher: (any AccountFetching)? = nil,
+        localData: LocalAccountData = .standard(),
+        defaults: UserDefaults = .standard
+    ) {
         self.tokenStore = tokenStore
+        self.accountFetcher = accountFetcher ?? LinearViewerClient(
+            transport: AuthorizedTransport(tokenStore: tokenStore, base: URLSessionTransport())
+        )
+        self.localData = localData
+        self.defaults = defaults
     }
 
     /// Restores the saved sign-in, then follows sign-outs until cancelled.
@@ -38,7 +64,11 @@ public final class AuthSession {
             state = .signedOut
             notice = "LinUI couldn't read the saved sign-in from the Keychain."
         }
+        if state == .signedIn {
+            Task { await loadAccount() }
+        }
         for await reason in tokenStore.signOuts where reason == .refreshRejected {
+            purgeLocalData()
             state = .signedOut
             notice = "Your Linear session ended. Sign in again."
         }
@@ -46,21 +76,67 @@ public final class AuthSession {
 
     /// Sign Out also leaves the sample workspace.
     public var canSignOut: Bool {
-        state == .signedIn || state == .sampleWorkspace
+        (state == .signedIn || state == .sampleWorkspace) && !isSigningOut
     }
 
-    /// Revokes the grant at Linear, clears the Keychain item and returns to
-    /// the welcome screen. With no account signed in, it only does the last.
+    /// Asks Linear for the signed-in user and workspace. Settings calls it
+    /// again to retry after a failure.
+    public func loadAccount() async {
+        guard state == .signedIn, !isLoadingAccount else {
+            return
+        }
+        isLoadingAccount = true
+        accountError = nil
+        defer { isLoadingAccount = false }
+        do {
+            let loaded = try await accountFetcher.fetchAccount()
+            guard state == .signedIn else {
+                return
+            }
+            account = loaded
+        } catch {
+            guard state == .signedIn else {
+                return
+            }
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            accountError = "Couldn't load your Linear account. \(reason)"
+        }
+    }
+
+    /// Revokes the grant at Linear, clears the Keychain item, deletes cached
+    /// account data and returns to the welcome screen. With no account signed
+    /// in, it skips the revoke.
     public func signOut() async {
+        guard !isSigningOut else {
+            return
+        }
+        isSigningOut = true
+        defer { isSigningOut = false }
         let revoked = await tokenStore.signOut()
+        let leftovers = purgeLocalData()
         state = .signedOut
-        notice = revoked
-            ? nil
-            : "Signed out on this Mac. Linear couldn't be reached to revoke the session."
+        if !revoked {
+            notice = "Signed out on this Mac. Linear couldn't be reached to revoke the session."
+        } else if !leftovers.isEmpty {
+            notice = "Signed out, but some cached files couldn't be deleted."
+        } else {
+            notice = nil
+        }
     }
 
     public func browseSampleWorkspace() {
         notice = nil
+        accountError = nil
+        account = .sample
         state = .sampleWorkspace
+    }
+
+    /// Drops the in-memory account and everything `localData` lists.
+    @discardableResult
+    private func purgeLocalData() -> [URL] {
+        account = nil
+        accountError = nil
+        URLCache.shared.removeAllCachedResponses()
+        return localData.purge(defaults: defaults)
     }
 }
