@@ -53,6 +53,10 @@ public struct PullRequestFile: Equatable, Sendable, Identifiable {
     public var additions: Int
     public var deletions: Int
     public var patch: String?
+    /// The old path of a `renamed` or `copied` file.
+    public var previousFilename: String?
+    /// The file's blob SHA at the head commit. It changes when the file does.
+    public var sha: String?
 
     public var id: String {
         filename
@@ -63,13 +67,17 @@ public struct PullRequestFile: Equatable, Sendable, Identifiable {
         status: String,
         additions: Int,
         deletions: Int,
-        patch: String?
+        patch: String?,
+        previousFilename: String? = nil,
+        sha: String? = nil
     ) {
         self.filename = filename
         self.status = status
         self.additions = additions
         self.deletions = deletions
         self.patch = patch
+        self.previousFilename = previousFilename
+        self.sha = sha
     }
 }
 
@@ -101,7 +109,9 @@ public enum PullRequestFilesDecoder {
                 status: $0.status,
                 additions: $0.additions,
                 deletions: $0.deletions,
-                patch: $0.patch
+                patch: $0.patch,
+                previousFilename: $0.previousFilename,
+                sha: $0.sha
             )
         }
     }
@@ -113,6 +123,13 @@ private struct WireFile: Decodable {
     var additions: Int
     var deletions: Int
     var patch: String?
+    var previousFilename: String?
+    var sha: String?
+
+    enum CodingKeys: String, CodingKey {
+        case filename, status, additions, deletions, patch, sha
+        case previousFilename = "previous_filename"
+    }
 }
 
 private func githubStaticURL(_ string: String) -> URL {

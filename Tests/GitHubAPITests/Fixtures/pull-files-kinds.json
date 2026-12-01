@@ -1,0 +1,38 @@
+[
+  {
+    "sha": "b1",
+    "filename": "Sources/New/Name.swift",
+    "status": "renamed",
+    "additions": 1,
+    "deletions": 1,
+    "changes": 2,
+    "blob_url": "https://github.com/northwind/atlas-sync/blob/9f3c2e1/Sources/New/Name.swift",
+    "patch": "@@ -1,2 +1,2 @@\n-struct OldName {}\n+struct NewName {}\n // end",
+    "previous_filename": "Sources/Old/Name.swift"
+  },
+  {
+    "sha": "b2",
+    "filename": "Docs/moved.md",
+    "status": "renamed",
+    "additions": 0,
+    "deletions": 0,
+    "changes": 0,
+    "previous_filename": "moved.md"
+  },
+  {
+    "sha": "b3",
+    "filename": "Resources/logo.png",
+    "status": "added",
+    "additions": 0,
+    "deletions": 0,
+    "changes": 0
+  },
+  {
+    "sha": "b4",
+    "filename": "Tests/Fixtures/huge.json",
+    "status": "modified",
+    "additions": 5200,
+    "deletions": 4100,
+    "changes": 9300
+  }
+]
