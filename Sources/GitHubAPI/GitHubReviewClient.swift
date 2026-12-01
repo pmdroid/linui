@@ -5,7 +5,10 @@ import LinUICore
     import FoundationNetworking
 #endif
 
-/// Loads both Reviews tabs from GitHub's search API.
+/// Loads both Reviews tabs from GitHub's search API, plus
+/// `user-review-requested:@me` to tell personal review requests from team
+/// ones. A failed or partial third search doesn't fail the poll: the
+/// requests just stay unclassified (`directReviewRequested` is nil).
 ///
 /// Each tab pages through `GET /search/issues` 100 results at a time, up to
 /// GitHub's 1,000-result cap. The first page of a complete result keeps its
@@ -22,7 +25,8 @@ public actor GitHubReviewClient: ReviewFetching {
     private let transport: any HTTPTransport
     private let base: URL
     private let now: @Sendable () -> Date
-    private var cache: [ReviewTab: CachedSearch] = [:]
+    /// Keyed by search query.
+    private var cache: [String: CachedSearch] = [:]
 
     public init(
         transport: any HTTPTransport,
@@ -38,9 +42,11 @@ public actor GitHubReviewClient: ReviewFetching {
         var meter = RequestMeter()
         let requested: SearchOutcome
         let authored: SearchOutcome
+        let direct: SearchOutcome?
         do {
-            requested = try await search(.reviewRequested, meter: &meter)
-            authored = try await search(.authored, meter: &meter)
+            requested = try await search(PullRequestSearch.query(for: .reviewRequested), meter: &meter)
+            authored = try await search(PullRequestSearch.query(for: .authored), meter: &meter)
+            direct = try await directSearch(meter: &meter)
         } catch GitHubTokenStoreError.notConnected {
             cache = [:]
             throw ReviewFetchError.notConnected
@@ -48,10 +54,25 @@ public actor GitHubReviewClient: ReviewFetching {
         return ReviewFetchResult(
             reviewRequested: requested.pullRequests,
             authored: authored.pullRequests,
+            directReviewRequested: direct.flatMap { $0.isComplete ? Set($0.pullRequests.map(\.key)) : nil },
             budget: meter.budget,
             requestCount: meter.count,
+            // The direct list is a subset of the review-requested one, and the
+            // queue is rebuilt on every poll, so it doesn't count as a change.
             changed: requested.changed || authored.changed
         )
+    }
+
+    /// Nil when GitHub answered with an error: the poll still shows the
+    /// list, without telling team requests apart.
+    private func directSearch(meter: inout RequestMeter) async throws -> SearchOutcome? {
+        do {
+            return try await search(PullRequestSearch.directReviewQuery, meter: &meter)
+        } catch GitHubTokenStoreError.notConnected {
+            throw GitHubTokenStoreError.notConnected
+        } catch is ReviewFetchError {
+            return nil
+        }
     }
 
     /// Forgets saved `ETag`s, for example after the GitHub account changes.
@@ -60,19 +81,20 @@ public actor GitHubReviewClient: ReviewFetching {
     }
 
     private func search(
-        _ tab: ReviewTab,
+        _ query: String,
         meter: inout RequestMeter
     ) async throws -> SearchOutcome {
-        let cached = cache[tab]
+        let cached = cache[query]
         var pullRequests: [ReviewPullRequest] = []
         var keys = Set<PullRequestKey>()
         var firstETag: String?
         var incomplete = false
+        var capped = false
         var page = 1
         while true {
             let etag = page == 1 ? cached?.etag : nil
             guard let request = PullRequestSearch.request(
-                for: tab,
+                query: query,
                 page: page,
                 etag: etag,
                 base: base
@@ -83,7 +105,11 @@ public actor GitHubReviewClient: ReviewFetching {
             let headers = response.stringHeaders
             meter.record(headers)
             if response.statusCode == 304, let cached, etag != nil {
-                return SearchOutcome(pullRequests: cached.pullRequests, changed: false)
+                return SearchOutcome(
+                    pullRequests: cached.pullRequests,
+                    changed: false,
+                    isComplete: cached.isComplete
+                )
             }
             try check(status: response.statusCode, headers: headers, data: data)
             let result: PullRequestSearchPage
@@ -99,6 +125,7 @@ public actor GitHubReviewClient: ReviewFetching {
             for pullRequest in result.pullRequests where keys.insert(pullRequest.key).inserted {
                 pullRequests.append(pullRequest)
             }
+            capped = capped || result.totalCount > PullRequestSearch.maxResults
             let reachable = min(result.totalCount, PullRequestSearch.maxResults)
             if result.itemCount == 0 || page * PullRequestSearch.pageSize >= reachable {
                 break
@@ -107,8 +134,10 @@ public actor GitHubReviewClient: ReviewFetching {
         }
         // An incomplete search (GitHub timed out) is not cached, so the next
         // poll asks again instead of getting a 304 for a partial list.
-        cache[tab] = incomplete ? nil : firstETag.map { CachedSearch(etag: $0, pullRequests: pullRequests) }
-        return SearchOutcome(pullRequests: pullRequests, changed: true)
+        cache[query] = incomplete ? nil : firstETag.map {
+            CachedSearch(etag: $0, pullRequests: pullRequests, isComplete: !capped)
+        }
+        return SearchOutcome(pullRequests: pullRequests, changed: true, isComplete: !incomplete && !capped)
     }
 
     private func check(status: Int, headers: [String: String], data: Data) throws {
@@ -136,11 +165,16 @@ public actor GitHubReviewClient: ReviewFetching {
 private struct CachedSearch: Sendable {
     var etag: String
     var pullRequests: [ReviewPullRequest]
+    /// False when the search hit GitHub's 1,000-result cap.
+    var isComplete: Bool
 }
 
 private struct SearchOutcome {
     var pullRequests: [ReviewPullRequest]
     var changed: Bool
+    /// False when GitHub timed out or the results passed the 1,000 cap, so
+    /// the list may miss pull requests.
+    var isComplete: Bool
 }
 
 private struct RequestMeter {
