@@ -77,7 +77,18 @@ public enum InboxDebugExporter {
         fields["items"] = .array(bundle.items)
         let redacted = DebugRedactor(hashPersonalData: input.options.hashPersonalData)
             .redact(.object(fields))
-        return try String(decoding: redacted.encoded(), as: UTF8.self)
+        // JSONEncoder writes UTF-8.
+        return try String(bytes: redacted.encoded(), encoding: .utf8) ?? ""
+    }
+
+    /// Ids of every row in the responses' raw nodes. The app re-fetches
+    /// when a row to export isn't among them.
+    public static func nodeIDs(in responses: [CapturedInboxResponse]) -> Set<String> {
+        var ids: Set<String> = []
+        for (index, response) in responses.enumerated() {
+            ids.formUnion(ParsedPage(index: index + 1, response: response).nodes.keys)
+        }
+        return ids
     }
 
     // MARK: - Pieces
@@ -227,7 +238,9 @@ struct ParsedPage {
             redactedBody = redacted != json
             body = redactedBody ? try redacted.encoded() : response.body
         } else {
-            let text = String(decoding: response.body, as: UTF8.self)
+            // Latin-1 maps every byte, so a body that isn't UTF-8 is still scrubbed.
+            let text = String(bytes: response.body, encoding: .utf8)
+                ?? String(bytes: response.body, encoding: .isoLatin1) ?? ""
             let redacted = redactor.redact(text: text)
             redactedBody = redacted != text
             body = redactedBody ? Data(redacted.utf8) : response.body

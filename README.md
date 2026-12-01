@@ -145,7 +145,7 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 
 **LinUI → Settings…** (⌘,) has five tabs (the iPhone and iPad app has all but Agent). Choices are stored in `UserDefaults` and persist across launches.
 
-- **General**: **Open LinUI at login** (see Menu bar), **Appearance** (System, Light or Dark; `appearance.preference`, System by default), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
+- **General**: **Open LinUI at login** (see Menu bar), **Appearance** (System, Light or Dark; `appearance.preference`, System by default), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions). On macOS, **Developer** turns on debug capture and Missing data badges (`debug.developerMode`, off by default) and sets what debug exports may contain (see [docs/debug-export.md](docs/debug-export.md)).
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
 - **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
@@ -261,6 +261,10 @@ After every successful poll, `WorkspaceReconciler` (in `LinUICore`) works out th
 `IssueDetailStore` writes each issue it fetches and starts with the cached ones, so an opened issue draws offline and refreshes when the network answers.
 
 Each cache belongs to one workspace and its Linear user. When the account loads, the cache is told both (`workspace id/user id`, since the same person has a different user id in every workspace); a cache written for anyone else is deleted. Signing out of the workspace, a refused refresh token, and a launch that finds no saved sign-in for it all wipe it: every row is deleted and the store directory is removed. It also sits in the account directory that the sign-out purge deletes. A poll still in flight during sign-out writes nothing. The sample workspace is never cached.
+
+## Debug data export
+
+Some rows show placeholders instead of data: "Pull request", "Document" or the raw `type` as the title, "Linear" as the actor, no comment. To tell whether Linear left the data out or LinUI dropped it, right-click one or more rows and choose **Export Debug Data…** (or **Copy Debug Data** for one row), or choose **Help › Export Debug Bundle…** for the whole inbox. The zip holds, per row, the raw GraphQL node, the decoded `InboxItem`, the cached record, the display fields and a report of nil and fallback fields, plus the query document, app version, build SHA, macOS version and recent log lines. Tokens, `Authorization` headers and cookies are always removed; names and emails are hashed by default. Raw responses come from an in-memory capture buffer while Settings › General › Developer is on, and from a re-fetch otherwise. Details and the file layout: [docs/debug-export.md](docs/debug-export.md).
 
 ## Menu bar
 

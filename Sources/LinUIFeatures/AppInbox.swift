@@ -56,13 +56,15 @@ public final class AppInbox {
     /// the agent is on. Signed in only: nil in the sample workspace and
     /// exactly when `triage` is.
     public private(set) var guides: GuideSummaryCoordinator?
+    /// Inbox responses kept in memory only while Settings › Developer is on.
+    public let debugCapture: InboxResponseCapture
 
     @ObservationIgnored private let notifier: InboxNotifier?
     /// The GitHub account pull request heads and diffs are read with.
     @ObservationIgnored let githubTokens: GitHubTokenStore?
     /// Where Guides are kept by pull request head.
     @ObservationIgnored let guideStore: any GuideStore
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var followedState: AuthSession.State?
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
     /// Bumped on every scope change, so a slow cache restore for an old
@@ -103,6 +105,7 @@ public final class AppInbox {
         agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
         ruleSuggestions = MuteRuleSuggester(rules: rules, store: MuteRuleSuggestionStore(defaults: defaults))
         configuration = Self.configuration(from: defaults)
+        debugCapture = InboxResponseCapture(isEnabled: DebugPreferences.developerMode(in: defaults))
     }
 
     /// Restores the sign-in and starts following it. Call once at launch,
@@ -321,7 +324,8 @@ public final class AppInbox {
                 .linear(
                     tokenStore: workspace.tokenStore,
                     initialItems: restored?.items ?? [],
-                    cache: workspace.cache
+                    cache: workspace.cache,
+                    capture: debugCapture
                 ),
                 for: workspace
             )
@@ -422,6 +426,9 @@ public final class AppInbox {
     }
 
     private func applySettings() {
+        let capture = debugCapture
+        let developerMode = DebugPreferences.developerMode(in: defaults)
+        Task { await capture.setEnabled(developerMode) }
         let updated = Self.configuration(from: defaults)
         guard updated != configuration else {
             return

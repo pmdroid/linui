@@ -16,6 +16,12 @@ private let secrets = [
     "gho_LogLineToken1234567890abcd",
 ]
 
+/// Every byte as a character: a zip holds binary headers, and the secrets
+/// searched for are ASCII.
+private func text(_ data: Data) -> String {
+    String(bytes: data, encoding: .isoLatin1) ?? ""
+}
+
 struct InboxDebugExportTests {
     private let generatedAt = Date(timeIntervalSince1970: 1_800_000_000)
     private let app = DebugAppInfo(
@@ -66,7 +72,7 @@ struct InboxDebugExportTests {
         #expect(manifest["capture"]?["enabled"] == .bool(true))
         #expect(manifest["workspaceID"] == nil)
         let query = try #require(bundle.file("queries/LinUIInbox.graphql"))
-        #expect(String(decoding: query, as: UTF8.self) == LinearInboxClient.inboxQuery)
+        #expect(String(bytes: query, encoding: .utf8) == LinearInboxClient.inboxQuery)
     }
 
     @Test func multiItemExportKeepsSelectionOrder() throws {
@@ -158,6 +164,13 @@ struct InboxDebugExportTests {
         #expect(item["typename"] == .null)
     }
 
+    @Test func nodeIDsListEveryRowInTheResponses() throws {
+        let input = try makeInput(ids: [])
+        #expect(InboxDebugExporter.nodeIDs(in: input.responses)
+            == ["pr-only-id", "doc-only-id", "external-reviewer", "complete-issue"])
+        #expect(InboxDebugExporter.nodeIDs(in: []).isEmpty)
+    }
+
     @Test func newestResponseWins() throws {
         var input = try makeInput(ids: ["pr-only-id"])
         var refetched = try #require(input.responses.first)
@@ -172,14 +185,14 @@ struct InboxDebugExportTests {
 
     @Test func defaultExportHasNoTokensAuthorizationOrCookies() throws {
         let bundle = try InboxDebugExporter.bundle(makeInput(ids: ["complete-issue", "external-reviewer"]))
-        let archive = String(decoding: bundle.zipData(), as: UTF8.self)
+        let archive = text(bundle.zipData())
         for secret in secrets {
             #expect(!archive.contains(secret), "\(secret) leaked into the export")
         }
         for file in bundle.files {
-            let text = String(decoding: file.data, as: UTF8.self)
+            let content = text(file.data)
             for secret in secrets {
-                #expect(!text.contains(secret), "\(secret) leaked into \(file.path)")
+                #expect(!content.contains(secret), "\(secret) leaked into \(file.path)")
             }
         }
         let meta = try DebugJSON(data: #require(bundle.file("responses/01-meta.json")))
@@ -191,7 +204,7 @@ struct InboxDebugExportTests {
 
     @Test func namesAndEmailsAreHashedByDefault() throws {
         let bundle = try InboxDebugExporter.bundle(makeInput(ids: ["complete-issue", "external-reviewer"]))
-        let archive = String(decoding: bundle.zipData(), as: UTF8.self)
+        let archive = text(bundle.zipData())
         for personal in ["Maya Chen", "Octo Reviewer", "octo.reviewer@example.com", "maya.chen@example.com"] {
             #expect(!archive.contains(personal), "\(personal) wasn't hashed")
         }
@@ -209,7 +222,7 @@ struct InboxDebugExportTests {
         input.options = DebugExportOptions(hashPersonalData: false, includeWorkspaceID: true)
         input.workspaceID = "workspace-1"
         let bundle = try InboxDebugExporter.bundle(input)
-        let archive = String(decoding: bundle.zipData(), as: UTF8.self)
+        let archive = text(bundle.zipData())
         #expect(archive.contains("Maya Chen"))
         #expect(archive.contains("octo.reviewer@example.com"))
         for secret in secrets {
@@ -223,7 +236,7 @@ struct InboxDebugExportTests {
         var input = try makeInput(ids: ["pr-only-id"])
         input.options.hashPersonalData = false
         let body = try fixture("inbox-debug-export.json")
-        let clean = String(decoding: body, as: UTF8.self)
+        let clean = try #require(String(bytes: body, encoding: .utf8))
             .replacingOccurrences(of: "lin_oauth_8f2d0c9e1b7a4f6e", with: "a token")
             .replacingOccurrences(of: "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", with: "another")
         input.responses[0].body = Data(clean.utf8)

@@ -24,6 +24,9 @@ public final class InboxSync {
 
     /// Read, snooze, and archive for the same inbox the fetcher polls.
     public let actions: any InboxActionPerforming
+    /// Fetches the inbox again as raw responses, for debug exports. Nil for
+    /// the sample inbox, which has no Linear responses.
+    public let rawFetcher: (any InboxRawFetching)?
 
     private let fetcher: any InboxFetching
     private let clock: any PollClock
@@ -40,30 +43,41 @@ public final class InboxSync {
         actions: any InboxActionPerforming,
         clock: any PollClock = SystemPollClock(),
         initialItems: [InboxItem] = [],
-        cache: WorkspaceCacheSync? = nil
+        cache: WorkspaceCacheSync? = nil,
+        rawFetcher: (any InboxRawFetching)? = nil
     ) {
         self.fetcher = fetcher
         self.actions = actions
+        self.rawFetcher = rawFetcher
         self.clock = clock
         self.cache = cache
         items = initialItems
     }
 
     /// The signed-in user's Linear inbox. `AuthorizedTransport` adds the
-    /// bearer token and refreshes it on expiry or a 401.
+    /// bearer token and refreshes it on expiry or a 401. Every response
+    /// goes to `capture`, which keeps it only while Settings › Developer is on.
     public static func linear(
         tokenStore: TokenStore,
         transport: any HTTPTransport = URLSessionTransport(),
         initialItems: [InboxItem] = [],
-        cache: WorkspaceCacheSync? = nil
+        cache: WorkspaceCacheSync? = nil,
+        capture: InboxResponseCapture? = nil
     ) -> InboxSync {
         let authorized = AuthorizedTransport(tokenStore: tokenStore, base: transport)
+        let client = LinearInboxClient(transport: authorized, capture: capture)
         return InboxSync(
-            fetcher: LinearInboxClient(transport: authorized),
+            fetcher: client,
             actions: LinearInboxActions(transport: authorized),
             initialItems: initialItems,
-            cache: cache
+            cache: cache,
+            rawFetcher: client
         )
+    }
+
+    /// The offline cache this inbox writes to, if any.
+    public var workspaceCache: WorkspaceCacheSync? {
+        cache
     }
 
     /// The fictional Northwind inbox, polled like a real one. Read, snooze, and
@@ -157,6 +171,7 @@ public final class InboxSync {
             blockedUntil = retryAt
             status.phase = .rateLimited(retryAt: retryAt)
         case let .failed(_, message, retryAt):
+            DebugLog.pollFailed(message)
             status.phase = .failed(message: message, retryAt: retryAt)
         }
     }

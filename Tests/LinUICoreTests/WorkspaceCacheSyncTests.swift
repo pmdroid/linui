@@ -40,6 +40,18 @@ struct WorkspaceCacheSyncTests {
         #expect(stored?.items.first { $0.id == "a" }?.readAt == now)
     }
 
+    @Test func storedItemsReadsTheDiskForDebugExports() async {
+        let disk = InMemoryWorkspaceCache()
+        let sync = WorkspaceCacheSync(cache: disk, now: { [now] in now })
+        #expect(await sync.storedItems() == nil)
+        _ = await sync.restore()
+        #expect(await sync.storedItems() == [])
+        await sync.record(items: [cacheItem("a")])
+        #expect(await sync.storedItems()?.map(\.id) == ["a"])
+        await sync.wipe()
+        #expect(await sync.storedItems() == nil)
+    }
+
     @Test func signOutWipesEverythingAndDropsLateWrites() async {
         let disk = InMemoryWorkspaceCache()
         let sync = WorkspaceCacheSync(cache: disk, now: { [now] in now })
