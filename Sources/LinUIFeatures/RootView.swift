@@ -40,6 +40,9 @@ public struct RootView: View {
             }
         }
         .macWindowMinimumSize()
+        // Settings › General › Appearance on iOS. On macOS the app delegate
+        // applies it to every window with `AppAppearance`.
+        .preferredAppearance()
         // Notification and menu bar links (linui://inbox/<id>) go to the open
         // window instead of opening a second one. MainWindow selects the row.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
@@ -48,6 +51,7 @@ public struct RootView: View {
             .sheet(isPresented: $showsSettings) {
                 SettingsView(session: inbox.session)
                     .environment(inbox)
+                    .preferredAppearance()
             }
             .onChange(of: inbox.session.state) { (_: AuthSession.State, state: AuthSession.State) in
                 if state == .signedOut {

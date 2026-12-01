@@ -145,11 +145,13 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 
 **LinUI → Settings…** (⌘,) has five tabs (the iPhone and iPad app has all but Agent). Choices are stored in `UserDefaults` and persist across launches.
 
-- **General**: **Open LinUI at login** (see Menu bar), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
+- **General**: **Open LinUI at login** (see Menu bar), **Appearance** (System, Light or Dark; `appearance.preference`, System by default), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions).
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
 - **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
 - **Accounts**: every signed-in Linear workspace with its user and email, loaded with the `viewer` query by `LinearViewerClient`, **Show** to switch to it and **Sign Out…** for that workspace alone; **Add Workspace…**; and **Sign Out of All…** (see Workspaces and Tokens). Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
+
+On macOS, **Appearance** sets `NSApp.appearance` (`AppAppearance`, started by the app delegate before the first window draws), so every window follows it: the inbox and welcome window, Settings, pull request windows and the menu bar popover, whose window SwiftUI's `preferredColorScheme` doesn't reach. System clears it, so LinUI follows macOS when it switches. On iOS, `RootView` and the Settings sheet use `preferredColorScheme`. Diff highlighting reads the resulting `colorScheme`.
 
 ## GitHub sign-in
 

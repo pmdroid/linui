@@ -63,8 +63,9 @@ jobs:
       - name: Build
         run: mise run build
 
-      # ThemeAppearanceTests saves Light and Dark snapshots of the menu bar
-      # popover and the inbox banners here.
+      # ThemeAppearanceTests and AppAppearanceTests save Light and Dark
+      # snapshots here: the menu bar popover, the inbox banners and window,
+      # the welcome screen, and Settings › General.
       - name: Test
         env:
           LINUI_SNAPSHOT_DIR: ${{ github.workspace }}/snapshots

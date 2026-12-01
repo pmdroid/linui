@@ -100,8 +100,10 @@ public struct SettingsView: View {
     }
 #endif
 
-/// Poll intervals, inbox behaviour and, on macOS, Open at Login.
+/// Appearance, poll intervals, inbox behaviour and, on macOS, Open at Login.
 struct GeneralSettingsView: View {
+    @AppStorage(AppearancePreference.storageKey)
+    private var appearance = AppearancePreference.defaultValue
     @AppStorage(PollSettings.activeIntervalKey)
     private var activeSeconds = PollConfiguration.default.activeInterval
     @AppStorage(PollSettings.inactiveIntervalKey)
@@ -117,6 +119,7 @@ struct GeneralSettingsView: View {
             #if os(macOS)
                 startupSection
             #endif
+            appearanceSection
             Section {
                 Picker("While LinUI is active", selection: $activeSeconds) {
                     ForEach(PollConfiguration.activeIntervalChoices, id: \.self) { seconds in
@@ -141,6 +144,28 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var appearanceSection: some View {
+        Section {
+            Picker("Appearance", selection: $appearance) {
+                ForEach(AppearancePreference.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+            .pickerStyle(.segmented)
+        } footer: {
+            Text(appearanceFooter)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var appearanceFooter: String {
+        #if os(macOS)
+            "System follows Light or Dark in System Settings › Appearance, also while LinUI is open."
+        #else
+            "System follows Light or Dark in Settings › Display & Brightness."
+        #endif
     }
 
     #if os(macOS)
