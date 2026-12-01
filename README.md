@@ -79,11 +79,11 @@ The Review tab reads pull requests through GitHub, signed in with a GitHub App u
 
 ```
 Package.swift                 Swift package: libraries, tests, and the macOS app
-Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions
+Sources/LinUICore             Inbox models, bucket grouping, notification kinds, Markdown, sample workspace, poll scheduler, optimistic inbox actions, local notification planning
 Sources/LinearAPI             OAuth + PKCE, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON
 Sources/LinearGraphQL         macOS only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, inbox action commands, Settings
+Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, inbox action commands, local notifications, Settings
 Sources/LinUI                 macOS app entry point
 App/Info.plist                Bundle metadata for LinUI.app
 Config/oauth.example.json     Placeholder OAuth client IDs
@@ -132,7 +132,7 @@ Linear has no webhook for a user's inbox, so `PollScheduler` (in `LinUICore`) po
 | HTTP 429 or a `RATELIMITED` GraphQL error | the longest of `Retry-After`, the budget reset time, and an exponential backoff of 60 s doubling to 30 min |
 | A successful response says a budget is spent | the `X-RateLimit-*-Reset` time |
 
-Change both intervals under **Settings → General → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. `InboxDiff.newUnread` lists the rows a local notification should announce later. It stays empty on the first load. The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
+Change both intervals under **Settings → General → Check the inbox every**. Anything below 30 s counts as 30 s. `LinearInboxClient` reads `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity` on every response. The scheduler diffs each successful poll against the previous rows. Each successful poll also goes to local notifications (below). The sidebar footer shows "Synced 12s ago", or the retry time while rate limited.
 
 The scheduler takes a `PollClock`. Tests use a manual clock, so the backoff and hourly request count are checked without waiting.
 
@@ -209,6 +209,16 @@ Tomorrow and next week end at 9:00 local time. Next week means the coming Monday
 Every action changes the list and the sidebar's unread counts at once, then calls Linear. If the call fails, the row goes back to how it was and a banner shows the error. A poll that arrives while a call is still running keeps the local change on top. Once Linear confirms a change, the window asks for a poll right away (`refreshNow()`). A confirmed change also stays applied on top of the next two polls, so a poll that left before the mutation landed doesn't bring the old state back. `InboxController` in `LinUICore` holds this logic. Signed in, `LinearInboxActions` in `LinearAPI` sends the mutations through the same `AuthorizedTransport` as the inbox poll. It is hand-written like `LinearInboxClient`, because read, unread and snooze use the group-level `inboxNotificationUpdate`, which is not among the generated `LinearGraphQL` operations. The sample workspace keeps changes in `SampleInbox`, which also answers its polls, so an archived sample row stays archived.
 
 **Settings → Mark notifications as read when opened** (on by default) marks a row read when you select it. With the Unread filter on, the open row stays in the list after it is marked read.
+
+## Local notifications
+
+After every successful poll, `MainWindow` hands the polled rows and the poll's `InboxDiff` to `InboxNotifier`. A poll that changed nothing is skipped. Otherwise `NotificationPlanner` checks the rows against a ledger saved in `UserDefaults` (`notifications.ledger`, purged on sign-out). The first poll after install or sign-in only records what is already there. After that, a row gets at most one banner: it must be new, unread, not snoozed, no older than the newest row seen minus 10 minutes, and in a category that is switched on. The age check keeps old rows quiet when archiving newer ones pulls them into the first page. Rows are recorded even when their category is off, so turning it on later does not replay them. Each poll posts at most five banners, plus one summary banner for the rest. A banner is withdrawn when its row is read elsewhere.
+
+**Settings → Notifications** has a main switch and toggles for mentions, assignments, reviews, comments and replies, status changes, and other activity. `AlertCategory` picks the category from Linear's reason (`Notification.category`, such as `commentsAndReplies`), and from the row's `NotificationKind` when there is no reason it knows.
+
+A banner has **Mark read** and **Open**. Mark read goes through the window's `InboxController`, like the toolbar button, or straight to Linear when no window is open. Clicking the banner, or choosing Open, opens `linui://inbox/<notification id>`. The window selects that row in its own bucket, and waits for the next poll if the row is not loaded yet.
+
+Notifications need the app bundle. Run `mise run build` and open `build/LinUI.app`. A bare `swift run` has no bundle identifier, so notifications stay off. **Settings → Notifications → Send Test Notification** posts your newest unread row so you can try the actions.
 
 ## Issue detail
 

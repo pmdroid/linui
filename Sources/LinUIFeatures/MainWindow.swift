@@ -14,6 +14,8 @@ public struct MainWindow: View {
     private let isAppActive: Bool
 
     @Environment(\.scenePhase) private var scenePhase
+    /// Local notifications. Absent in previews.
+    @Environment(InboxNotifier.self) private var notifier: InboxNotifier?
     @AppStorage(PollSettings.activeIntervalKey)
     private var activeSeconds = PollConfiguration.default.activeInterval
     @AppStorage(PollSettings.inactiveIntervalKey)
@@ -25,6 +27,11 @@ public struct MainWindow: View {
     @State private var itemID: InboxItem.ID?
     @State private var filters = InboxFilters()
     @State private var customSnooze: CustomSnoozeRequest?
+    /// A notification's row that is not loaded yet; selected once a poll brings it.
+    @State private var pendingReveal: InboxItem.ID?
+    /// Set while a bucket change made by `reveal(_:)` is applied, so the bucket
+    /// change keeps that row selected instead of the bucket's first row.
+    @State private var revealedID: InboxItem.ID?
 
     /// - Parameters:
     ///   - sync: kept for the life of the window; later values passed on
@@ -60,7 +67,7 @@ public struct MainWindow: View {
     /// The body is split into small, separately typed pieces: as one modifier chain
     /// it was too large for the type checker to finish in time.
     public var body: some View {
-        polling(selectionTracking(actionChrome(splitView)))
+        notifications(polling(selectionTracking(actionChrome(splitView))))
             .preferredColorScheme(.dark)
             .background(LinUITheme.window)
             .frame(minWidth: 960, minHeight: 640)
@@ -137,6 +144,11 @@ public struct MainWindow: View {
     private func selectionTracking(_ content: some View) -> some View {
         content
             .onChange(of: bucketID) { (_: InboxBucketID, newBucket: InboxBucketID) in
+                if let revealed: InboxItem.ID = revealedID {
+                    revealedID = nil
+                    itemID = revealed
+                    return
+                }
                 itemID = visibleItems(in: newBucket).first?.id
             }
             .onChange(of: filters) { (_: InboxFilters, _: InboxFilters) in
@@ -172,6 +184,42 @@ public struct MainWindow: View {
             .onChange(of: inactiveSeconds) { (_: TimeInterval, _: TimeInterval) in
                 sync.updateConfiguration(configuration)
             }
+    }
+
+    /// Feeds each poll to local notifications and opens the row a banner points at.
+    private func notifications(_ content: some View) -> some View {
+        content
+            .onAppear {
+                notifier?.connect(controller: controller, actions: sync.actions)
+            }
+            .onChange(of: sync.status.lastSyncedAt) { (_: Date?, _: Date?) in
+                notifier?.didPoll(items: sync.items, diff: sync.lastDiff)
+            }
+            .onChange(of: controller.outline) { (_: InboxOutline, _: InboxOutline) in
+                if let pending: InboxItem.ID = pendingReveal {
+                    reveal(pending)
+                }
+            }
+            .onOpenURL { (url: URL) in
+                if case let .item(id)? = InboxDeepLink.target(from: url) {
+                    reveal(id)
+                }
+            }
+    }
+
+    /// Selects a notification's row in its own bucket. A row the window has
+    /// not loaded yet, as when the banner click opened the window, waits for a poll.
+    private func reveal(_ id: InboxItem.ID) {
+        guard let bucket: InboxBucketID = controller.outline.bucketID(containing: id) else {
+            pendingReveal = id
+            return
+        }
+        pendingReveal = nil
+        if bucket != bucketID {
+            revealedID = id
+            bucketID = bucket
+        }
+        itemID = id
     }
 
     /// A filter change can hide the open row. Stay near it instead of jumping to the top.

@@ -296,6 +296,16 @@ public struct InboxOutline: Equatable, Sendable {
         self.other = other
     }
 
+    /// The most specific bucket holding the row: its project, No project,
+    /// Reviews, or Other. Falls back to All, and nil when the row is gone.
+    public func bucketID(containing itemID: String) -> InboxBucketID? {
+        let specific = projects + [noProject, reviews, other].compactMap(\.self)
+        if let bucket = specific.first(where: { $0.items.contains { $0.id == itemID } }) {
+            return bucket.id
+        }
+        return all.items.contains { $0.id == itemID } ? .all : nil
+    }
+
     public func bucket(id: InboxBucketID) -> InboxBucket? {
         switch id {
         case .all:

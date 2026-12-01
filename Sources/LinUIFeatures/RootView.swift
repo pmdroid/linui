@@ -39,6 +39,9 @@ public struct RootView: View {
         .task {
             await session.run()
         }
+        // Notification links (linui://inbox/<id>) go to the open window instead
+        // of opening a second one. MainWindow selects the row.
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
     }
 }
 
