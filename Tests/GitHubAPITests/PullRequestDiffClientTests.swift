@@ -321,3 +321,48 @@ struct PullRequestReviewModelTests {
         }
     }
 }
+
+struct PullRequestCommitsTests {
+    @Test func decodesRecordedCommits() throws {
+        let commits = try PullRequestCommitsDecoder.decode(fixture("pull-commits.json"))
+
+        #expect(commits.count == 4)
+        #expect(commits[0].shortSHA == "f9fb722")
+        #expect(commits[0].headline == "Add the optional APNs push relay server")
+        #expect(commits[0].message.contains("Linear has no per-user inbox webhook"))
+        #expect(commits[0].authorLogin == "paws-helper[bot]")
+        #expect(commits[0].authoredAt == ISO8601DateFormatter().date(from: "2026-12-01T00:11:55Z"))
+        #expect(commits.map(\.headline)
+            .last == "Treat Linear's HTTP 400 RATELIMITED as a rate limit in the relay")
+    }
+
+    @Test func loadsEveryPageOfCommits() async throws {
+        let fake = FakeGitHub()
+        let pulls = "/repos/northwind/atlas-sync/pulls/1287"
+        try await fake.route("\(pulls)/commits?per_page=100", FakeGitHub.Reply(
+            status: 200,
+            body: fixture("pull-commits.json"),
+            headers: ["Link": "<https://api.github.com\(pulls)/commits?per_page=100&page=2>; rel=\"next\""]
+        ))
+        await fake.route("\(pulls)/commits?per_page=100&page=2", FakeGitHub.Reply(
+            status: 200,
+            body: Data(#"[{"sha": "abc1234def", "commit": {"message": "Last"}, "author": null}]"#.utf8)
+        ))
+        let client = PullRequestDiffClient(transport: fake)
+
+        let commits = try await client.commits(SamplePullRequest.ref)
+
+        #expect(commits.count == 5)
+        #expect(commits.last == PullRequestCommit(sha: "abc1234def", message: "Last"))
+        #expect(await fake.paths == ["\(pulls)/commits?per_page=100", "\(pulls)/commits?per_page=100&page=2"])
+        let request = try #require(await fake.requests.first)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func aMissingPullRequestFailsLikeTheDiff() async {
+        let client = PullRequestDiffClient(transport: FakeGitHub())
+        await #expect(throws: PullRequestLoadError.self) {
+            try await client.commits(SamplePullRequest.ref)
+        }
+    }
+}

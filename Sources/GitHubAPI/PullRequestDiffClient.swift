@@ -95,6 +95,15 @@ public struct PullRequestDiffClient: Sendable {
             throw .network(error.localizedDescription)
         }
     }
+
+    /// The pull request's commits, oldest first. The diff pane doesn't need
+    /// them; the Guide sends their messages to the agent. GitHub lists at
+    /// most 250 commits here.
+    public func commits(_ ref: PullRequestRef) async throws(PullRequestLoadError) -> [PullRequestCommit] {
+        let context = RequestContext(base: base, transport: transport, now: now)
+        return try await context.pages("\(ref.pullsPath)/commits", decode: PullRequestCommitsDecoder.decode)
+            .items
+    }
 }
 
 private struct PagedResult<Item: Sendable>: Sendable {
