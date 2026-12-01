@@ -121,7 +121,6 @@ public struct MainWindow: View {
                 firstItem: { firstItem(in: bucketID) }
             ))
             .focusedSceneValue(\.inboxSync, sync)
-            .preferredColorScheme(.dark)
             .background(LinUITheme.window)
             .macWindowMinimumSize()
     }

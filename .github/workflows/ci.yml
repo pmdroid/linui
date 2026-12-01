@@ -63,8 +63,20 @@ jobs:
       - name: Build
         run: mise run build
 
+      # ThemeAppearanceTests saves Light and Dark snapshots of the menu bar
+      # popover and the inbox banners here.
       - name: Test
+        env:
+          LINUI_SNAPSHOT_DIR: ${{ github.workspace }}/snapshots
         run: mise run test
+
+      - name: Upload Light and Dark snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appearance-snapshots
+          path: snapshots
+          if-no-files-found: warn
 
   ios:
     name: Build iOS app

@@ -158,7 +158,6 @@ struct PullRequestReviewScreen: View {
     private func windowed(_ content: some View) -> some View {
         content
             .navigationTitle(model.diff?.metadata.title ?? request.title)
-            .preferredColorScheme(.dark)
         #if os(macOS)
             .navigationSubtitle(request.title)
             .frame(minWidth: 900, minHeight: 560)

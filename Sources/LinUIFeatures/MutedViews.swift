@@ -253,7 +253,7 @@ struct MutedRuleCard: View {
                         .font(.caption2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .background(Capsule().fill(LinUITheme.tagFill))
                 }
             }
             if let rule {

@@ -82,7 +82,7 @@ struct IssueReviewView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(isSelected ? Color.white.opacity(0.12) : LinUITheme.card))
+            .background(Capsule().fill(isSelected ? LinUITheme.selectedFill : LinUITheme.card))
             .overlay {
                 Capsule().stroke(
                     isSelected ? LinUITheme.accent.opacity(0.6) : LinUITheme.hairline,

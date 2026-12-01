@@ -96,7 +96,6 @@ public struct SettingsView: View {
                     }
                 }
             }
-            .preferredColorScheme(.dark)
         }
     }
 #endif

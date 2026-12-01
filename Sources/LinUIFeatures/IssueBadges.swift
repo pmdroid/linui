@@ -53,7 +53,7 @@ struct PriorityIcon: View {
         switch priority {
         case 1:
             Image(systemName: "exclamationmark.square.fill")
-                .foregroundStyle(Color(red: 0.95, green: 0.45, blue: 0.25))
+                .foregroundStyle(LinUITheme.tint(.orange))
         case 2 ... 4:
             Image(systemName: "cellularbars", variableValue: Double(5 - priority) / 3)
                 .foregroundStyle(.secondary)

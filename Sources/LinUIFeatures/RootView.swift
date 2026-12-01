@@ -37,7 +37,6 @@ public struct RootView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
         .macWindowMinimumSize()
         // Notification and menu bar links (linui://inbox/<id>) go to the open
         // window instead of opening a second one. MainWindow selects the row.
