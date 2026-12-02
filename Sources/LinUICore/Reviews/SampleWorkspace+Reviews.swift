@@ -126,7 +126,8 @@ public extension SampleWorkspace {
         projectID: String,
         projectName: String
     ) -> PullRequestLink {
-        PullRequestLink(
+        let detail = detail(forIssueID: issueID)
+        return PullRequestLink(
             key: PullRequestKey(owner: "northwind", repo: repo, number: number),
             issue: LinkedIssue(
                 id: issueID,
@@ -134,7 +135,9 @@ public extension SampleWorkspace {
                 title: title,
                 url: URL(string: "https://linear.app/northwind/issue/\(identifier)"),
                 projectID: projectID,
-                projectName: projectName
+                projectName: projectName,
+                priority: detail?.priority,
+                priorityLabel: detail?.priorityLabel
             )
         )
     }

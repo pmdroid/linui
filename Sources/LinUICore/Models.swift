@@ -137,6 +137,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
     public var message: NotificationMessage
     public var issueID: String?
     public var issueIdentifier: String?
+    public var priority: Int?
+    public var priorityLabel: String?
     public var projectID: String?
     public var projectName: String?
     /// Linear's project color, a hex string such as `#5E6AD2`.
@@ -174,6 +176,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         message: NotificationMessage = NotificationMessage(),
         issueID: String? = nil,
         issueIdentifier: String? = nil,
+        priority: Int? = nil,
+        priorityLabel: String? = nil,
         projectID: String? = nil,
         projectName: String? = nil,
         projectColor: String? = nil,
@@ -201,6 +205,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         self.message = message
         self.issueID = issueID
         self.issueIdentifier = issueIdentifier
+        self.priority = priority
+        self.priorityLabel = priorityLabel
         self.projectID = projectID
         self.projectName = projectName
         self.projectColor = projectColor

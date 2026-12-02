@@ -108,6 +108,8 @@
             "__typename": "Issue",
             "id": "issue-9",
             "identifier": "ENG-9",
+            "priority": 0,
+            "priorityLabel": "No priority",
             "title": "New enum values decode as unknown",
             "url": "https://linear.app/issue/ENG-9",
             "project": null,

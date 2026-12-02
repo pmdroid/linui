@@ -10,6 +10,12 @@ struct ReviewsListView: View {
     var status: ReviewSyncStatus?
     @Binding var tab: ReviewTab
     @Binding var rowID: ReviewRow.ID?
+    @Binding var grouping: InboxGrouping
+    @Binding var filter: InboxFilter
+    var presentation: InboxSectionPresentation
+    var onMarkRead: ([ReviewRow]) -> Void
+    var onOpen: (ReviewRow.ID) -> Void
+    @State private var picks = InboxMultiSelection()
     /// GitHub sign-in, for the connect prompt. Absent in previews.
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
 
@@ -24,7 +30,7 @@ struct ReviewsListView: View {
     }
 
     private var rows: [ReviewRow] {
-        queue.rows(for: tab)
+        queue.rows(for: tab).filter { filter == .all || $0.isUnread }
     }
 
     private var header: some View {
@@ -45,6 +51,14 @@ struct ReviewsListView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            HStack {
+                Spacer()
+                MarkAllReadButton(unread: rows.filter(\.isUnread).count) {
+                    onMarkRead(rows.filter(\.isUnread))
+                }
+                InboxFilterPicker(filter: $filter)
+                InboxGroupingPicker(grouping: $grouping)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -66,6 +80,43 @@ struct ReviewsListView: View {
         }
     }
 
+    private var emptyTitle: String {
+        tab == .reviewRequested ? "No reviews waiting" : "No open pull requests"
+    }
+
+    private var emptyDetail: String {
+        tab == .reviewRequested ? "Nobody is waiting on your review." : "You have no open pull requests."
+    }
+
+    private var sections: [InboxSection<ReviewRow>] {
+        grouping.sections(
+            rows,
+            key: { grouping.key(for: $0) },
+            unread: \.isUnread,
+            date: \.pullRequest.updatedAt
+        )
+    }
+
+    private var selection: Binding<Set<ReviewRow.ID>> {
+        let order = sections.filter { presentation.expansion($0.id).wrappedValue }
+            .flatMap(\.rows).map(\.id)
+        return Binding {
+            picks.ids(open: rowID).intersection(order)
+        } set: { ids in
+            let previous = rowID
+            let open = picks.update(to: ids, open: previous, order: order)
+            rowID = open
+            if let open, open != previous, ids.count == 1 {
+                Task { onOpen(open) }
+            }
+        }
+    }
+
+    private func reviewRow(_ row: ReviewRow) -> some View {
+        ReviewRowView(row: row)
+            .tag(row.id)
+    }
+
     @ViewBuilder
     private var content: some View {
         if status == .notConnected {
@@ -85,17 +136,30 @@ struct ReviewsListView: View {
             }
         } else if rows.isEmpty {
             ContentUnavailableView(
-                tab == .reviewRequested ? "No reviews waiting" : "No open pull requests",
+                filter == .unread ? "All caught up" : emptyTitle,
                 systemImage: "checkmark.circle",
-                description: Text(tab == .reviewRequested
-                    ? "Nobody is waiting on your review."
-                    : "You have no open pull requests.")
+                description: Text(filter == .unread ? "No unread pull requests here." : emptyDetail)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(rows, selection: $rowID) { row in
-                ReviewRowView(row: row)
-                    .tag(row.id)
+            List(selection: selection) {
+                if grouping == .none {
+                    ForEach(rows, content: reviewRow)
+                } else {
+                    ForEach(sections) { section in
+                        Section {
+                            if presentation.expansion(section.id).wrappedValue {
+                                ForEach(section.rows, content: reviewRow)
+                            }
+                        } header: {
+                            let unread = section.rows.filter(\.isUnread)
+                            presentation.header(
+                                section,
+                                markRead: unread.isEmpty ? nil : { onMarkRead(unread) }
+                            )
+                        }
+                    }
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

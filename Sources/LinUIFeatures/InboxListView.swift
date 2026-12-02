@@ -26,6 +26,9 @@ struct InboxListView: View {
     /// Unread rows "Mark all as read" would mark in this inbox.
     var markAllCount: Int
     var onMarkAllRead: () -> Void
+    @Binding var grouping: InboxGrouping
+    var sections: [InboxSection<InboxItem>]
+    var presentation: InboxSectionPresentation
 
     @FocusState private var listFocused: Bool
     @State private var lastOpen: (id: InboxItem.ID, at: Date)?
@@ -84,17 +87,37 @@ struct InboxListView: View {
     }
 
     private var list: some View {
-        List(items, selection: $selection) { item in
-            row(item)
-                .tag(item.id)
-                .inboxSwipeActions(for: item, handlers: handlers) {
-                    snoozeTarget = item
+        List(selection: $selection) {
+            if grouping == .none {
+                ForEach(items, content: listRow)
+            } else {
+                ForEach(sections) { section in
+                    let expanded = presentation.expansion(section.id)
+                    Section {
+                        if expanded.wrappedValue {
+                            ForEach(section.rows, content: listRow)
+                        }
+                    } header: {
+                        let unread = section.rows.filter(\.isUnread).map(\.id)
+                        presentation.header(section, markRead: unread.isEmpty ? nil : {
+                            handlers.setRead(unread, true)
+                        })
+                    }
                 }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .focused($listFocused)
         .defaultFocus($listFocused, true)
+    }
+
+    private func listRow(_ item: InboxItem) -> some View {
+        row(item)
+            .tag(item.id)
+            .inboxSwipeActions(for: item, handlers: handlers) {
+                snoozeTarget = item
+            }
     }
 
     /// The row, with its pull request's Guide line and the agent's
@@ -171,14 +194,8 @@ struct InboxListView: View {
             }
             Spacer()
             MarkAllReadButton(unread: markAllCount, action: onMarkAllRead)
-            Picker("Filter", selection: $filter) {
-                ForEach(InboxFilter.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 150)
+            InboxFilterPicker(filter: $filter)
+            InboxGroupingPicker(grouping: $grouping)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

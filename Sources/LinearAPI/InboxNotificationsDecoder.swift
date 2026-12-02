@@ -146,6 +146,8 @@ private struct WireIssue: Decodable {
     var project: WireProject?
     var team: WireTeam?
     var labels: WireLabelConnection?
+    var priority: Int?
+    var priorityLabel: String?
 }
 
 private struct WireTeam: Decodable {
@@ -201,6 +203,8 @@ extension InboxItem {
             message: Self.message(for: node),
             issueID: node.issue?.id,
             issueIdentifier: node.issue?.identifier,
+            priority: node.issue?.priority,
+            priorityLabel: node.issue?.priorityLabel,
             projectID: project?.id,
             projectName: project?.name,
             projectColor: project?.color,

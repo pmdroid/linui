@@ -199,7 +199,7 @@ struct SidebarView: View {
 
     private var mutedRow: some View {
         HStack(spacing: 8) {
-            marker(symbol: "bell.slash", glyph: nil)
+            SidebarProjectMarker(symbol: "bell.slash", glyph: nil)
                 .frame(width: 14)
             Text("Muted")
                 .lineLimit(1)
@@ -234,7 +234,7 @@ struct SidebarView: View {
         let unread: Int = unreadCount ?? bucket.unreadCount
         let label: String = isMuted ? "\(bucket.name), muted" : "\(bucket.name), \(unread) unread"
         return HStack(spacing: 8) {
-            marker(symbol: symbol, glyph: glyph)
+            SidebarProjectMarker(symbol: symbol, glyph: glyph)
                 .frame(width: 14)
                 .opacity(isMuted ? 0.5 : 1)
             Text(bucket.name)
@@ -257,11 +257,13 @@ struct SidebarView: View {
         .tag(bucket.id)
         .accessibilityLabel(label)
     }
+}
 
-    /// A project's emoji icon is drawn as text. Linear's named icons are not
-    /// bundled, so those projects get a dot in the project color.
-    @ViewBuilder
-    private func marker(symbol: String?, glyph: ProjectGlyph?) -> some View {
+struct SidebarProjectMarker: View {
+    var symbol: String?
+    var glyph: ProjectGlyph?
+
+    var body: some View {
         switch glyph {
         case let .emoji(emoji, _)?:
             Text(emoji)

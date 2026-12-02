@@ -18,6 +18,8 @@
         /// shows its current read state.
         var current: [InboxItem]
         var filter: MenuBarFilter
+        var linkedIssues: [PullRequestKey: LinkedIssue]
+        @AppStorage private var grouping: InboxGrouping
         /// The cached review suggestion's verdict per row (PAS-3082).
         var suggestions: [InboxItem.ID: ReviewSuggestionBadge]
         var onOpen: @MainActor (InboxItem.ID) -> Void
@@ -35,6 +37,8 @@
             latest: [InboxItem],
             current: [InboxItem],
             filter: MenuBarFilter,
+            groupingKey: String = InboxGrouping.preferenceKey(workspaceID: LinearAccount.sample.workspaceID),
+            linkedIssues: [PullRequestKey: LinkedIssue] = [:],
             suggestions: [InboxItem.ID: ReviewSuggestionBadge] = [:],
             onOpen: @escaping @MainActor (InboxItem.ID) -> Void,
             onOpenApp: @escaping @MainActor () -> Void
@@ -42,6 +46,8 @@
             self.latest = latest
             self.current = current
             self.filter = filter
+            self.linkedIssues = linkedIssues
+            _grouping = AppStorage(wrappedValue: .none, groupingKey)
             self.suggestions = suggestions
             self.onOpen = onOpen
             self.onOpenApp = onOpenApp
@@ -54,7 +60,7 @@
                     MenuBarCaughtUp(filter: filter, onOpenApp: onOpenApp)
                         .transition(.opacity)
                 } else {
-                    MenuBarRowList(items: rows, suggestions: suggestions, onOpen: onOpen)
+                    feed(rows)
                         .contentShape(Rectangle())
                         .onHover { inside in
                             pinned = inside ? rows : nil
@@ -68,6 +74,29 @@
             }
             .onDisappear {
                 pinned = nil
+            }
+        }
+
+        @ViewBuilder
+        private func feed(_ rows: [InboxItem]) -> some View {
+            if grouping == .priority {
+                let currentByID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+                let sections = InboxGrouping.priority.sections(pinned ?? rows, linkedIssues: linkedIssues)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(sections) { section in
+                        InboxSectionLabel(key: section.id, count: section.rows.count)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 4)
+                            .accessibilityAddTraits(.isHeader)
+                        MenuBarRowList(
+                            items: section.rows.compactMap { currentByID[$0.id] },
+                            suggestions: suggestions,
+                            onOpen: onOpen
+                        )
+                    }
+                }
+            } else {
+                MenuBarRowList(items: rows, suggestions: suggestions, onOpen: onOpen)
             }
         }
     }

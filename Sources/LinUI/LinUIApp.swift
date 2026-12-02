@@ -68,7 +68,7 @@ struct LinUIApp: App {
         // Sign-in restore, polling and token refresh start here rather than in
         // the window, so they keep running after the window closes, and an iOS
         // background refresh launch has an inbox to poll.
-        let inbox = AppInbox(session: session, notifier: notifier, githubTokens: githubStore)
+        let inbox = AppInbox(session: session, notifier: notifier, githubConnection: github)
         let agentSessions = AgentSessionsCenter(session: session, localRuns: inbox.agentRuns)
         agentSessions.start()
         _agentSessions = State(initialValue: agentSessions)

@@ -7,7 +7,7 @@
 public extension LinearSchema {
   nonisolated struct InboxNotification: LinearSchema.SelectionSet, Fragment {
     public static var fragmentDefinition: StaticString {
-      #"fragment InboxNotification on Notification { __typename id type category readAt snoozedUntilAt archivedAt createdAt updatedAt actor { __typename ...UserSummary } botActor { __typename id name avatarUrl } externalUserActor { __typename id name avatarUrl } ... on IssueNotification { reactionEmoji comment { __typename id body parent { __typename id } } issue { __typename id identifier title url project { __typename id name } team { __typename id key } } } ... on ProjectNotification { reactionEmoji comment { __typename id body } project { __typename id name } projectUpdate { __typename id body } } ... on PullRequestNotification { pullRequestId pullRequestCommentId } ... on DocumentNotification { documentId commentId } ... on InitiativeNotification { comment { __typename id body } initiative { __typename id name } initiativeUpdate { __typename id body } } }"#
+      #"fragment InboxNotification on Notification { __typename id type category readAt snoozedUntilAt archivedAt createdAt updatedAt actor { __typename ...UserSummary } botActor { __typename id name avatarUrl } externalUserActor { __typename id name avatarUrl } ... on IssueNotification { reactionEmoji comment { __typename id body parent { __typename id } } issue { __typename id identifier priority priorityLabel title url project { __typename id name } team { __typename id key } } } ... on ProjectNotification { reactionEmoji comment { __typename id body } project { __typename id name } projectUpdate { __typename id body } } ... on PullRequestNotification { pullRequestId pullRequestCommentId } ... on DocumentNotification { documentId commentId } ... on InitiativeNotification { comment { __typename id body } initiative { __typename id name } initiativeUpdate { __typename id body } } }"#
     }
 
     @_spi(Unsafe) public let __data: DataDict
@@ -204,6 +204,8 @@ public extension LinearSchema {
           .field("__typename", String.self),
           .field("id", LinearSchema.ID.self),
           .field("identifier", String.self),
+          .field("priority", Double.self),
+          .field("priorityLabel", String.self),
           .field("title", String.self),
           .field("url", String.self),
           .field("project", Project?.self),
@@ -215,6 +217,8 @@ public extension LinearSchema {
 
         public var id: LinearSchema.ID { __data["id"] }
         public var identifier: String { __data["identifier"] }
+        public var priority: Double { __data["priority"] }
+        public var priorityLabel: String { __data["priorityLabel"] }
         public var title: String { __data["title"] }
         public var url: String { __data["url"] }
         public var project: Project? { __data["project"] }

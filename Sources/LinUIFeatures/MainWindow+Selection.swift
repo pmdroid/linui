@@ -10,15 +10,22 @@ import SwiftUI
 extension MainWindow {
     /// The rows the list shows selected.
     var selectedIDs: Set<InboxItem.ID> {
-        picks.ids(open: itemID)
+        let ids = picks.ids(open: itemID)
+        if grouping == .none, bucketID != .muted || filters[.muted] == .all {
+            return ids
+        }
+        return ids.intersection(listOrder)
     }
 
     /// The list's rows top to bottom: what a range and ⌘A cover.
     var listOrder: [InboxItem.ID] {
         if bucketID == .muted {
-            return mutedInbox.orderedEntries(mutedMode).map(\.id)
+            if grouping == .none {
+                return visibleMutedEntries.map(\.id)
+            }
+            return mutedSections.filter { isSectionExpanded($0.id) }.flatMap(\.rows).map(\.id)
         }
-        return visibleItems(in: bucketID).map(\.id)
+        return listedItems(in: bucketID).map(\.id)
     }
 
     /// The list's selection. A change opens the latest picked row. In a
@@ -41,8 +48,9 @@ extension MainWindow {
     /// The selected Linear rows in list order. Muted review rows are left
     /// out: bulk actions only apply to Linear notifications.
     var selectedItems: [InboxItem] {
-        picks.ordered(in: listOrder, open: itemID).compactMap { (id: InboxItem.ID) in
-            controller.item(id: id)
+        let visible = selectedIDs
+        return picks.ordered(in: listOrder, open: itemID).compactMap { (id: InboxItem.ID) in
+            visible.contains(id) ? controller.item(id: id) : nil
         }
     }
 

@@ -28,6 +28,7 @@ public struct MainWindow: View {
 
     /// GitHub sign-in. Absent in previews.
     @Environment(GitHubConnection.self) var github: GitHubConnection?
+    @Environment(AppInbox.self) var appInbox: AppInbox?
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -42,6 +43,8 @@ public struct MainWindow: View {
     /// latest pick is `itemID`; see `MainWindow+Selection`.
     @State var picks = InboxMultiSelection()
     @State var filters = InboxFilters()
+    @AppStorage var grouping: InboxGrouping
+    @AppStorage var collapsedSections: String
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
     @State private var pendingReveal: InboxItem.ID?
@@ -85,12 +88,18 @@ public struct MainWindow: View {
         issues: IssueDetailStore? = nil,
         reviews: ReviewQueueSync? = nil,
         rules: InboxRules? = nil,
-        ruleSuggestions: MuteRuleSuggester? = nil
+        ruleSuggestions: MuteRuleSuggester? = nil,
+        workspaceID: String = LinearAccount.sample.workspaceID
     ) {
         let controller = controller ?? InboxController(
             items: sync.items,
             actions: sync.actions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
+        )
+        _grouping = AppStorage(wrappedValue: .none, InboxGrouping.preferenceKey(workspaceID: workspaceID))
+        _collapsedSections = AppStorage(
+            wrappedValue: "",
+            InboxGrouping.expansionKey(workspaceID: workspaceID)
         )
         self.sync = sync
         self.identity = identity
@@ -147,33 +156,6 @@ public struct MainWindow: View {
             detailColumn
         }
         .navigationSplitViewStyle(.balanced)
-    }
-
-    /// The Reviews bucket lists GitHub pull requests, Muted lists what the
-    /// rules hide, and every other bucket lists Linear notifications.
-    @ViewBuilder
-    private func contentView(_ outline: InboxOutline) -> some View {
-        if bucketID == .muted {
-            mutedList
-        } else if bucketID == .reviews {
-            ReviewsListView(
-                queue: reviewQueue,
-                status: reviewSync?.status,
-                tab: $reviewTab,
-                rowID: $reviewRowID.showingSelection(.detail, in: $compactColumn)
-            )
-        } else {
-            InboxListView(
-                bucket: outline.bucket(id: bucketID),
-                items: visibleItems(in: bucketID),
-                selection: selectionBinding,
-                openID: itemID,
-                filter: filterBinding,
-                handlers: handlers,
-                markAllCount: markAllReadTargets.count,
-                onMarkAllRead: { markAllRead() }
-            )
-        }
     }
 
     @ViewBuilder
@@ -313,6 +295,11 @@ public struct MainWindow: View {
             revealedID = id
             bucketID = bucket
         }
+        if grouping != .none, let section = inboxSections(bucket).first(where: { section in
+            section.rows.contains { $0.id == id }
+        }) {
+            sectionExpansion(section.id).wrappedValue = true
+        }
         itemID = id
     }
 
@@ -331,21 +318,30 @@ public struct MainWindow: View {
         if isCompact {
             return nil
         }
-        return bucket == .muted ? firstMutedEntry : visibleItems(in: bucket).first?.id
+        return bucket == .muted ? firstMutedEntry : listedItems(in: bucket).first?.id
     }
 
     /// A filter change can hide the open row. Stay near it instead of jumping to the top.
     private func keepSelectionVisible() {
+        guard bucketID != .reviews else {
+            return
+        }
+        if bucketID == .muted {
+            if let itemID, !listOrder.contains(itemID) {
+                self.itemID = listOrder.first
+            }
+            return
+        }
         let items = controller.outline.bucket(id: bucketID)?.items ?? []
         itemID = InboxSelection.reconcile(
             itemID,
-            visible: filters[bucketID].apply(to: items),
+            visible: grouping == .none ? filteredItems(in: bucketID) : listedItems(in: bucketID),
             previous: items
         )
     }
 
     /// The All/Unread choice of the bucket on screen. Each bucket keeps its own.
-    private var filterBinding: Binding<InboxFilter> {
+    var filterBinding: Binding<InboxFilter> {
         Binding(
             get: { filters[bucketID] },
             set: { filters[bucketID] = $0 }
@@ -415,10 +411,15 @@ public struct MainWindow: View {
     /// Selects the next row before the current one leaves the list.
     func moveSelection(awayFrom removed: Set<InboxItem.ID>) {
         if bucketID == .muted {
-            itemID = mutedInbox.next(after: itemID, mode: mutedMode, removing: removed)
+            if grouping == .none, filters[.muted] == .all {
+                itemID = mutedInbox.next(after: itemID, mode: mutedMode, removing: removed)
+            } else {
+                let remaining = listOrder.filter { !removed.contains($0) }
+                itemID = remaining.contains(itemID ?? "") ? itemID : remaining.first
+            }
             return
         }
-        itemID = InboxSelection.next(after: itemID, in: visibleItems(in: bucketID), removing: removed)
+        itemID = InboxSelection.next(after: itemID, in: listedItems(in: bucketID), removing: removed)
     }
 
     var selectedItem: InboxItem? {

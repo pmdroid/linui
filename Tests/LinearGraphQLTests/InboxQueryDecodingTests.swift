@@ -28,6 +28,8 @@ struct InboxQueryDecodingTests {
         #expect(mention.asProjectNotification == nil)
         let issueMention = try #require(mention.asIssueNotification)
         #expect(issueMention.issue.identifier == "ENG-1")
+        #expect(issueMention.issue.priority == 2)
+        #expect(issueMention.issue.priorityLabel == "High")
         #expect(issueMention.issue.project?.name == "Inbox")
         #expect(issueMention.issue.team.key == "ENG")
         #expect(issueMention.comment?.body == "I'll review https://github.com/acme/linui/pull/128 today.")

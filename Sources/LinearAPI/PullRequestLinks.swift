@@ -20,9 +20,11 @@ public enum PullRequestLinksQuery {
           issue {
             id
             identifier
+            priority
+            priorityLabel
             title
             url
-            project { id name }
+            project { id name color icon }
           }
         }
       }
@@ -87,7 +89,11 @@ public enum PullRequestLinksDecoder {
                     title: issue.title,
                     url: optionalURL(from: issue.url),
                     projectID: issue.project?.id,
-                    projectName: issue.project?.name
+                    projectName: issue.project?.name,
+                    projectColor: issue.project?.color,
+                    projectIcon: issue.project?.icon,
+                    priority: issue.priority,
+                    priorityLabel: issue.priorityLabel
                 )
             )
         }
@@ -154,11 +160,15 @@ private struct LinksIssue: Decodable {
     var title: String
     var url: String?
     var project: LinksProject?
+    var priority: Int?
+    var priorityLabel: String?
 }
 
 private struct LinksProject: Decodable {
     var id: String
     var name: String
+    var color: String?
+    var icon: String?
 }
 
 private struct LinksError: Decodable {

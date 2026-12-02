@@ -30,6 +30,7 @@ public final class AppInbox {
     /// The rows as shown everywhere: the latest poll with read, snooze and
     /// archive changes on top. Nil exactly when `sync` is.
     public private(set) var controller: InboxController?
+    private(set) var reviewSync: ReviewQueueSync?
     /// The Linear workspace `sync` polls. Nil in the sample workspace and
     /// when `sync` is nil. The window takes its token store and cache from
     /// here, so they always belong to the rows it shows.
@@ -58,6 +59,8 @@ public final class AppInbox {
     @ObservationIgnored private let notifier: InboxNotifier?
     /// The GitHub account pull request heads and diffs are read with.
     @ObservationIgnored let githubTokens: GitHubTokenStore?
+    @ObservationIgnored let githubConnection: GitHubConnection?
+    @ObservationIgnored var reviewPollTask: Task<Void, Never>?
     /// Where Guides are kept by pull request head.
     @ObservationIgnored let reviewSuggestionStore: any ReviewSuggestionStore
     @ObservationIgnored let guideStore: any GuideStore
@@ -91,11 +94,13 @@ public final class AppInbox {
         defaults: UserDefaults = .standard,
         githubTokens: GitHubTokenStore? = nil,
         guideStore: (any GuideStore)? = nil,
-        agentRunStore: (any AgentRunStore)? = FileAgentRunStore.standard()
+        agentRunStore: (any AgentRunStore)? = FileAgentRunStore.standard(),
+        githubConnection: GitHubConnection? = nil
     ) {
         self.session = session
         self.notifier = notifier
-        self.githubTokens = githubTokens
+        self.githubTokens = githubConnection?.tokenStore ?? githubTokens
+        self.githubConnection = githubConnection
         let fileSuggestionStore: (any ReviewSuggestionStore)? = FileReviewSuggestionStore.standard()
         reviewSuggestionStore = fileSuggestionStore ?? InMemoryReviewSuggestionStore()
         self.guideStore = guideStore ?? FileGuideStore.standard() ?? InMemoryGuideStore()
@@ -119,6 +124,7 @@ public final class AppInbox {
         Task { await session.run() }
         followSession()
         followAccount()
+        followReviewConnection()
         followRules()
         followAgent()
         defaultsObserver = NotificationCenter.default.addObserver(
@@ -290,6 +296,8 @@ public final class AppInbox {
         sync?.stop()
         sync = nil
         workspace = nil
+        reviewPollTask?.cancel()
+        reviewSync = nil
         guides?.shutdown()
         guides = nil
         backendSettings = nil
@@ -365,6 +373,8 @@ public final class AppInbox {
         learn(from: controller)
         self.sync = sync
         self.workspace = workspace
+        reviewSync = workspace.flatMap(makeReviewSync)
+        restartReviewPolling()
         self.controller = controller
         self.guides = guides
         if !sample {
