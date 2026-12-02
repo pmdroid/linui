@@ -105,9 +105,11 @@ struct HomeBoardView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinUITheme.list)
     }
 
     private var emptyBoard: some View {

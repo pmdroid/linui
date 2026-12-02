@@ -78,17 +78,17 @@ struct AppAppearanceTests {
     }
 
     @Test(arguments: [AppearancePreference.light, .dark])
-    func inboxWindowFollowsThePreference(preference: AppearancePreference) throws {
+    func homeWindowFollowsThePreference(preference: AppearancePreference) throws {
         let image = try withAppAppearance(preference) {
             try Snapshot.render(
                 MainWindow(sync: .sample(), identity: .sample).frame(width: 1100, height: 700),
                 appearance: nil,
-                name: "appearance-\(preference)-inbox-window"
+                name: "appearance-\(preference)-home-window"
             )
         }
         // Offscreen, the sidebar's material and the space past the split
         // view draw white in both appearances, so check the list column:
-        // its empty space below the rows is the list background.
+        // the space below the Home content uses the list background.
         let palette = try ThemePalette.palette(for: #require(preference.forcedAppearance))
         #expect(Resolve.matches(image.color(atPoint: CGPoint(x: 420, y: 660)), palette.list))
         expectDrawn(image, preference, in: CGRect(x: 250, y: 0, width: 350, height: 700))
