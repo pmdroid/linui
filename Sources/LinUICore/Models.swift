@@ -295,6 +295,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
 }
 
 public enum InboxBucketID: Hashable, Sendable {
+    case home
     case all
     case project(String)
     case noProject
@@ -389,6 +390,8 @@ public struct InboxOutline: Equatable, Sendable {
 
     public func bucket(id: InboxBucketID) -> InboxBucket? {
         switch id {
+        case .home:
+            nil
         case .all:
             all
         case .project:

@@ -6,7 +6,9 @@ extension MainWindow {
     /// rules hide, and every other bucket lists Linear notifications.
     @ViewBuilder
     func contentView(_ outline: InboxOutline) -> some View {
-        if bucketID == .muted {
+        if bucketID == .home {
+            homeBoard
+        } else if bucketID == .muted {
             mutedList
         } else if bucketID == .reviews {
             ReviewsListView(

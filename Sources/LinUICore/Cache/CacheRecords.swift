@@ -77,6 +77,8 @@ public struct BucketRecord: Codable, Equatable, Sendable {
 
     public static func key(for id: InboxBucketID) -> String {
         switch id {
+        case .home:
+            "home"
         case .all:
             "all"
         case let .project(projectID):
@@ -94,6 +96,8 @@ public struct BucketRecord: Codable, Equatable, Sendable {
 
     public static func bucketID(forKey key: String) -> InboxBucketID? {
         switch key {
+        case "home":
+            return .home
         case "all":
             return .all
         case "noProject":

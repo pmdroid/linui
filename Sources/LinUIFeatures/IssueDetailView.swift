@@ -28,6 +28,7 @@ struct IssueDetailView: View {
     var item: InboxItem?
     var store: IssueDetailStore
     var replies: ReplyComposer
+    var initialPullRequest: IssueAttachment?
 
     /// Threads whose Reply button was clicked. Kept across notifications.
     @State private var openThreads: Set<String> = []
@@ -43,7 +44,8 @@ struct IssueDetailView: View {
                     item: item,
                     store: store,
                     replies: replies,
-                    openThreads: $openThreads
+                    openThreads: $openThreads,
+                    initialPullRequest: initialPullRequest
                 )
                 .id(item.id)
             } else {
@@ -87,13 +89,15 @@ struct IssueDetailContent: View {
         item: InboxItem,
         store: IssueDetailStore,
         replies: ReplyComposer,
-        openThreads: Binding<Set<String>>
+        openThreads: Binding<Set<String>>,
+        initialPullRequest: IssueAttachment? = nil
     ) {
         self.item = item
         self.store = store
         self.replies = replies
         _openThreads = openThreads
-        _tab = State(initialValue: Self.notificationTab(item))
+        _tab = State(initialValue: initialPullRequest == nil ? Self.notificationTab(item) : .review)
+        _agentPullRequest = State(initialValue: initialPullRequest)
         _agentSessionID = State(initialValue: item.agentSessionID)
     }
 
