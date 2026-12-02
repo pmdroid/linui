@@ -149,6 +149,10 @@ public struct LinkedIssue: Equatable, Hashable, Sendable, Identifiable {
     public var url: URL?
     public var projectID: String?
     public var projectName: String?
+    public var projectColor: String?
+    public var projectIcon: String?
+    public var priority: Int?
+    public var priorityLabel: String?
 
     public init(
         id: String,
@@ -156,7 +160,11 @@ public struct LinkedIssue: Equatable, Hashable, Sendable, Identifiable {
         title: String,
         url: URL? = nil,
         projectID: String? = nil,
-        projectName: String? = nil
+        projectName: String? = nil,
+        projectColor: String? = nil,
+        projectIcon: String? = nil,
+        priority: Int? = nil,
+        priorityLabel: String? = nil
     ) {
         self.id = id
         self.identifier = identifier
@@ -164,6 +172,10 @@ public struct LinkedIssue: Equatable, Hashable, Sendable, Identifiable {
         self.url = url
         self.projectID = projectID
         self.projectName = projectName
+        self.projectColor = projectColor
+        self.projectIcon = projectIcon
+        self.priority = priority
+        self.priorityLabel = priorityLabel
     }
 }
 

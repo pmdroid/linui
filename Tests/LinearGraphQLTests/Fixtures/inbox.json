@@ -32,6 +32,8 @@
             "__typename": "Issue",
             "id": "10000000-0000-4000-8000-000000000123",
             "identifier": "ENG-3",
+            "priority": 0,
+            "priorityLabel": "No priority",
             "title": "Ship the mobile release notes",
             "url": "https://linear.app/issue/ENG-3",
             "project": {
@@ -97,6 +99,8 @@
             "__typename": "Issue",
             "id": "10000000-0000-4000-8000-000000000122",
             "identifier": "ENG-2",
+            "priority": 0,
+            "priorityLabel": "No priority",
             "title": "Pager alert with no project",
             "url": "https://linear.app/issue/ENG-2",
             "project": null,
@@ -139,6 +143,8 @@
             "__typename": "Issue",
             "id": "10000000-0000-4000-8000-000000000121",
             "identifier": "ENG-1",
+            "priority": 2,
+            "priorityLabel": "High",
             "title": "Review the login pull request",
             "url": "https://linear.app/issue/ENG-1",
             "project": {

@@ -137,6 +137,7 @@
                 }
             case .signedIn, .sampleWorkspace:
                 let latest = MenuBarFeed.latest(items, filter: filter)
+                let workspaceID = inbox.workspace?.id ?? LinearAccount.sample.workspaceID
                 if inbox.controller == nil {
                     placeholder {
                         ProgressView()
@@ -147,12 +148,25 @@
                         latest: latest,
                         current: items,
                         filter: filter,
+                        groupingKey: InboxGrouping.preferenceKey(workspaceID: workspaceID),
+                        linkedIssues: linkedIssues,
                         suggestions: inbox.guides?.badges ?? [:],
                         onOpen: actions.openItem,
                         onOpenApp: actions.openApp
                     )
+                    .id(workspaceID)
                 }
             }
+        }
+
+        private var linkedIssues: [PullRequestKey: LinkedIssue] {
+            if let workspaceReviews = inbox.reviewSync {
+                return workspaceReviews.linkedIssuesByPullRequest
+            }
+            guard inbox.workspace == nil else {
+                return [:]
+            }
+            return SampleWorkspace.reviewQueue(seen: ReviewSeenMarks()).linkedIssuesByPullRequest
         }
 
         private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {

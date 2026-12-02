@@ -59,6 +59,12 @@ struct LinearInboxClientTests {
 
         let result = try await client.fetchInbox()
         #expect(result.items.count == 6)
+        let issue = try #require(result.items.first { $0.id == "n-issue" })
+        #expect(issue.priority == 2)
+        #expect(issue.priorityLabel == "High")
+        let olderIssue = try #require(result.items.first { $0.id == "n-noproject" })
+        #expect(olderIssue.priority == nil)
+        #expect(InboxGrouping.priority.key(for: olderIssue) == .issuePriority(0))
         #expect(result.rateLimit?.requestsRemaining == 4999)
         #expect(result.rateLimit?.queryComplexity == 151)
 
@@ -73,6 +79,7 @@ struct LinearInboxClientTests {
         let query = try #require(json["query"] as? String)
         #expect(query.contains("inboxNotifications(first: $first, after: $after)"))
         #expect(query.contains("__typename"))
+        #expect(query.contains("priority priorityLabel"))
         #expect(query.contains("fragment LinUIProject on Project"))
         let variables = try #require(json["variables"] as? [String: Any])
         #expect(variables["first"] as? Int == 25)

@@ -7,6 +7,8 @@
           "issue": {
             "id": "issue-1",
             "identifier": "ARC-482",
+            "priority": 2,
+            "priorityLabel": "High",
             "title": "Sync conflicts drop offline edits",
             "url": "https://linear.app/northwind/issue/ARC-482",
             "project": { "id": "p-atlas", "name": "Atlas Sync" }

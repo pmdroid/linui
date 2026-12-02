@@ -121,12 +121,10 @@ public struct RootView: View {
                     restored: inbox.snapshot.map { Array($0.issues.values) } ?? [],
                     cache: workspace.cache
                 ),
-                reviews: github.map { ReviewQueueSync.live(
-                    github: $0.tokenStore,
-                    linear: workspace.tokenStore
-                ) },
+                reviews: inbox.reviewSync,
                 rules: inbox.rules,
-                ruleSuggestions: inbox.ruleSuggestions
+                ruleSuggestions: inbox.ruleSuggestions,
+                workspaceID: workspace.id
             )
             .environment(inbox.guides)
             .keychainSaveBanner(session: session, github: github)

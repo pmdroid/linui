@@ -236,6 +236,7 @@ public enum SampleWorkspace {
         let update = projectUpdate.map {
             MessageBody(author: Person(id: "sam", displayName: "Sam Okafor", avatarURL: nil), body: $0)
         }
+        let detail = issueID.flatMap { details[$0] }
         return InboxItem(
             id: id,
             type: type,
@@ -252,6 +253,8 @@ public enum SampleWorkspace {
             ),
             issueID: issueID,
             issueIdentifier: identifier,
+            priority: issueID.map { _ in detail?.priority ?? 3 },
+            priorityLabel: issueID.map { _ in detail?.priorityLabel ?? "Medium" },
             projectID: projectID,
             projectName: projectName,
             projectColor: projectID.flatMap { projectColors[$0] },

@@ -34,6 +34,8 @@ struct PullRequestLinksTests {
         #expect(links.count == 2)
         #expect(links.map(\.issue.identifier) == ["ARC-482", "ARC-490"])
         #expect(links[0].issue.projectName == "Atlas Sync")
+        #expect(links[0].issue.priority == 2)
+        #expect(links[0].issue.priorityLabel == "High")
         #expect(links[0].issue.url?.absoluteString == "https://linear.app/northwind/issue/ARC-482")
         #expect(links[1].issue.projectID == nil)
 

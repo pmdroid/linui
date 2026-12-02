@@ -11,7 +11,9 @@ extension MainWindow {
     func reviewTracking(_ content: some View) -> some View {
         content
             .task(id: github?.account?.login) {
-                await reviewSync?.run()
+                if appInbox?.reviewSync !== reviewSync {
+                    await reviewSync?.run()
+                }
             }
             .onAppear {
                 reviewSync?.setRules(controller.rules, exceptions: controller.exceptions)
@@ -33,13 +35,6 @@ extension MainWindow {
                 }
                 reviewRowID = nil
             }
-            .onChange(of: reviewRowID) { (_: ReviewRow.ID?, newID: ReviewRow.ID?) in
-                // Marking rows read from inside the List's selection callback
-                // would be a reentrant NSTableView update; wait one turn.
-                if let newID {
-                    Task { openReview(newID) }
-                }
-            }
     }
 
     /// The Reviews bucket after the inbox rules ran.
@@ -55,14 +50,19 @@ extension MainWindow {
     /// marks its linked Linear review notifications read. Rows are never
     /// selected automatically, so only an explicit open counts.
     func openReview(_ rowID: ReviewRow.ID) {
+        if let row = reviewQueue.row(id: rowID) ?? filteredReviews.muted.first(where: { $0.id == rowID }) {
+            markReviewsRead([row])
+        }
+    }
+
+    func markReviewsRead(_ rows: [ReviewRow]) {
         if let reviewSync {
-            for notificationID in reviewSync.markSeen(rowID: rowID) {
-                _ = controller.setRead(true, id: notificationID)
+            let ids = Set(rows.flatMap { reviewSync.markSeen(rowID: $0.id) })
+            _ = controller.markRead(ids: ids.sorted())
+        } else {
+            for row in rows {
+                sampleReviewSeen.markSeen(row.pullRequest, at: Date())
             }
-        } else if let row: ReviewRow = reviewQueue.row(id: rowID)
-            ?? filteredReviews.muted.first(where: { $0.id == rowID })
-        {
-            sampleReviewSeen.markSeen(row.pullRequest, at: Date())
         }
     }
 }

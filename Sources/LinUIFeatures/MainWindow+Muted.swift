@@ -36,7 +36,7 @@ extension MainWindow {
     }
 
     var firstMutedEntry: MutedEntry.ID? {
-        mutedInbox.orderedEntries(mutedMode).first?.id
+        listOrder.first
     }
 
     var mutedList: some View {
@@ -45,8 +45,19 @@ extension MainWindow {
             mode: $mutedMode,
             selection: selectionBinding,
             openID: itemID,
-            actions: mutedActions
+            actions: mutedActions,
+            grouping: $grouping,
+            filter: filterBinding,
+            sections: mutedSections,
+            presentation: sectionPresentation,
+            onMarkRead: markMutedRead
         )
+    }
+
+    func markMutedRead(_ entries: [MutedEntry]) {
+        let unread = entries.filter(\.isUnread)
+        _ = controller.markRead(ids: unread.compactMap { $0.notification?.id })
+        markReviewsRead(unread.compactMap(\.review))
     }
 
     var mutedDetail: some View {

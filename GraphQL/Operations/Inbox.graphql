@@ -49,6 +49,8 @@ fragment InboxNotification on Notification {
     issue {
       id
       identifier
+      priority
+      priorityLabel
       title
       url
       project {

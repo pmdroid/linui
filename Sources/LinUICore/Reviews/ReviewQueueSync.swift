@@ -38,7 +38,7 @@ public final class ReviewQueueSync {
     @ObservationIgnored private var planner: ReviewPollPlanner
     @ObservationIgnored private var lastRequestAt: Date?
     @ObservationIgnored private var latest: ReviewFetchResult?
-    @ObservationIgnored private var links: [PullRequestLink] = []
+    private var links: [PullRequestLink] = []
     @ObservationIgnored private var notifications: [InboxItem] = []
     @ObservationIgnored private var seen: ReviewSeenMarks
     @ObservationIgnored private var rules: [InboxRule] = []
@@ -105,6 +105,10 @@ public final class ReviewQueueSync {
         }
         nextPollAt = next
         return next
+    }
+
+    public var linkedIssuesByPullRequest: [PullRequestKey: LinkedIssue] {
+        ReviewQueueBuilder.issuesByPullRequest(links).compactMapValues(\.first)
     }
 
     /// Merges a newer Linear inbox, for read state of linked issues.

@@ -29,6 +29,11 @@ struct MutedListView: View {
     /// The row the detail pane shows.
     var openID: MutedEntry.ID?
     var actions: MutedActions
+    @Binding var grouping: InboxGrouping
+    @Binding var filter: InboxFilter
+    var sections: [InboxSection<MutedEntry>]
+    var presentation: InboxSectionPresentation
+    var onMarkRead: ([MutedEntry]) -> Void
 
     @FocusState private var listFocused: Bool
 
@@ -44,6 +49,9 @@ struct MutedListView: View {
             }
             if muted.isEmpty {
                 emptyState
+            } else if filter == .unread, !muted.entries.contains(where: \.isUnread) {
+                ContentUnavailableView("All caught up", systemImage: "checkmark.circle")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
@@ -54,28 +62,48 @@ struct MutedListView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Muted")
-                    .font(.headline)
-                Text(muted.count == 1 ? "1 item" : "\(muted.count) items")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker("Group", selection: $mode) {
-                ForEach(MutedListMode.allCases) { (option: MutedListMode) in
-                    Text(option.title).tag(option)
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Muted")
+                        .font(.headline)
+                    Text(muted.count == 1 ? "1 item" : "\(muted.count) items")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+                Spacer()
+                if grouping == .none {
+                    ruleModePicker
+                }
+                FilterSettingsButton(iconOnly: true)
+                    .buttonStyle(.borderless)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 140)
-            FilterSettingsButton(iconOnly: true)
-                .buttonStyle(.borderless)
+            HStack {
+                Spacer()
+                MarkAllReadButton(unread: muted.entries.filter(\.isUnread).count) {
+                    onMarkRead(muted.entries)
+                }
+                InboxFilterPicker(filter: $filter)
+                InboxGroupingPicker(grouping: $grouping)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    private var ruleModePicker: some View {
+        Picker("Group", selection: $mode) {
+            ForEach(MutedListMode.allCases) { (option: MutedListMode) in
+                Text(option.title).tag(option)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 140)
+    }
+
+    private func filtered(_ entries: [MutedEntry]) -> [MutedEntry] {
+        entries.filter { filter == .all || $0.isUnread }
     }
 
     private var emptyState: some View {
@@ -94,21 +122,30 @@ struct MutedListView: View {
 
     private var list: some View {
         List(selection: $selection) {
-            switch mode {
-            case .byRule:
-                ForEach(muted.groups) { (group: MutedGroup) in
+            if grouping != .none {
+                ForEach(sections) { section in
                     Section {
-                        ForEach(group.entries) { (entry: MutedEntry) in
-                            row(entry)
+                        if presentation.expansion(section.id).wrappedValue {
+                            ForEach(section.rows, content: row)
                         }
                     } header: {
-                        groupHeader(group)
+                        let unread = section.rows.filter(\.isUnread)
+                        presentation.header(section, markRead: unread.isEmpty ? nil : { onMarkRead(unread) })
                     }
                 }
-            case .all:
-                ForEach(muted.entries) { (entry: MutedEntry) in
-                    row(entry)
+            } else if mode == .byRule {
+                ForEach(muted.groups) { (group: MutedGroup) in
+                    let entries = filtered(group.entries)
+                    if !entries.isEmpty {
+                        Section {
+                            ForEach(entries, content: row)
+                        } header: {
+                            groupHeader(group, count: entries.count)
+                        }
+                    }
                 }
+            } else {
+                ForEach(filtered(muted.entries), content: row)
             }
         }
         .listStyle(.plain)
@@ -131,12 +168,12 @@ struct MutedListView: View {
         }
     }
 
-    private func groupHeader(_ group: MutedGroup) -> some View {
+    private func groupHeader(_ group: MutedGroup, count: Int) -> some View {
         HStack {
             Text(group.name)
                 .lineLimit(1)
             Spacer()
-            Text("\(group.entries.count)")
+            Text("\(count)")
                 .monospacedDigit()
         }
         .font(.caption.weight(.semibold))

@@ -82,7 +82,7 @@ public struct LinearInboxClient: InboxFetching, InboxRawFetching {
             comment { ...LinUIComment parent { ...LinUIComment } }
             parentComment { ...LinUIComment }
             issue {
-              id identifier title url
+              id identifier title url priority priorityLabel
               project { ...LinUIProject }
               team { id key name }
               labels(first: 10) { nodes { name color } }
