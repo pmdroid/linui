@@ -52,8 +52,7 @@ extension LiveWindowsController {
     /// it and nothing is followed.
     ///
     /// - Parameter open: hands the link to Chrome; false when it couldn't.
-    /// - Returns: `open`'s answer. False means nothing opened, and the caller
-    ///   falls back to the default browser.
+    /// - Returns: Whether Chrome accepted the link.
     public func showOpenedLink(_ open: () async -> Bool) async -> Bool {
         guard isArmed else {
             return await open()

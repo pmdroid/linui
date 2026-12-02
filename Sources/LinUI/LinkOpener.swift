@@ -12,30 +12,24 @@
     /// off, ⌘-click, `linui://`, System Settings, Chrome not installed) go
     /// back to SwiftUI's own action, as before. The rest open in Google Chrome
     /// in the background, and the Live windows panel shows that window.
-    ///
-    /// Chrome gets the link from `NSWorkspace` with `activates = false`, so
-    /// LinUI keeps focus. Chrome opens a link from another app as a new tab
-    /// in its last active window, or launches with it, so no AppleScript (and
-    /// no Automation permission) is needed.
     @MainActor
     final class LinkOpener {
         private let liveWindows: LiveWindowsController
+        private var latestLink = UUID()
 
         init(liveWindows: LiveWindowsController) {
             self.liveWindows = liveWindows
-        }
-
-        /// Where Google Chrome is installed, if it is.
-        private var chromeURL: URL? {
-            WatchedApp.chrome.bundleID
-                .flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
         }
 
         /// Opens the link in Chrome and the panel when `LinkRouter` says so.
         /// False leaves it to SwiftUI's own action (the default browser, or
         /// the app for the URL's scheme).
         func handle(_ url: URL) -> Bool {
-            let chrome = chromeURL
+            let link = UUID()
+            latestLink = link
+            let workspace = NSWorkspace.shared
+            let chromeID = WatchedApp.chrome.bundleID
+            let chrome = chromeID.flatMap { workspace.urlForApplication(withBundleIdentifier: $0) }
             let state = LinkRoutingState(
                 liveWindowsOn: liveWindows.isArmed,
                 opensLinksInChrome: liveWindows.opensLinksInChrome,
@@ -43,18 +37,39 @@
             )
             guard LinkRouter
                 .destination(for: url, state: state, modifiers: Self.heldModifiers()) == .embeddedChrome,
-                let chrome
+                let chrome, let chromeID
             else {
                 return false
             }
             showMainWindowIfNeeded()
             Task {
+                let restoreFocus = NSApp.isActive
+                let notifications = workspace.notificationCenter
+                // Chrome can activate after Launch Services reports success.
+                let activation = notifications.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard restoreFocus, self?.latestLink == link else { return }
+                        Self.restoreFocus(from: chromeID)
+                    }
+                }
+                defer { notifications.removeObserver(activation) }
+
                 let opened = await liveWindows.showOpenedLink {
-                    await Self.open(url, inChromeAt: chrome)
+                    let app = await Self.openInChrome(url, at: chrome, bundleID: chromeID)
+                    if restoreFocus, latestLink == link {
+                        Self.restoreFocus(from: chromeID)
+                    }
+                    return app != nil
                 }
                 if !opened {
-                    // Chrome couldn't take it: the default browser, as before.
-                    _ = NSWorkspace.shared.open(url)
+                    let app = try? await workspace.open(url, configuration: Self.backgroundConfiguration())
+                    if restoreFocus, latestLink == link, let bundleID = app?.bundleIdentifier {
+                        Self.restoreFocus(from: bundleID)
+                    }
                 }
             }
             return true
@@ -83,23 +98,40 @@
             MainWindowScene.open(InboxDeepLink.url(itemID: nil))
         }
 
-        /// Hands the link to Chrome without bringing Chrome forward. Launches
-        /// Chrome when it isn't running. Nonisolated: `NSWorkspace` calls back
-        /// on a background queue.
-        private nonisolated static func open(_ url: URL, inChromeAt chrome: URL) async -> Bool {
+        private static func restoreFocus(from bundleID: String) {
+            guard !NSApp.isActive,
+                  NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID
+            else {
+                return
+            }
+            NSApp.activate()
+        }
+
+        private static func backgroundConfiguration() -> NSWorkspace.OpenConfiguration {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
             configuration.addsToRecentItems = false
-            return await withCheckedContinuation { continuation in
-                NSWorkspace.shared
-                    .open(
-                        [url],
-                        withApplicationAt: chrome,
-                        configuration: configuration
-                    ) { @Sendable _, error in
-                        continuation.resume(returning: error == nil)
-                    }
+            return configuration
+        }
+
+        private static func openInChrome(
+            _ url: URL,
+            at chrome: URL,
+            bundleID: String
+        ) async -> NSRunningApplication? {
+            let configuration = backgroundConfiguration()
+            let coldLaunch = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+            configuration.hides = coldLaunch
+            let app = try? await NSWorkspace.shared.open(
+                [url],
+                withApplicationAt: chrome,
+                configuration: configuration
+            )
+            if coldLaunch {
+                // The tile follows on-screen windows, so reveal the window after the hidden launch.
+                _ = app?.unhide()
             }
+            return app
         }
     }
 
