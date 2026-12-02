@@ -224,9 +224,7 @@ public final class LiveWindowsController {
     /// LinUI became or stopped being the active app. Becoming active checks
     /// the permissions again, in case they changed in System Settings.
     /// Becoming inactive ends interaction with a panel tile; an overlay keeps
-    /// it, since it takes keys without activating LinUI, and so does the
-    /// raise fallback, which activates the source app on purpose and gives
-    /// focus back once input pauses.
+    /// it, since it takes keys without activating LinUI.
     public func setAppActive(_ active: Bool) {
         guard active != isAppActive else {
             return
@@ -235,9 +233,7 @@ public final class LiveWindowsController {
         if active {
             checkPermission()
             checkInputPermission()
-        } else if let tileID = interactingTileID, !layout.poppedOut.contains(tileID),
-                  inputDelivery == .background
-        {
+        } else if let tileID = interactingTileID, !layout.poppedOut.contains(tileID) {
             endInteraction(tileID: tileID)
         }
         update()

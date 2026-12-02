@@ -262,10 +262,9 @@
             + "Click a picture to click, scroll and type in that window; Esc gives the keyboard back. "
             + "Pop a picture out into a floating window that stays on top."
 
-        static let interactionNote = "In the background, LinUI posts your clicks, scrolls and keys to the "
-            + "app without bringing it forward. Some apps ignore events while they aren't active: the "
-            + "fallback raises the window for each click or key and gives focus back to LinUI when you "
-            + "pause. Menus and pop-ups the app opens appear at its real window, not in the picture."
+        static let interactionNote = "Background delivery sends keys to the source app and clicks and scrolls "
+            + "to its real window. If the source window is covered by another app, try Raise the window briefly. "
+            + "LinUI takes focus back after forwarding input. Menus and pop-ups appear at the source window."
 
         static func accessibilityReason(_ app: String) -> String {
             "To send your clicks, scrolls and typing in this picture to \(app), LinUI needs Accessibility. "
