@@ -368,9 +368,11 @@
                 _ = app.activate(from: .current, options: [])
             }
         }
+    }
 
-        // MARK: Accessibility
+    // MARK: Accessibility
 
+    extension LiveInputPoster {
         private func setMain(_ window: AXUIElement) {
             _ = AXUIElementSetAttributeValue(window, "AXMain" as CFString, NSNumber(value: true))
         }
