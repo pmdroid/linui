@@ -150,6 +150,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
     public var commentID: String?
     /// That comment's parent when the comment is itself a reply.
     public var commentParentID: String?
+    public var agentSessionID: String?
+    public var agentName: String?
     /// Where the notification points in Linear: the comment, update, issue or project.
     public var url: URL?
     /// The issue's Linear team, for issue rows.
@@ -190,7 +192,9 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         teamKey: String? = nil,
         teamName: String? = nil,
         issueLabels: [IssueLabel]? = nil,
-        actorIsBot: Bool? = nil
+        actorIsBot: Bool? = nil,
+        agentSessionID: String? = nil,
+        agentName: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -220,6 +224,8 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         self.teamName = teamName
         self.issueLabels = issueLabels
         self.actorIsBot = actorIsBot
+        self.agentSessionID = agentSessionID
+        self.agentName = agentName
     }
 
     /// Where a reply to the notified comment goes: the top of its thread.
@@ -258,12 +264,24 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
 
     /// Human label for Linear's free-form `type` string, such as "mentioned you".
     public var eventLabel: String {
-        event.label
+        guard opensAgentSession else { return event.label }
+        if kind == .mention {
+            return "mentioned you in agent session"
+        }
+        if commentParentID != nil || message.parentComment != nil {
+            return "replied in agent session"
+        }
+        if type.localizedCaseInsensitiveContains("awaitingInput") || type
+            .localizedCaseInsensitiveContains("elicitation")
+        {
+            return "needs input in agent session"
+        }
+        return "updated agent session"
     }
 
     /// One line of plain text from the message, for the list row. Empty when there is no body.
     public var snippet: String {
-        guard let body = message.primary?.body, !body.isEmpty else {
+        guard let body = (opensAgentSession ? visibleComment : message.primary)?.body, !body.isEmpty else {
             return ""
         }
         // A row shows one line, so a long message only needs its opening.
@@ -272,7 +290,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
 
     /// The row's one-line summary, such as "Maya Chen mentioned you".
     public var summary: String {
-        "\(actor.displayName) \(eventLabel)"
+        "\(eventActorName) \(eventLabel)"
     }
 }
 

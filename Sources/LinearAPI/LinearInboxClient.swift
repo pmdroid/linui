@@ -95,6 +95,9 @@ public struct LinearInboxClient: InboxFetching, InboxRawFetching {
             project { ...LinUIProject }
             projectUpdate { body url createdAt user { id displayName avatarUrl } }
           }
+          ... on AgentSessionNotification {
+            agentSessionId
+          }
           ... on PullRequestNotification {
             pullRequestId
           }
@@ -118,6 +121,7 @@ public struct LinearInboxClient: InboxFetching, InboxRawFetching {
 
     fragment LinUIComment on Comment {
       id
+      agentSession { id appUser { displayName } }
       body
       url
       createdAt
@@ -126,9 +130,18 @@ public struct LinearInboxClient: InboxFetching, InboxRawFetching {
     """
 
     public func fetchInbox() async throws -> InboxFetchResult {
-        try await paginator.loadAll { cursor in
+        var result = try await paginator.loadAll { cursor in
             try await fetchPage(after: cursor)
         }
+        let ids = Set(result.items.filter { $0.issueID == nil }.compactMap(\.agentSessionID))
+        let lookup = LinearAgentSessionClient(transport: transport, endpoint: endpoint, now: now)
+        let destinations = try await lookup.inboxDestinations(ids: ids.sorted())
+        for index in result.items.indices where result.items[index].issueID == nil {
+            guard let id = result.items[index].agentSessionID,
+                  let destination = destinations[id] else { continue }
+            destination.apply(to: &result.items[index])
+        }
+        return result
     }
 
     /// Every page of the inbox again, as received, for a debug export.

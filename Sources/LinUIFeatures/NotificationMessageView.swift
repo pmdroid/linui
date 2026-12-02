@@ -64,7 +64,7 @@ struct NotificationMessageView: View {
 
     /// "Maya Chen mentioned you" as one wrapping line, the name in bold.
     private var headline: Text {
-        let name = Text(item.actor.displayName).fontWeight(.semibold)
+        let name = Text(item.eventActorName).fontWeight(.semibold)
         let label = Text(item.eventLabel).foregroundStyle(.secondary)
         return Text("\(name) \(label)")
     }
@@ -72,13 +72,13 @@ struct NotificationMessageView: View {
     @ViewBuilder
     private var content: some View {
         let message = item.message
-        if let parent = message.parentComment {
+        if let parent = item.quotedParentComment {
             quoted(parent, title: "In reply to \(parent.author?.displayName ?? "a comment")")
         }
         if let update = message.projectUpdate, message.comment != nil {
             quoted(update, title: "Project update" + (update.author.map { " by \($0.displayName)" } ?? ""))
         }
-        if let comment = message.comment {
+        if let comment = item.visibleComment {
             if item.kind == .reaction {
                 quoted(comment, title: comment.author?.displayName ?? "Comment")
             } else {

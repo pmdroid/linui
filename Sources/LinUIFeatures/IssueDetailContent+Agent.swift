@@ -2,6 +2,33 @@ import LinUICore
 import SwiftUI
 
 extension IssueDetailContent {
+    static func notificationTab(_ item: InboxItem) -> IssueDetailTab {
+        if item.opensAgentSession {
+            return .agent
+        }
+        return item.commentID == nil ? .overview : .activity
+    }
+
+    var notifiedAgentSessionID: String? {
+        guard let issueID = item.issueID else { return nil }
+        let commentSessionID = detail?.comments.first { $0.id == item.commentID }?.agentSessionID
+        return item.agentSessionID ?? commentSessionID
+            ?? item.matchingAgentSession(in: agents?.linear?.sessions(forIssueID: issueID) ?? [])?.id
+    }
+
+    var notifiedAgentActivityID: String? {
+        guard tab == .agent, detail != nil, let id = notifiedAgentSessionID,
+              agentSessionID == id else { return nil }
+        return agents?.linear?.details[id]?.timeline.last?.id
+    }
+
+    func issueThreads(_ detail: IssueDetail) -> [CommentThread] {
+        AgentSessionComments.issueThreads(
+            replies.comments(forIssue: detail.id, loaded: detail.comments),
+            sessions: sessions(for: detail)
+        )
+    }
+
     func reviewDetail(_ detail: IssueDetail) -> IssueDetail {
         guard let agentPullRequest,
               !detail.attachments.contains(where: { $0.id == agentPullRequest.id })
@@ -18,7 +45,8 @@ extension IssueDetailContent {
     }
 
     func hasAgent(_ detail: IssueDetail) -> Bool {
-        detail.delegate != nil || detail.hasDelegationHistory == true || !sessions(for: detail).isEmpty
+        item.opensAgentSession || detail.delegate != nil || detail
+            .hasDelegationHistory == true || !sessions(for: detail).isEmpty
     }
 
     @ViewBuilder
@@ -53,5 +81,29 @@ extension IssueDetailContent {
                 await agents.linear?.refresh(includeSelected: false)
             }
         )
+    }
+}
+
+struct AgentNotificationFocus: ViewModifier {
+    let content: IssueDetailContent
+    let proxy: ScrollViewProxy
+
+    func body(content bodyContent: Content) -> some View {
+        bodyContent
+            .onChange(of: content.notifiedAgentSessionID, initial: true) { _, sessionID in
+                guard let sessionID else { return }
+                content.agentSessionID = sessionID
+                content.tab = .agent
+            }
+            .task(id: content.agents?.linear == nil ? nil : content.notifiedAgentSessionID) {
+                guard let sessionID = content.notifiedAgentSessionID else { return }
+                await content.agents?.linear?.refreshDetail(id: sessionID)
+            }
+            .task(id: content.notifiedAgentActivityID) {
+                guard let activityID = content.notifiedAgentActivityID else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(activityID, anchor: .bottom)
+            }
     }
 }

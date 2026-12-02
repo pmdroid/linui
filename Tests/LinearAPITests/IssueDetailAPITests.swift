@@ -96,7 +96,7 @@ struct IssueDetailQueryTests {
         // The local Linear mock (Finear) reported X-Complexity 1235 for this document.
         #expect(estimate > 1000)
         #expect(estimate < GraphQLComplexity.limit / 4)
-        #expect(GraphQLComplexity.estimate(IssueDetailQuery.commentsDocument) < GraphQLComplexity.limit / 10)
+        #expect(GraphQLComplexity.estimate(IssueDetailQuery.commentsDocument) < GraphQLComplexity.limit / 8)
     }
 
     @Test func issueQuerySelectsEveryFieldThePaneShows() {
@@ -105,6 +105,7 @@ struct IssueDetailQueryTests {
             "identifier", "description", "priority", "dueDate", "branchName", "state {", "assignee {",
             "labels(", "project {", "cycle {", "comments(first: 100", "parentId", "resolvedAt",
             "relations(", "inverseRelations(", "attachments(", "sourceType", "metadata", "url",
+            "agentSession { id }",
         ] {
             #expect(document.contains(field), "missing \(field)")
         }
