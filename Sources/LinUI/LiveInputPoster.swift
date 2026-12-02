@@ -49,18 +49,9 @@
         }
 
         func post(_ event: LiveInputEvent, to target: LiveInputTarget) {
-            if !preparedWindows.contains(target.windowID) {
-                preparedWindows.insert(target.windowID)
-                // Its app's main window, so keys reach it, without
-                // activating the app.
-                if let window = axWindow(for: target) {
-                    setMain(window)
-                }
-            }
+            prepareWindow(target)
             defer { Self.restoreFocus() }
-            if event.isMouse {
-                postPointer(event, to: target)
-            } else if let cgEvent = makeEvent(event) {
+            if let cgEvent = makeEvent(event) {
                 if target.delivery == .raiseWindow {
                     raise(target, for: event)
                 }
@@ -68,34 +59,94 @@
             }
         }
 
+        func postPointer(
+            _ event: LiveInputEvent,
+            to target: LiveInputTarget,
+            context: LiveInputTrace.Context
+        ) {
+            let before = diagnosticState()
+            let selection = UserDefaults.standard.string(forKey: LiveInputTier.defaultsKey)
+                .flatMap(LiveInputTier.init(rawValue:)) ?? .auto
+            var globalPoint: CGPoint?
+            let decision = LiveInputRouter.route(selection, through: [
+                .init(
+                    id: .hid,
+                    canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
+                    post: {
+                        self.prepareWindow(target)
+                        defer { Self.restoreFocus() }
+                        return self.postHID(event, to: target, globalPoint: &globalPoint)
+                    }
+                ),
+            ])
+            let record: @MainActor @Sendable () -> Void = { [globalPoint] in
+                LiveInputTrace.shared.record(
+                    event, context: context, globalPoint: globalPoint, tier: decision.tier,
+                    result: decision.result, skips: decision.skips, before: before,
+                    after: self.diagnosticState()
+                )
+            }
+            if cursorRestorePending {
+                DispatchQueue.main.async(execute: record)
+            } else {
+                record()
+            }
+        }
+
+        func diagnosticState() -> String {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            let app = frontmost?.bundleIdentifier ?? frontmost?.localizedName ?? "—"
+            return "app=\(app) cursor=\(LiveInputTrace.point(CGEvent(source: nil)?.location))"
+        }
+
+        private func prepareWindow(_ target: LiveInputTarget) {
+            if preparedWindows.insert(target.windowID).inserted, let window = axWindow(for: target) {
+                setMain(window)
+            }
+        }
+
         func endDelivery(to target: LiveInputTarget) {
             preparedWindows.remove(target.windowID)
         }
 
-        private func postPointer(_ input: LiveInputEvent, to target: LiveInputTarget) {
+        private func postHID(
+            _ input: LiveInputEvent,
+            to target: LiveInputTarget,
+            globalPoint: inout CGPoint?
+        ) -> LiveInputResult {
             guard let windowPoint = input.windowPoint else {
-                return
+                return .skipped("missing-window-point")
             }
             if target.delivery == .raiseWindow, shouldRaise(for: input) {
                 // Check visibility before activation can switch Spaces. Disconnect while LinUI has focus.
-                guard pointerLocation(windowPoint, target: target, allowCovered: true) != nil,
-                      prepareCursorForPointer()
-                else {
-                    return
+                let check = pointerLocation(windowPoint, target: target, allowCovered: true)
+                guard check.point != nil else {
+                    return .skipped(check.reason)
+                }
+                guard prepareCursorForPointer() else {
+                    return .failed("cursor-disconnect")
                 }
                 raise(target, for: input)
             }
-            guard let location = pointerLocation(windowPoint, target: target),
-                  let event = makeEvent(input, pointerLocation: location),
-                  prepareCursorForPointer(),
-                  CGWarpMouseCursorPosition(location) == .success
-            else {
-                return
+            let check = pointerLocation(windowPoint, target: target)
+            globalPoint = check.point
+            guard let location = check.point, check.reason.isEmpty else {
+                return .skipped(check.reason)
+            }
+            guard let event = makeEvent(input, pointerLocation: location) else {
+                return .failed("event-creation")
+            }
+            guard prepareCursorForPointer() else {
+                return .failed("cursor-disconnect")
+            }
+            guard CGWarpMouseCursorPosition(location) == .success else {
+                return .failed("cursor-warp")
             }
             didWarpCursor = true
             Self.expectFocusReturn(from: target)
             event.setIntegerValueField(.eventSourceUserData, value: Self.pointerEventTag)
             event.post(tap: .cghidEventTap)
+            return .ok
         }
 
         private func prepareCursorForPointer() -> Bool {
@@ -131,7 +182,7 @@
             _ windowPoint: CGPoint,
             target: LiveInputTarget,
             allowCovered: Bool = false
-        ) -> CGPoint? {
+        ) -> (point: CGPoint?, reason: String) {
             guard let windows = CGWindowListCopyWindowInfo(
                       [.optionOnScreenOnly, .excludeDesktopElements],
                       kCGNullWindowID
@@ -139,7 +190,7 @@
                   let source = windows.first(where: { $0["kCGWindowNumber"] as? UInt32 == target.windowID }),
                   source["kCGWindowOwnerPID"] as? pid_t == target.pid
             else {
-                return nil
+                return (nil, "target-not-on-screen")
             }
             let mainDisplayHeight = CGDisplayBounds(CGMainDisplayID()).height
             let displays = NSScreen.screens.map {
@@ -150,17 +201,17 @@
                 onScreenWindowBounds: Self.windowBounds(source),
                 displayBounds: displays
             ) else {
-                return nil
+                return (nil, "point-outside-window")
             }
             if allowCovered {
-                return location
+                return (location, "")
             }
             let ownPID = ProcessInfo.processInfo.processIdentifier
             let hit = windows.first { window in
                 window["kCGWindowOwnerPID"] as? pid_t != ownPID
                     && Self.windowBounds(window)?.contains(location) == true
             }
-            return hit?["kCGWindowNumber"] as? UInt32 == target.windowID ? location : nil
+            return (location, hit?["kCGWindowNumber"] as? UInt32 == target.windowID ? "" : "target-covered")
         }
 
         private static func windowBounds(_ window: [String: Any]) -> CGRect? {
@@ -176,159 +227,6 @@
             if NSApp.isActive {
                 focusReturn = FocusReturn(sourcePID: target.pid, deadline: .now + .milliseconds(250))
             }
-        }
-
-        // MARK: Events
-
-        private func makeEvent(_ event: LiveInputEvent, pointerLocation: CGPoint? = nil) -> CGEvent? {
-            let flags = CGEventFlags(rawValue: event.flags)
-            switch event.kind {
-            case let .keyDown(key):
-                return keyEvent(key, down: true, flags: flags)
-            case let .keyUp(key):
-                return keyEvent(key, down: false, flags: flags)
-            case let .flagsChanged(keyCode):
-                let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true)
-                cgEvent?.type = .flagsChanged
-                cgEvent?.flags = flags
-                return cgEvent
-            default:
-                break
-            }
-            guard let location = pointerLocation else {
-                return nil
-            }
-            let cgEvent: CGEvent? = if case let .scroll(scroll) = event.kind {
-                scrollEvent(scroll, at: location)
-            } else {
-                mouseEvent(event.kind, at: location, clickCount: event.clickCount)
-            }
-            cgEvent?.flags = flags
-            return cgEvent
-        }
-
-        private func keyEvent(_ key: LiveKey, down: Bool, flags: CGEventFlags) -> CGEvent? {
-            let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key.keyCode), keyDown: down)
-            cgEvent?.flags = flags
-            let text = Array(key.characters.utf16)
-            if !text.isEmpty {
-                cgEvent?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
-            }
-            if key.isRepeat {
-                cgEvent?.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
-            }
-            return cgEvent
-        }
-
-        private func mouseEvent(
-            _ kind: LiveInputEvent.Kind,
-            at location: CGPoint,
-            clickCount: Int
-        ) -> CGEvent? {
-            let type: CGEventType
-            let button: CGMouseButton
-            switch kind {
-            case let .mouseDown(pressed):
-                button = Self.cgButton(pressed)
-                type = button == .left ? .leftMouseDown : button == .right ? .rightMouseDown : .otherMouseDown
-            case let .mouseUp(pressed):
-                button = Self.cgButton(pressed)
-                type = button == .left ? .leftMouseUp : button == .right ? .rightMouseUp : .otherMouseUp
-            case let .mouseDragged(pressed):
-                button = Self.cgButton(pressed)
-                type = button == .left ? .leftMouseDragged : button == .right ? .rightMouseDragged
-                    : .otherMouseDragged
-            case .mouseMoved:
-                button = .left
-                type = .mouseMoved
-            default:
-                return nil
-            }
-            let cgEvent = CGEvent(
-                mouseEventSource: nil,
-                mouseType: type,
-                mouseCursorPosition: location,
-                mouseButton: button
-            )
-            if case let .other(number)? = Self.liveButton(kind) {
-                cgEvent?.setIntegerValueField(.mouseEventButtonNumber, value: Int64(number))
-            }
-            if type != .mouseMoved {
-                cgEvent?.setIntegerValueField(.mouseEventClickState, value: Int64(max(clickCount, 1)))
-            }
-            return cgEvent
-        }
-
-        private func scrollEvent(_ scroll: LiveScroll, at location: CGPoint) -> CGEvent? {
-            let cgEvent = CGEvent(
-                scrollWheelEvent2Source: nil,
-                units: scroll.isPrecise ? .pixel : .line,
-                wheelCount: 2,
-                wheel1: Int32(scroll.deltaY.rounded()),
-                wheel2: Int32(scroll.deltaX.rounded()),
-                wheel3: 0
-            )
-            cgEvent?.location = location
-            if scroll.isPrecise {
-                cgEvent?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-                cgEvent?.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: scroll.deltaY)
-                cgEvent?.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: scroll.deltaX)
-                cgEvent?.setIntegerValueField(
-                    .scrollWheelEventScrollPhase,
-                    value: Self.scrollPhase(scroll.phase)
-                )
-                cgEvent?.setIntegerValueField(
-                    .scrollWheelEventMomentumPhase,
-                    value: Self.momentumPhase(scroll.momentumPhase)
-                )
-            }
-            return cgEvent
-        }
-
-        private static func liveButton(_ kind: LiveInputEvent.Kind) -> LiveMouseButton? {
-            switch kind {
-            case let .mouseDown(button), let .mouseUp(button), let .mouseDragged(button):
-                button
-            default:
-                nil
-            }
-        }
-
-        private static func cgButton(_ button: LiveMouseButton) -> CGMouseButton {
-            switch button {
-            case .left:
-                .left
-            case .right:
-                .right
-            case .other:
-                .center
-            }
-        }
-
-        /// `NSEvent.Phase` bits to `CGScrollPhase` values (began 1, changed
-        /// 2, ended 4, cancelled 8, may begin 128).
-        private static func scrollPhase(_ phase: UInt) -> Int64 {
-            let appKit = NSEvent.Phase(rawValue: phase)
-            let pairs: [(NSEvent.Phase, Int64)] = [
-                (.began, 1), (.changed, 2), (.ended, 4), (.cancelled, 8), (.mayBegin, 128),
-            ]
-            return pairs.first { appKit.contains($0.0) }?.1 ?? 0
-        }
-
-        /// `NSEvent.Phase` bits to `CGMomentumScrollPhase` values (begin 1,
-        /// continue 2, end 3).
-        private static func momentumPhase(_ phase: UInt) -> Int64 {
-            let appKit = NSEvent.Phase(rawValue: phase)
-            if appKit.contains(.began) {
-                return 1
-            }
-            if appKit.contains(.changed) {
-                return 2
-            }
-            if appKit.contains(.ended) || appKit.contains(.cancelled) {
-                return 3
-            }
-            return 0
         }
 
         /// The window's top-left corner right now, in case it moved since

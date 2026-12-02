@@ -129,8 +129,20 @@ public protocol LiveInputBackend: AnyObject {
     func requestAccessibility() -> Bool
     /// Delivers the event. `windowPoint` is in the target window's points.
     func post(_ event: LiveInputEvent, to target: LiveInputTarget)
+    func postPointer(_ event: LiveInputEvent, to target: LiveInputTarget, context: LiveInputTrace.Context)
+    func diagnosticState() -> String
     /// Interaction with the target ended.
     func endDelivery(to target: LiveInputTarget)
+}
+
+public extension LiveInputBackend {
+    func postPointer(_ event: LiveInputEvent, to target: LiveInputTarget, context _: LiveInputTrace.Context) {
+        post(event, to: target)
+    }
+
+    func diagnosticState() -> String {
+        "unavailable"
+    }
 }
 
 /// What happens to a click on a picture that isn't being interacted with.

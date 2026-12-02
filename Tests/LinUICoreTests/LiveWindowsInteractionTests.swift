@@ -184,6 +184,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
             in: tileGeometry,
             tileID: chromeID
         ))
+        #expect(LiveInputTrace.shared.entries.last?.summary.contains("skipped:letterbox") == true)
         #expect(controller.send(
             .mouseDragged(.left),
             at: CGPoint(x: 400, y: 20),
@@ -211,6 +212,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
         #expect(input.events.last == LiveInputEvent(kind: .keyDown(key), flags: 1 << 17))
         // Mouse events need a point.
         #expect(!controller.send(.mouseMoved, tileID: chromeID))
+        #expect(LiveInputTrace.shared.entries.last?.summary.contains("skipped:missing-geometry") == true)
     }
 
     @Test

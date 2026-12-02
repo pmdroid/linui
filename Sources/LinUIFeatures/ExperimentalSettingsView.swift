@@ -216,6 +216,8 @@
         let liveWindows: LiveWindowsController
         @Environment(\.openURL) private var openURL
 
+        @AppStorage(LiveInputTrace.showDiagnosticsKey) private var showInputDiagnostics = false
+
         var body: some View {
             Section {
                 LabeledContent("Accessibility") {
@@ -229,6 +231,7 @@
                     Text("In the background").tag(LiveInputDelivery.background)
                     Text("Raise the window briefly").tag(LiveInputDelivery.raiseWindow)
                 }
+                Toggle("Show input diagnostics", isOn: $showInputDiagnostics)
                 Button("Open Accessibility Settings") {
                     openURL(LiveWindowsCopy.accessibilitySettingsURL)
                 }

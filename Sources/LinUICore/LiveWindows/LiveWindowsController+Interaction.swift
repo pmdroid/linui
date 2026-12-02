@@ -126,17 +126,25 @@ public extension LiveWindowsController {
         flags: UInt64 = 0,
         tileID: String
     ) -> Bool {
-        guard isArmed, interactingTileID == tileID, inputPermission == .granted, let input,
-              let target = interactionTarget(for: tileID)
-        else {
-            return false
-        }
+        let tile = tiles.first { $0.id == tileID }
+        let context = LiveInputTrace.Context(
+            tileID: tileID,
+            app: tile?.app.title ?? "—",
+            windowID: tile?.window?.id
+        )
         var event = LiveInputEvent(kind: kind, clickCount: clickCount, flags: flags)
+        if let reason = inputRejection(tileID: tileID) {
+            return traceDropped(event, context: context, reason: reason)
+        }
+        guard let input, let target = interactionTarget(for: tileID) else {
+            return traceDropped(event, context: context, reason: "target-unavailable")
+        }
         if event.isMouse {
-            guard let viewPoint, let geometry,
-                  let mapped = Self.windowPoint(for: kind, at: viewPoint, in: geometry)
-            else {
-                return false
+            guard let viewPoint, let geometry else {
+                return traceDropped(event, context: context, reason: "missing-geometry")
+            }
+            guard let mapped = Self.windowPoint(for: kind, at: viewPoint, in: geometry) else {
+                return traceDropped(event, context: context, reason: "letterbox")
             }
             event.windowPoint = mapped
             if case var .scroll(scroll) = kind, scroll.isPrecise {
@@ -144,10 +152,46 @@ public extension LiveWindowsController {
                 scroll.deltaY /= geometry.scale
                 event.kind = .scroll(scroll)
             }
+            input.postPointer(event, to: target, context: context)
+        } else {
+            input.post(event, to: target)
         }
-        input.post(event, to: target)
         noteInput()
         return true
+    }
+
+    private func inputRejection(tileID: String) -> String? {
+        if !isArmed {
+            return "live-windows-off"
+        }
+        if interactingTileID != tileID {
+            return "tile-not-interacting"
+        }
+        if inputPermission != .granted {
+            return "accessibility-not-granted"
+        }
+        if input == nil {
+            return "input-backend-unavailable"
+        }
+        return nil
+    }
+
+    private func traceDropped(
+        _ event: LiveInputEvent,
+        context: LiveInputTrace.Context,
+        reason: String
+    ) -> Bool {
+        if event.isMouse {
+            let state = input?.diagnosticState() ?? "unavailable"
+            LiveInputTrace.shared.record(
+                event,
+                context: context,
+                result: .skipped(reason),
+                before: state,
+                after: state
+            )
+        }
+        return false
     }
 
     /// Ends interaction with a tile that stopped being live.
