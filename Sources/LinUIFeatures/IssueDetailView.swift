@@ -23,9 +23,7 @@ extension IssueDetailStore {
     }
 }
 
-/// The detail column: the selected notification, then its issue. A
-/// notification about a pull request opens the pull request instead
-/// (`PullRequestNotificationView`).
+/// Shows the selected issue, pull request, or standalone notification message.
 struct IssueDetailView: View {
     var item: InboxItem?
     var store: IssueDetailStore
@@ -102,10 +100,11 @@ struct IssueDetailContent: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    NotificationMessageView(item: item, replies: replies)
+                Group {
                     if item.issueID != nil {
                         issueSection
+                    } else {
+                        NotificationMessageView(item: item, replies: replies)
                     }
                 }
                 .padding(22)
