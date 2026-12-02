@@ -25,6 +25,7 @@ bin_dir="$(swift build --show-bin-path)"
 app="build/LinUI.app"
 rm -rf "${app}"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
+cp App/LinUI.icns "${app}/Contents/Resources/LinUI.icns"
 cp "${bin_dir}/LinUI" "${app}/Contents/MacOS/LinUI"
 cp App/Info.plist "${app}/Contents/Info.plist"
 # The commit debug exports report (Help › Export Debug Bundle…).

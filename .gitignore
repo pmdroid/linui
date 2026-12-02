@@ -20,6 +20,7 @@ xcuserdata/
 # Local app bundle produced by Scripts/build.sh
 build/
 *.app
+App/LinUI.iconset/
 
 # Local OAuth config. Copy Config/oauth.example.json and keep the copy untracked.
 Config/oauth.json
