@@ -193,12 +193,13 @@ struct LinearAgentSessionDetailView: View {
                 pullRequest: IssueAgentPullRequest.attachment(session: session),
                 openReview: { openURL($0.url) },
                 send: send,
-                focusReply: { replyFocused = true }
-            ) {
-                if !session.plan.isEmpty {
-                    AgentPlanView(steps: session.plan)
+                focusReply: { replyFocused = true },
+                header: {
+                    if !session.plan.isEmpty {
+                        AgentPlanView(steps: session.plan)
+                    }
                 }
-            }
+            )
             Divider().overlay(LinUITheme.hairline)
             footer
         }

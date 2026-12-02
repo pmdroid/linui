@@ -137,10 +137,9 @@ private struct IssueAgentSessionView: View {
                 pullRequest: IssueAgentPullRequest.attachment(session: session, issue: issue),
                 openReview: openReview,
                 send: send,
-                focusReply: { replyFocused = true }
-            ) {
-                EmptyView()
-            }
+                focusReply: { replyFocused = true },
+                header: { EmptyView() }
+            )
             Divider()
             replyBox
         }
