@@ -36,7 +36,8 @@ public struct MainWindow: View {
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
-    @State var bucketID: InboxBucketID
+    @State var bucketID: InboxBucketID = .home
+    @State var homeSelection = HomeSelection()
     /// The open row: a notification id, or in Muted a `MutedEntry.ID`.
     @State var itemID: InboxItem.ID?
     /// The rows selected with it, for bulk actions. Only counts while its
@@ -45,6 +46,7 @@ public struct MainWindow: View {
     @State var filters = InboxFilters()
     @AppStorage var grouping: InboxGrouping
     @AppStorage var collapsedSections: String
+    let workspaceID: String
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
     @State private var pendingReveal: InboxItem.ID?
@@ -59,8 +61,7 @@ public struct MainWindow: View {
     @State var mutedMode: MutedListMode = .byRule
     /// The rule the Muted bucket's Edit rule… opened.
     @State var editingRule: InboxRuleDraft?
-    /// The column on top when the split view collapses into a stack (iPhone,
-    /// iPad Slide Over). Opens on the notification list.
+    /// The visible column when the split view collapses into a stack.
     @State var compactColumn = NavigationSplitViewColumn.content
 
     /// - Parameters:
@@ -110,10 +111,7 @@ public struct MainWindow: View {
         _reviewSync = State(initialValue: reviews)
         self.rules = rules
         self.ruleSuggestions = ruleSuggestions
-        let outline = controller.outline
-        let initialBucket = outline.projects.first?.id ?? .all
-        _bucketID = State(initialValue: initialBucket)
-        _itemID = State(initialValue: outline.bucket(id: initialBucket)?.items.first?.id)
+        self.workspaceID = workspaceID
     }
 
     /// The body is split into small, separately typed pieces: as one modifier chain
@@ -161,7 +159,9 @@ public struct MainWindow: View {
 
     @ViewBuilder
     var detailView: some View {
-        if bucketID == .reviews {
+        if bucketID == .home {
+            homeDetail
+        } else if bucketID == .reviews {
             ReviewPaneView(row: selectedReviewRow)
         } else if bucketID == .muted {
             detailToolbar(mutedDetail)

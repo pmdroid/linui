@@ -179,7 +179,7 @@ private extension InboxBucketID {
         switch self {
         case let .project(id):
             id
-        case .all, .noProject, .reviews, .other, .muted:
+        case .home, .all, .noProject, .reviews, .other, .muted:
             ""
         }
     }

@@ -34,6 +34,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             workspaceHeader
             List(selection: bucketSelection) {
+                row(InboxBucket(id: .home, name: "Home", items: []), symbol: "house")
                 row(outline.all, symbol: "tray.full")
                 if !outline.projects.isEmpty || outline.noProject != nil {
                     sectionHeader("Projects")
