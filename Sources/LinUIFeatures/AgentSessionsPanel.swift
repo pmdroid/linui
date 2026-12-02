@@ -62,6 +62,7 @@ import SwiftUI
                     .foregroundStyle(LinUITheme.accent)
                 Text("Agent sessions")
                     .font(.headline)
+                    .lineLimit(1)
                 Text("⌥⌘A")
                     .font(.caption.monospaced())
                     .foregroundStyle(LinUITheme.secondaryText)

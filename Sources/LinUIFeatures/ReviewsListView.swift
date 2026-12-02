@@ -38,6 +38,7 @@ struct ReviewsListView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Reviews")
                     .font(.headline)
+                    .lineLimit(1)
                 Spacer()
                 statusLine
                     .font(.caption)

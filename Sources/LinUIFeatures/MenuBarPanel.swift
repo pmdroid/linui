@@ -67,6 +67,7 @@
                 HStack(alignment: .firstTextBaseline) {
                     Text("Inbox")
                         .font(.headline)
+                        .lineLimit(1)
                     Text(unreadSummary)
                         .font(.caption)
                         .foregroundStyle(LinUITheme.secondaryText)

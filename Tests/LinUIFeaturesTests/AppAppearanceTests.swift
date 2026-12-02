@@ -95,6 +95,48 @@ struct AppAppearanceTests {
     }
 
     @Test(arguments: [AppearancePreference.light, .dark])
+    func narrowInboxHeaderFitsLongProjectTitles(preference: AppearancePreference) throws {
+        let shortTitle = "Inbox"
+        let projectTitle = "Simplify and secure the Arcade Helm chart"
+        var inbox = InboxListView(
+            bucket: InboxBucket(id: .project("test"), name: shortTitle, items: []),
+            items: [],
+            selection: .constant([]),
+            openID: nil,
+            filter: .constant(.all),
+            handlers: InboxActionHandlers(
+                toggleRead: { _ in },
+                snooze: { _, _ in },
+                snoozeCustom: { _ in },
+                archive: { _ in },
+                archiveAllForIssue: { _ in },
+                setRead: { _, _ in },
+                archiveSelection: { _ in }
+            ),
+            markAllCount: 1,
+            onMarkAllRead: {},
+            grouping: .constant(.none),
+            sections: [],
+            presentation: InboxSectionPresentation()
+        )
+        try withAppAppearance(preference) {
+            let shortHeader = NSHostingView(rootView: inbox.header.frame(width: 300))
+            let shortHeight = shortHeader.fittingSize.height
+            for title in [projectTitle, String(repeating: "Supercalifragilisticexpialidocious", count: 5)] {
+                inbox.bucket?.name = title
+                let longHeader = NSHostingView(rootView: inbox.header.frame(width: 300))
+                #expect(abs(longHeader.fittingSize.height - shortHeight) < 1)
+            }
+            inbox.bucket?.name = projectTitle
+            _ = try Snapshot.render(
+                inbox.header.frame(width: 300).background(LinUITheme.list),
+                appearance: nil,
+                name: "appearance-\(preference)-narrow-inbox-header"
+            )
+        }
+    }
+
+    @Test(arguments: [AppearancePreference.light, .dark])
     func welcomeFollowsThePreference(preference: AppearancePreference) throws {
         let image = try withAppAppearance(preference) {
             try Snapshot.render(
