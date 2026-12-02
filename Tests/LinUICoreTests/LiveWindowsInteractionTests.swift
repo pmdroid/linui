@@ -272,7 +272,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
         let input = FakeLiveInputBackend()
         input.trusted = true
         let controller = try await makeCapturing(backend, input: input)
-        controller.setInputDelivery(.raiseWindow)
+        controller.setInputDelivery(.allowBriefFocusSwitch)
         controller.beginInteraction(tileID: chromeID)
         #expect(controller.send(
             .mouseDown(.left),
@@ -280,7 +280,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
             in: tileGeometry,
             tileID: chromeID
         ))
-        #expect(input.targets.last?.delivery == .raiseWindow)
+        #expect(input.targets.last?.delivery == .allowBriefFocusSwitch)
         controller.setAppActive(false)
         #expect(controller.interactingTileID == nil)
     }

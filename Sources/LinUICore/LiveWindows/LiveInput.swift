@@ -79,6 +79,13 @@ public struct LiveInputEvent: Equatable, Sendable {
         self.flags = flags
     }
 
+    public var isScroll: Bool {
+        if case .scroll = kind {
+            return true
+        }
+        return false
+    }
+
     public var isMouse: Bool {
         switch kind {
         case .mouseDown, .mouseUp, .mouseDragged, .mouseMoved, .scroll:
@@ -91,12 +98,10 @@ public struct LiveInputEvent: Equatable, Sendable {
 
 /// How events reach the source window.
 public enum LiveInputDelivery: String, Hashable, Sendable, Codable, CaseIterable {
-    /// Keyboard events go to the target process and pointer events go through the window server.
+    /// Keyboard and pointer events are directed to the source process.
     case background
-    /// Fallback for apps that ignore events while in the background: the
-    /// window is raised and its app activated, the event posted, and LinUI
-    /// immediately requests focus back.
-    case raiseWindow
+    /// Permit a foreground click when background routing is unavailable.
+    case allowBriefFocusSwitch
 }
 
 /// The window an event goes to.

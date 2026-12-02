@@ -225,13 +225,10 @@
                     Text(status)
                         .foregroundStyle(.secondary)
                 }
-                Picker("Send clicks and keys", selection: Binding(
-                    get: { liveWindows.inputDelivery },
-                    set: { liveWindows.setInputDelivery($0) }
-                )) {
-                    Text("In the background").tag(LiveInputDelivery.background)
-                    Text("Raise the window briefly").tag(LiveInputDelivery.raiseWindow)
-                }
+                Toggle("Allow brief focus switch", isOn: Binding(
+                    get: { liveWindows.inputDelivery == .allowBriefFocusSwitch },
+                    set: { liveWindows.setInputDelivery($0 ? .allowBriefFocusSwitch : .background) }
+                ))
                 Toggle("Exact browser input (CDP)", isOn: $exactBrowserInput)
                 if exactBrowserInput {
                     Text("Links opened in Live windows use a separate Chrome profile with its own sign-ins. "
@@ -273,9 +270,10 @@
             + "Click a picture to click, scroll and type in that window; Esc gives the keyboard back. "
             + "Pop a picture out into a floating window that stays on top."
 
-        static let interactionNote = "Background delivery sends keys to the source app and clicks and scrolls "
-            + "to its real window. If the source window is covered by another app, try Raise the window briefly. "
-            + "LinUI takes focus back after forwarding input. Menus and pop-ups appear at the source window."
+        static let interactionNote = "Live windows send input to the source app in the background. "
+            + "When background click routing is unavailable, Allow brief focus switch lets LinUI bring the "
+            + "source window forward, click it, and restore focus and the pointer. "
+            + "Menus and pop-ups appear at the source window."
 
         static func accessibilityReason(_ app: String) -> String {
             "To send your clicks, scrolls and typing in this picture to \(app), LinUI needs Accessibility. "

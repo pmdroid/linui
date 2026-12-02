@@ -2,18 +2,21 @@ import Foundation
 
 public enum LiveInputTier: String, CaseIterable, Sendable {
     case auto, cdp, ax, skylight, pid, hid
+    case scrollKeys = "scroll:keys"
 
     public static let defaultsKey = "experimental.liveWindows.inputTier"
 }
 
 public enum LiveInputResult: Equatable, Sendable, CustomStringConvertible {
     case ok
+    case queued
     case skipped(String)
     case failed(String)
 
     public var description: String {
         switch self {
         case .ok: "ok"
+        case .queued: "queued"
         case let .skipped(reason): "skipped:\(reason)"
         case let .failed(reason): "failed:\(reason)"
         }

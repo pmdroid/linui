@@ -10,20 +10,22 @@
         /// Windows already made their app's main window for this interaction.
         private var preparedWindows: Set<UInt32> = []
         private let cdp = LiveCDPDelivery()
-        private var cursorRestorePending = false
-        private var didWarpCursor = false
         var chromiumAXRequests: [pid_t: Date] = [:]
         private var axGesture = LiveAXGesture<AXUIElement>(sameElement: { CFEqual($0, $1) })
         private var gestureWindow: UInt32?
         private var gesturePID: pid_t?
+        private let skyLight = LiveInputSkyLight()
+        private var focusedWindow: UInt32?
+        private var primedWindow: UInt32?
+        private var scrollKeys = LiveScrollKeys()
 
-        private struct FocusReturn {
+        struct FocusReturn {
             let sourcePID: pid_t
             let deadline: ContinuousClock.Instant
         }
 
-        private static var focusReturn: FocusReturn?
-        private static let pointerEventTag: Int64 = 0x4C49_4E55_494C_4956
+        static var focusReturn: FocusReturn?
+        static let pointerEventTag: Int64 = 0x4C49_4E55_494C_4956
 
         static func isForwardedPointer(_ event: NSEvent) -> Bool {
             event.cgEvent?.getIntegerValueField(.eventSourceUserData) == pointerEventTag
@@ -33,11 +35,13 @@
             guard let focusReturn, ContinuousClock.now < focusReturn.deadline else {
                 return false
             }
-            return NSWorkspace.shared.frontmostApplication?.processIdentifier == focusReturn.sourcePID
+            return true
         }
 
         static func restoreFocus() {
-            if isReturningFocus, !NSApp.isActive {
+            if let focusReturn, !NSApp.isActive,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == focusReturn.sourcePID
+            {
                 NSApp.activate()
             }
         }
@@ -63,14 +67,10 @@
         }
 
         private func postKey(_ event: LiveInputEvent, to target: LiveInputTarget) {
-            prepareWindow(target)
-            defer { Self.restoreFocus() }
-            if let cgEvent = makeEvent(event) {
-                if target.delivery == .raiseWindow {
-                    raise(target, for: event)
-                }
-                cgEvent.postToPid(target.pid)
+            if focusedWindow != target.windowID {
+                prepareWindow(target)
             }
+            makeEvent(event)?.postToPid(target.pid)
         }
 
         func postPointer(
@@ -83,15 +83,8 @@
                 .flatMap(LiveInputTier.init(rawValue:)) ?? .auto
             let enabled = UserDefaults.standard.bool(forKey: LiveCDPInput.enabledKey)
             let endpoint = enabled ? LiveCDPPointer.endpoint(for: target.pid) : nil
-            let cdpRejection = LiveCDPInput.rejection(
-                enabled: enabled, hasEndpoint: endpoint != nil,
-                selection: preferred, delivery: target.delivery
-            )
-            let selection = Self.gestureSelection(
-                preferred,
-                cdpRejection: cdpRejection,
-                delivery: target.delivery
-            )
+            let cdpRejection = LiveCDPInput.rejection(enabled: enabled, hasEndpoint: endpoint != nil)
+            let selection: LiveInputTier = preferred == .auto && cdpRejection == nil ? .cdp : preferred
             if gestureWindow != target.windowID || gesturePID != target.pid {
                 axGesture.reset()
                 gestureWindow = target.windowID
@@ -133,30 +126,10 @@
                     skips.insert(reason, at: 0)
                 }
             }
-            let record: @MainActor @Sendable () -> Void = { [globalPoint, skips] in
-                LiveInputTrace.shared.record(
-                    event, context: context, globalPoint: globalPoint, tier: decision.tier,
-                    result: decision.result, skips: skips, before: before,
-                    after: self.diagnosticState()
-                )
-            }
-            if cursorRestorePending {
-                DispatchQueue.main.async(execute: record)
-            } else {
-                record()
-            }
-        }
-
-        private static func gestureSelection(
-            _ preferred: LiveInputTier,
-            cdpRejection: String?,
-            delivery: LiveInputDelivery
-        ) -> LiveInputTier {
-            guard preferred == .auto else { return preferred }
-            if cdpRejection == nil {
-                return .cdp
-            }
-            return delivery == .raiseWindow ? .hid : .auto
+            LiveInputTrace.shared.record(
+                event, context: context, globalPoint: globalPoint, tier: decision.tier,
+                result: decision.result, skips: skips, before: before, after: diagnosticState()
+            )
         }
 
         private func routePointer(
@@ -180,20 +153,116 @@
                     }),
                 ])
             }
-            var point: CGPoint?
-            let decision = LiveInputRouter.route(selection, through: [
-                .init(
-                    id: .hid,
-                    canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
-                    post: {
-                        self.prepareWindow(target)
-                        defer { Self.restoreFocus() }
-                        return self.postHID(event, to: target, globalPoint: &point)
-                    }
-                ),
-            ])
+            if case .mouseDown = event.kind {
+                hidPress = nil
+            }
+            if case .mouseDragged = event.kind {
+                hidPress = nil
+            }
+            let location = event.windowPoint.map { pointerLocation($0, target: target, allowCovered: true) }
+            let point = location?.point
+            let rejection = location?.reason ?? "missing-window-point"
+            let geometryReason = rejection.isEmpty ? nil : rejection
+            let chromium = NSRunningApplication(processIdentifier: target.pid).map(Self.isChromium) ?? false
             globalPoint = point ?? globalPoint
-            return decision
+            return LiveInputRouter.route(selection, through: [
+                .init(id: .skylight, canHandle: {
+                    guard self.skyLight.available else { return "private-api-unavailable" }
+                    if let geometryReason {
+                        return geometryReason
+                    }
+                    if self.focusedWindow != target.windowID {
+                        guard self.skyLight.focus(target) else {
+                            return "focus-without-raise-failed"
+                        }
+                        self.focusedWindow = target.windowID
+                        self.primedWindow = nil
+                        // The target handles the focus record on its own event loop.
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    return nil
+                }, post: {
+                    self.postRouted(event, to: target, at: point, privately: true, chromium: chromium)
+                }),
+                .init(id: .pid, canHandle: {
+                    chromium ? "chromium-pointer-unsupported" : geometryReason
+                }, post: {
+                    self.postRouted(event, to: target, at: point, privately: false, chromium: false)
+                }),
+                .init(id: .scrollKeys, canHandle: {
+                    event.isScroll ? nil : "scroll-only"
+                }, post: {
+                    self.postScrollKeys(event, to: target)
+                }),
+                .init(id: .hid, canHandle: {
+                    guard target.delivery == .allowBriefFocusSwitch else { return "focus-switch-disabled" }
+                    return geometryReason
+                }, post: {
+                    self.scheduleHIDClick(event, to: target, context: context, before: self.diagnosticState())
+                }),
+            ])
+        }
+
+        static func isChromium(_ app: NSRunningApplication) -> Bool {
+            let identifier = app.bundleIdentifier?.lowercased() ?? ""
+            if identifier == "com.google.chrome" || identifier.hasPrefix("com.google.chrome.")
+                || identifier == "org.chromium.chromium"
+                || LiveAppMatcher.normalizedName(app.localizedName ?? "") == "grokbot"
+            {
+                return true
+            }
+            guard let bundle = app.bundleURL else { return false }
+            let frameworks = bundle.appendingPathComponent("Contents/Frameworks")
+            return [
+                "Electron Framework",
+                "Chromium Framework",
+                "Google Chrome Framework",
+                "Microsoft Edge Framework",
+                "Brave Browser Framework",
+            ].contains {
+                FileManager.default
+                    .fileExists(atPath: frameworks.appendingPathComponent("\($0).framework").path)
+            }
+        }
+
+        private func postRouted(
+            _ input: LiveInputEvent, to target: LiveInputTarget, at global: CGPoint?,
+            privately: Bool, chromium: Bool
+        ) -> LiveInputResult {
+            guard let global, let local = input.windowPoint,
+                  let event = makeEvent(input, pointerLocation: global)
+            else {
+                return .failed("event-creation")
+            }
+            if !privately {
+                prepareWindow(target)
+            }
+            if chromium, case .mouseDown = input.kind, primedWindow != target.windowID {
+                let outside = CGPoint(x: -1, y: -1)
+                let outsideGlobal = CGPoint(x: global.x - local.x - 1, y: global.y - local.y - 1)
+                if let hover = makeEvent(.init(kind: .mouseMoved), pointerLocation: global),
+                   let down = makeEvent(.init(kind: .mouseDown(.left)), pointerLocation: outsideGlobal),
+                   let up = makeEvent(.init(kind: .mouseUp(.left)), pointerLocation: outsideGlobal)
+                {
+                    skyLight.post(hover, to: target, localPoint: local, privately: true)
+                    skyLight.post(down, to: target, localPoint: outside, privately: true)
+                    skyLight.post(up, to: target, localPoint: outside, privately: true)
+                    primedWindow = target.windowID
+                }
+            }
+            skyLight.post(event, to: target, localPoint: local, privately: privately)
+            return .ok
+        }
+
+        private func postScrollKeys(_ input: LiveInputEvent, to target: LiveInputTarget) -> LiveInputResult {
+            guard case let .scroll(scroll) = input.kind else { return .skipped("scroll-only") }
+            let codes = scrollKeys.consume(scroll, windowID: target.windowID)
+            for code in codes {
+                let key = LiveKey(keyCode: code)
+                post(.init(kind: .keyDown(key)), to: target)
+                post(.init(kind: .keyUp(key)), to: target)
+            }
+            return codes.isEmpty ? .skipped("scroll-delta-accumulated") : .ok
         }
 
         func diagnosticState() -> String {
@@ -216,78 +285,23 @@
                 gestureWindow = nil
                 gesturePID = nil
             }
+            if focusedWindow == target.windowID {
+                focusedWindow = nil
+            }
+            if primedWindow == target.windowID {
+                primedWindow = nil
+            }
+            scrollKeys = LiveScrollKeys()
+            if hidPress?.windowID == target.windowID {
+                hidPress = nil
+            }
+            hidClick?.cancel()
         }
 
-        private func postHID(
-            _ input: LiveInputEvent,
-            to target: LiveInputTarget,
-            globalPoint: inout CGPoint?
-        ) -> LiveInputResult {
-            guard let windowPoint = input.windowPoint else {
-                return .skipped("missing-window-point")
-            }
-            if target.delivery == .raiseWindow, shouldRaise(for: input) {
-                // Check visibility before activation can switch Spaces. Disconnect while LinUI has focus.
-                let check = pointerLocation(windowPoint, target: target, allowCovered: true)
-                guard check.point != nil else {
-                    return .skipped(check.reason)
-                }
-                guard prepareCursorForPointer() else {
-                    return .failed("cursor-disconnect")
-                }
-                raise(target, for: input)
-            }
-            let check = pointerLocation(windowPoint, target: target)
-            globalPoint = check.point
-            guard let location = check.point, check.reason.isEmpty else {
-                return .skipped(check.reason)
-            }
-            guard let event = makeEvent(input, pointerLocation: location) else {
-                return .failed("event-creation")
-            }
-            guard prepareCursorForPointer() else {
-                return .failed("cursor-disconnect")
-            }
-            guard CGWarpMouseCursorPosition(location) == .success else {
-                return .failed("cursor-warp")
-            }
-            didWarpCursor = true
-            Self.expectFocusReturn(from: target)
-            event.setIntegerValueField(.eventSourceUserData, value: Self.pointerEventTag)
-            event.post(tap: .cghidEventTap)
-            return .ok
-        }
+        var hidClick: Task<Void, Never>?
+        var hidPress: (windowID: UInt32, button: LiveMouseButton)?
 
-        private func prepareCursorForPointer() -> Bool {
-            if cursorRestorePending {
-                return true
-            }
-            guard let cursor = CGEvent(source: nil)?.location,
-                  CGAssociateMouseAndMouseCursorPosition(0) == .success
-            else {
-                return false
-            }
-            cursorRestorePending = true
-            let windowsIgnoringMouse = NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents }
-            for window in windowsIgnoringMouse {
-                window.ignoresMouseEvents = true
-            }
-            // Let WindowServer process the HID post before restoring the cursor and hit testing.
-            DispatchQueue.main.async {
-                if self.didWarpCursor {
-                    CGWarpMouseCursorPosition(cursor)
-                    self.didWarpCursor = false
-                }
-                CGAssociateMouseAndMouseCursorPosition(1)
-                for window in windowsIgnoringMouse {
-                    window.ignoresMouseEvents = false
-                }
-                self.cursorRestorePending = false
-            }
-            return true
-        }
-
-        private func pointerLocation(
+        func pointerLocation(
             _ windowPoint: CGPoint,
             target: LiveInputTarget,
             allowCovered: Bool = false
@@ -315,10 +329,8 @@
             if allowCovered {
                 return (location, "")
             }
-            let ownPID = ProcessInfo.processInfo.processIdentifier
             let hit = windows.first { window in
-                window["kCGWindowOwnerPID"] as? pid_t != ownPID
-                    && Self.windowBounds(window)?.contains(location) == true
+                Self.windowBounds(window)?.contains(location) == true
             }
             return (location, hit?["kCGWindowNumber"] as? UInt32 == target.windowID ? "" : "target-covered")
         }
@@ -330,45 +342,11 @@
             return CGRect(dictionaryRepresentation: bounds as CFDictionary)
         }
 
-        private static func expectFocusReturn(from target: LiveInputTarget) {
-            // WindowServer can activate the source after the HID post returns.
-            // AppActivityObserver handles that notification as soon as it arrives.
-            if NSApp.isActive {
-                focusReturn = FocusReturn(sourcePID: target.pid, deadline: .now + .milliseconds(250))
-            }
-        }
-
         /// The window's top-left corner right now, in case it moved since
         /// the last listing.
         static func currentWindow(_ windowID: UInt32) -> [String: Any]? {
             let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]]
             return list?.first { $0["kCGWindowNumber"] as? UInt32 == windowID }
-        }
-
-        // MARK: Raise fallback
-
-        private func shouldRaise(for event: LiveInputEvent) -> Bool {
-            switch event.kind {
-            case .mouseDown, .scroll, .keyDown:
-                true
-            default:
-                false
-            }
-        }
-
-        private func raise(_ target: LiveInputTarget, for event: LiveInputEvent) {
-            guard shouldRaise(for: event) else {
-                return
-            }
-            Self.expectFocusReturn(from: target)
-            if let window = axWindow(for: target) {
-                _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
-                setMain(window)
-            }
-            if let app = NSRunningApplication(processIdentifier: target.pid), !app.isActive {
-                NSApp.yieldActivation(to: app)
-                _ = app.activate(from: .current, options: [])
-            }
         }
     }
 
@@ -381,7 +359,7 @@
 
         /// The app's Accessibility window at the target's frame. Accessibility
         /// positions use the same top-left global space as CoreGraphics.
-        private func axWindow(for target: LiveInputTarget) -> AXUIElement? {
+        func axWindow(for target: LiveInputTarget) -> AXUIElement? {
             let app = AXUIElementCreateApplication(target.pid)
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(app, "AXWindows" as CFString, &value) == .success,
@@ -389,14 +367,10 @@
             else {
                 return nil
             }
-            let frame = CGRect(
-                origin: Self.currentWindow(target.windowID).flatMap(Self.windowBounds)?.origin ?? target.frame
-                    .origin,
-                size: target.frame.size
-            )
+            let frame = Self.currentWindow(target.windowID).flatMap(Self.windowBounds) ?? target.frame
             return windows.first { window in
                 Self.axFrame(window).map { Self.matchesWindowFrame($0, frame) } ?? false
-            } ?? windows.first
+            }
         }
 
         static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {

@@ -107,7 +107,7 @@ public struct LiveAXGesture<Element> {
     }
 
     private func pointerOwner(after decision: LiveInputRouter.Decision) -> Owner? {
-        guard decision.result == .ok, let tier = decision.tier else {
+        guard decision.result == .ok || decision.result == .queued, let tier = decision.tier else {
             return nil
         }
         return .pointer(tier)

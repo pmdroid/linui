@@ -5,17 +5,9 @@ public enum LiveCDPInput {
     public static let chromePort = 9222
     public static let electronPort = 9223
 
-    public static func rejection(
-        enabled: Bool,
-        hasEndpoint: Bool,
-        selection: LiveInputTier,
-        delivery: LiveInputDelivery
-    ) -> String? {
+    public static func rejection(enabled: Bool, hasEndpoint: Bool) -> String? {
         guard enabled else { return "cdp-disabled" }
         guard hasEndpoint else { return "cdp-unsupported-app" }
-        if selection == .auto, delivery == .raiseWindow {
-            return "cdp-foreground-requested"
-        }
         return nil
     }
 

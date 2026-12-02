@@ -46,6 +46,19 @@ struct LiveAXGestureTests {
     }
 
     @Test
+    func queuedHIDDownKeepsOwnershipUntilRelease() {
+        let input = Input()
+        input.hidResult = .queued
+        let down = input.send(.mouseDown(.left), match: .skipped("ax-no-pressable-element"))
+        input.hidResult = .ok
+        let up = input.send(.mouseUp(.left), selection: .skylight)
+
+        #expect(down.result == .queued)
+        #expect(up.tier == .hid)
+        #expect(input.pointerSelections == [.auto, .hid])
+    }
+
+    @Test
     func cdpPressKeepsDragAndReleaseEvenWhenAXIsSelectedNext() {
         let input = Input()
         let down = input.send(.mouseDown(.left), selection: .cdp)
@@ -114,6 +127,7 @@ struct LiveAXGestureTests {
         var pressed: [Int] = []
         var matchCount = 0
         var pressResult = LiveInputResult.ok
+        var hidResult = LiveInputResult.ok
 
         func send(
             _ kind: LiveInputEvent.Kind,
@@ -133,7 +147,7 @@ struct LiveAXGestureTests {
                 self.pointerEvents.append(input.kind)
                 self.pointerSelections.append(route)
                 return LiveInputRouter.route(route, through: [
-                    .init(id: .hid, canHandle: { nil }, post: { .ok }),
+                    .init(id: .hid, canHandle: { nil }, post: { self.hidResult }),
                     .init(id: .cdp, canHandle: { nil }, post: { .ok }),
                 ])
             })

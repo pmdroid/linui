@@ -1,3 +1,4 @@
+import Foundation
 import LinUICore
 import Testing
 
@@ -48,10 +49,9 @@ struct LiveInputRouterTests {
     }
 
     @Test(arguments: [
-        CDPRouteCase(enabled: false, endpoint: true, delivery: .background, skip: "cdp-disabled"),
-        CDPRouteCase(enabled: true, endpoint: false, delivery: .background, skip: "cdp-unsupported-app"),
-        CDPRouteCase(enabled: true, endpoint: true, delivery: .raiseWindow, skip: "cdp-foreground-requested"),
-        CDPRouteCase(enabled: true, endpoint: true, delivery: .background, skip: nil),
+        CDPRouteCase(enabled: false, endpoint: true, skip: "cdp-disabled"),
+        CDPRouteCase(enabled: true, endpoint: false, skip: "cdp-unsupported-app"),
+        CDPRouteCase(enabled: true, endpoint: true, skip: nil),
     ])
     func cdpEligibilityControlsAutomaticRouting(_ scenario: CDPRouteCase) {
         let tiers: [LiveInputRouter.Tier] = [
@@ -59,8 +59,7 @@ struct LiveInputRouterTests {
                 id: .cdp,
                 canHandle: {
                     LiveCDPInput.rejection(
-                        enabled: scenario.enabled, hasEndpoint: scenario.endpoint,
-                        selection: .auto, delivery: scenario.delivery
+                        enabled: scenario.enabled, hasEndpoint: scenario.endpoint
                     )
                 },
                 post: { .ok }
@@ -75,7 +74,6 @@ struct LiveInputRouterTests {
     struct CDPRouteCase: Sendable {
         let enabled: Bool
         let endpoint: Bool
-        let delivery: LiveInputDelivery
         let skip: String?
     }
 
@@ -101,5 +99,46 @@ struct LiveInputRouterTests {
     private func unexpectedPost() -> LiveInputResult {
         Issue.record("Unexpected tier posted")
         return .ok
+    }
+}
+
+extension LiveInputRouterTests {
+    @Test
+    func chromiumScrollFallsBackToKeysWhenSkyLightIsUnavailable() {
+        let tiers: [LiveInputRouter.Tier] = [
+            .init(id: .skylight, canHandle: { "private-api-unavailable" }, post: unexpectedPost),
+            .init(id: .pid, canHandle: { "chromium-pointer-unsupported" }, post: unexpectedPost),
+            .init(id: .scrollKeys, canHandle: { nil }, post: { .ok }),
+            .init(id: .hid, canHandle: { "focus-switch-disabled" }, post: unexpectedPost),
+        ]
+
+        let decision = LiveInputRouter.route(.auto, through: tiers)
+        #expect(decision.tier == .scrollKeys)
+        #expect(decision.skips == ["skylight:private-api-unavailable", "pid:chromium-pointer-unsupported"])
+        let forcedHID = LiveInputRouter.route(.hid, through: tiers)
+        #expect(forcedHID.skips == ["hid:focus-switch-disabled"])
+    }
+
+    @Test
+    func scrollKeysAccumulatePreciseDeltasPerWindow() {
+        var keys = LiveScrollKeys()
+        let motion = LiveScroll(deltaX: -12, deltaY: 12, isPrecise: true)
+        #expect(keys.consume(motion, windowID: 1).isEmpty)
+        #expect(keys.consume(motion, windowID: 1) == [126, 124])
+        #expect(keys.consume(motion, windowID: 1).isEmpty)
+        #expect(keys.consume(motion, windowID: 2).isEmpty)
+        let wheel = LiveScroll(deltaX: 1, deltaY: -2, isPrecise: false)
+        #expect(keys.consume(wheel, windowID: 2) == [125, 125, 123])
+    }
+
+    @Test
+    func olderRaisePreferenceRequiresFreshHIDOptIn() throws {
+        let defaults = try #require(UserDefaults(suiteName: "LiveInputRouterTests.\(UUID())"))
+        let settings = LiveWindowsSettings(defaults: defaults)
+        #expect(settings.inputDelivery == .background)
+        defaults.set("raiseWindow", forKey: LiveWindowsSettings.inputDeliveryKey)
+        #expect(settings.inputDelivery == .background)
+        settings.inputDelivery = .allowBriefFocusSwitch
+        #expect(settings.inputDelivery == .allowBriefFocusSwitch)
     }
 }
