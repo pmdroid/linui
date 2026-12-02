@@ -93,16 +93,17 @@ struct IssueAgentPullRequest: View {
 
     static func attachment(session: LinearAgentSession, issue: IssueDetail) -> IssueAttachment? {
         let linked = issue.attachments.filter { $0.pullRequest != nil }
-        guard let link = session.pullRequestLinks.first(where: { PullRequestRef.parse($0.url) != nil }) else {
+        guard let link = session.externalLinks.first(where: { PullRequestKey(url: $0.url) != nil }),
+              let key = PullRequestKey(url: link.url)
+        else {
             return linked.first
         }
-        let ref = PullRequestRef.parse(link.url)
-        return linked.first { $0.pullRequest.flatMap(PullRequestRef.init(linked:)) == ref }
+        return linked.first { $0.pullRequest.flatMap(PullRequestRef.init(linked:))?.key == key }
             ?? IssueAttachment(
                 id: link.url.absoluteString,
                 title: link.title,
                 subtitle: nil,
-                url: link.url,
+                url: key.url,
                 sourceType: LinkedPullRequest.githubSourceType
             )
     }
