@@ -93,8 +93,8 @@ struct IssueDetailContent: View {
         self.store = store
         self.replies = replies
         _openThreads = openThreads
-        // A comment notification opens on the thread; anything else on the overview.
-        _tab = State(initialValue: item.commentID == nil ? .overview : .activity)
+        _tab = State(initialValue: Self.notificationTab(item))
+        _agentSessionID = State(initialValue: item.agentSessionID)
     }
 
     var body: some View {
@@ -110,6 +110,7 @@ struct IssueDetailContent: View {
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .modifier(AgentNotificationFocus(content: self, proxy: proxy))
             .onChange(of: scrollTrigger, initial: true) {
                 scrollToNotifiedComment(with: proxy)
             }
@@ -145,7 +146,7 @@ struct IssueDetailContent: View {
 
     // MARK: Loading
 
-    private var detail: IssueDetail? {
+    var detail: IssueDetail? {
         guard let issueID = item.issueID else {
             return nil
         }
@@ -248,9 +249,6 @@ struct IssueDetailContent: View {
         if tab == .review, reviewDetail(detail).linkedPullRequests.isEmpty {
             return .overview
         }
-        if tab == .agent, !hasAgent(detail) {
-            return .overview
-        }
         return tab
     }
 
@@ -311,6 +309,7 @@ struct IssueDetailContent: View {
                 sessions: sessions(for: detail),
                 store: agents?.linear,
                 selectedID: $agentSessionID,
+                notificationPending: item.opensAgentSession && agentSessionID == nil,
                 openReview: {
                     agentPullRequest = $0
                     tab = .review
@@ -325,12 +324,12 @@ struct IssueDetailContent: View {
 
     /// Loaded comments plus replies sent from this window that Linear has not returned yet.
     private func comments(of detail: IssueDetail) -> [IssueComment] {
-        replies.comments(forIssue: detail.id, loaded: detail.comments)
+        issueThreads(detail).flatMap(\.comments)
     }
 
     @ViewBuilder
     private func activity(_ detail: IssueDetail) -> some View {
-        let threads = replies.threads(forIssue: detail.id, loaded: detail.comments)
+        let threads = issueThreads(detail)
         if threads.isEmpty {
             Text("No comments yet.")
                 .font(.callout)

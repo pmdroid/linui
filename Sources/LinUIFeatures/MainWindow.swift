@@ -48,6 +48,7 @@ public struct MainWindow: View {
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
     @State private var pendingReveal: InboxItem.ID?
+    @State private var notificationOpenCount = 0
     /// Set while a bucket change made by `reveal(_:)` is applied, so the bucket
     /// change keeps that row selected instead of the bucket's first row.
     @State private var revealedID: InboxItem.ID?
@@ -169,7 +170,7 @@ public struct MainWindow: View {
                 item: selectedItem,
                 store: issues,
                 replies: replies
-            ))
+            ).id(notificationOpenCount))
         }
     }
 
@@ -300,6 +301,7 @@ public struct MainWindow: View {
         }) {
             sectionExpansion(section.id).wrappedValue = true
         }
+        notificationOpenCount += 1
         itemID = id
     }
 

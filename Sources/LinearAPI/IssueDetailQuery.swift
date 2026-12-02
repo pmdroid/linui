@@ -45,6 +45,8 @@ public enum IssueDetailQuery {
     pageInfo { hasNextPage endCursor }
         nodes {
           id body createdAt editedAt url parentId resolvedAt
+          agentSession { id }
+          parent { agentSession { id } id }
           user { \(personFields) }
           botActor { id name avatarUrl }
           externalUser { \(personFields) }

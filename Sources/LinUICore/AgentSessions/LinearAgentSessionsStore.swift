@@ -102,7 +102,7 @@ public final class LinearAgentSessionsStore {
     }
 
     public func sessions(forIssueID issueID: String) -> [LinearAgentSession] {
-        let known = (sessions + history).filter { $0.issue?.id == issueID }
+        let known = (sessions + history + details.values.map(\.session)).filter { $0.issue?.id == issueID }
         var seen = Set<String>()
         return known.filter { seen.insert($0.id).inserted }
             .compactMap { session(id: $0.id) }

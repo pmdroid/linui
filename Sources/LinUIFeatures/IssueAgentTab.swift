@@ -7,6 +7,7 @@ struct IssueAgentTab: View {
     var sessions: [LinearAgentSession]
     var store: LinearAgentSessionsStore?
     @Binding var selectedID: String?
+    var notificationPending: Bool
     var openReview: (IssueAttachment) -> Void
 
     #if os(macOS)
@@ -25,7 +26,8 @@ struct IssueAgentTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let selected = IssueAgentSessions.selected(from: sessions, preferredID: selectedID),
+            if !notificationPending,
+               let selected = selectedSession,
                let store
             {
                 let others = sessions.filter {
@@ -76,6 +78,13 @@ struct IssueAgentTab: View {
                 await store.pollIssueSession(id: session.id)
             }
         }
+    }
+
+    private var selectedSession: LinearAgentSession? {
+        if let selectedID {
+            return sessions.first { $0.id == selectedID }
+        }
+        return IssueAgentSessions.selected(from: sessions)
     }
 
     private var sessionMenu: IssueAgentSessionMenu? {
@@ -135,6 +144,7 @@ private struct IssueAgentSessionView: View {
             if let error = detail?.latestError, session.issueStatus == .error {
                 VStack(alignment: .leading, spacing: 6) {
                     AgentActivityRow(activity: error)
+                        .id(error.id)
                     Button("Reply and retry…") { replyFocus = .bottom }
                         .disabled(replyReason != nil)
                 }
@@ -149,6 +159,7 @@ private struct IssueAgentSessionView: View {
                case let .elicitation(question) = activity.content
             {
                 questionCard(question, askedAt: activity.createdAt)
+                    .id(activity.id)
             }
             timeline
             if let attachment = IssueAgentPullRequest.attachment(session: session, issue: issue) {
@@ -277,6 +288,7 @@ private struct IssueAgentSessionView: View {
                         .frame(minWidth: 55, alignment: .leading)
                     AgentActivityRow(activity: activity, showsThoughts: showAll)
                 }
+                .id(activity.id)
             }
         }
         .issueAgentCard()

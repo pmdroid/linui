@@ -74,6 +74,7 @@ private struct InboxNode: Decodable {
     var project: WireProject?
     var projectUpdate: WireProjectUpdate?
     var pullRequestId: String?
+    var agentSessionId: String?
     var documentId: String?
     var initiative: WireInitiative?
 
@@ -95,6 +96,7 @@ private struct InboxNode: Decodable {
         case project
         case projectUpdate
         case pullRequestId
+        case agentSessionId
         case documentId
         case initiative
     }
@@ -118,7 +120,17 @@ private struct WireInitiative: Decodable {
     var name: String
 }
 
+private struct WireInboxSession: Decodable {
+    struct Agent: Decodable {
+        var displayName: String
+    }
+
+    var id: String
+    var appUser: Agent?
+}
+
 private struct WireComment: Decodable {
+    var agentSession: WireInboxSession?
     var id: String?
     var body: String
     var createdAt: Date?
@@ -131,6 +143,7 @@ private struct WireComment: Decodable {
 /// or as `comment.parent`; it carries no parent of its own. The inbox query may
 /// ask only for its `id` (to route replies), so every field is optional.
 private struct WireParentComment: Decodable {
+    var agentSession: WireInboxSession?
     var id: String?
     var body: String?
     var createdAt: Date?
@@ -182,6 +195,8 @@ private struct WireProjectUpdate: Decodable {
 
 extension InboxItem {
     fileprivate init(node: InboxNode) {
+        let session = node.comment?.agentSession ?? node.comment?.parent?.agentSession
+            ?? node.parentComment?.agentSession
         let project = node.issue?.project ?? node.project
         let category = InboxCategory.resolve(
             typename: node.typename,
@@ -219,7 +234,9 @@ extension InboxItem {
             issueLabels: node.issue?.labels.map { connection in
                 connection.nodes.map { IssueLabel(name: $0.name, color: $0.color ?? "#8A8F98") }
             },
-            actorIsBot: node.actor == nil && node.botActor != nil
+            actorIsBot: node.actor == nil && node.botActor != nil,
+            agentSessionID: node.agentSessionId ?? session?.id,
+            agentName: session?.appUser?.displayName
         )
     }
 

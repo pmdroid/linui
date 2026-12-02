@@ -222,7 +222,7 @@
                     AvatarView(person: item.actor, size: 26)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(item.actor.displayName)
+                            Text(item.eventActorName)
                                 .font(.subheadline.weight(item.isUnread ? .semibold : .regular))
                                 .lineLimit(1)
                             Text(item.eventLabel)
@@ -273,7 +273,7 @@
         /// Internal so tests can check what VoiceOver reads, including the
         /// review suggestion.
         var accessibilityText: String {
-            var parts = [item.isUnread ? "Unread" : "Read", "\(item.actor.displayName) \(item.eventLabel)"]
+            var parts = [item.isUnread ? "Unread" : "Read", "\(item.eventActorName) \(item.eventLabel)"]
             if let identifier = item.issueIdentifier {
                 parts.append(identifier)
             }

@@ -221,6 +221,7 @@ struct WireIssueComment: Decodable {
     var editedAt: Date?
     var url: String?
     var parentId: String?
+    var agentSession: WireParent?
     var parent: WireParent?
     var resolvedAt: Date?
     var user: WirePerson?
@@ -230,6 +231,11 @@ struct WireIssueComment: Decodable {
 }
 
 struct WireParent: Decodable {
+    var id: String
+    var agentSession: WireSessionID?
+}
+
+struct WireSessionID: Decodable {
     var id: String
 }
 
@@ -332,7 +338,8 @@ extension IssueComment {
             author: author,
             editedAt: node.editedAt,
             resolvedAt: node.resolvedAt,
-            resolvedBy: node.resolvingUser.map(Person.init(wire:))
+            resolvedBy: node.resolvingUser.map(Person.init(wire:)),
+            agentSessionID: node.agentSession?.id ?? node.parent?.agentSession?.id
         )
     }
 }

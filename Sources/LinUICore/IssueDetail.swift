@@ -21,6 +21,7 @@ public struct IssueComment: Equatable, Sendable, Identifiable, Codable {
     public var editedAt: Date?
     public var url: URL?
     public var parentID: String?
+    public var agentSessionID: String?
     public var author: Person
     public var resolvedAt: Date?
     public var resolvedBy: Person?
@@ -34,7 +35,8 @@ public struct IssueComment: Equatable, Sendable, Identifiable, Codable {
         author: Person,
         editedAt: Date? = nil,
         resolvedAt: Date? = nil,
-        resolvedBy: Person? = nil
+        resolvedBy: Person? = nil,
+        agentSessionID: String? = nil
     ) {
         self.id = id
         self.body = body
@@ -42,6 +44,7 @@ public struct IssueComment: Equatable, Sendable, Identifiable, Codable {
         self.editedAt = editedAt
         self.url = url
         self.parentID = parentID
+        self.agentSessionID = agentSessionID
         self.author = author
         self.resolvedAt = resolvedAt
         self.resolvedBy = resolvedBy
