@@ -47,6 +47,7 @@
                 HStack(spacing: 8) {
                     Text("Live windows")
                         .font(.headline)
+                        .lineLimit(1)
                     Text("EXPERIMENTAL")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6)

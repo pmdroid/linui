@@ -67,6 +67,7 @@ struct MutedListView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Muted")
                         .font(.headline)
+                        .lineLimit(1)
                     Text(muted.count == 1 ? "1 item" : "\(muted.count) items")
                         .font(.caption)
                         .foregroundStyle(.secondary)

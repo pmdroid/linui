@@ -177,19 +177,25 @@ struct InboxListView: View {
         )
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+    var header: some View {
+        let title = bucket?.name ?? "Inbox"
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(bucket?.name ?? "Inbox")
+                Text(title)
                     .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(title)
                 Text("\(bucket?.unreadCount ?? 0) unread")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            MarkAllReadButton(unread: markAllCount, action: onMarkAllRead)
-            InboxFilterPicker(filter: $filter)
-            InboxGroupingPicker(grouping: $grouping)
+            HStack {
+                Spacer()
+                MarkAllReadButton(unread: markAllCount, action: onMarkAllRead)
+                InboxFilterPicker(filter: $filter)
+                InboxGroupingPicker(grouping: $grouping)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
