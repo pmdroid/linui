@@ -7,6 +7,16 @@ enum DebugLog {
     private static let inbox = Logger(subsystem: subsystem, category: "inbox")
     private static let export = Logger(subsystem: subsystem, category: "debug-export")
 
+    private static let review = Logger(subsystem: subsystem, category: "pr-review")
+
+    static func diffVisible(_ duration: Duration) {
+        review.notice("diff visible (first paint) after \(String(describing: duration), privacy: .public)")
+    }
+
+    static func askCodexFinished(seconds: TimeInterval) {
+        review.notice("Ask Codex finished after \(seconds, privacy: .public) s")
+    }
+
     /// A failed poll. The message is an error description, never a token.
     static func pollFailed(_ message: String) {
         inbox.error("Poll failed: \(message, privacy: .public)")

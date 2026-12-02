@@ -5,13 +5,14 @@
     import SwiftUI
 
     extension AgentRunLog {
-        /// The runs of the Local agent mock: a Guide still writing, a completed review suggestion. For
-        /// previews and snapshots.
+        /// The runs of the Local agent mock: a suggestion still writing, a done
+        /// suggestion. For previews and snapshots.
         static func sample(now: Date = Date()) -> AgentRunLog {
             let pullRequest = PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287)
             let clock = SampleClock(now.addingTimeInterval(-60))
             let log = AgentRunLog(now: { clock.date })
             log.configure(isRecording: true, keepsDiffs: false)
+            clock.date += 4
             if let suggestion = log.begin(.suggestion(pullRequest), backend: .codexACP) {
                 log.record(
                     .message("Approve: the vector clock change is covered by tests."),
@@ -21,7 +22,7 @@
                 log.finish(suggestion.id, status: .done)
             }
             clock.date = now.addingTimeInterval(-24)
-            guard let guide = log.begin(.guide(pullRequest), backend: .codexACP) else {
+            guard let writing = log.begin(.suggestion(pullRequest), backend: .codexACP) else {
                 return log
             }
             let events: [AgentSessionEvent] = [
@@ -46,7 +47,7 @@
                 .usage(AgentUsage(inputTokens: 4200, outputTokens: 1100)),
             ]
             for event in events {
-                log.record(event, in: guide.id)
+                log.record(event, in: writing.id)
             }
             return log
         }

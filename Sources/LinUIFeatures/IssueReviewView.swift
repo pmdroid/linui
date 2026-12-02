@@ -3,7 +3,7 @@ import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// The issue's Review tab: one linked pull request's Guide and diff, review
+/// The issue's Review tab: one linked pull request's diff, review
 /// threads, drafts and submit bar, inline in the detail column. Several
 /// linked pull requests get a switcher above the diff.
 ///
@@ -47,7 +47,7 @@ struct IssueReviewView: View {
                 issueIdentifier: detail.identifier,
                 usesSampleData: usesSampleData
             ),
-            linkedIssue: GuideLinkedIssue(detail)
+            linkedIssue: ReviewLinkedIssue(detail)
         )
         .containerRelativeFrame(.vertical) { length, _ in
             max(length - Self.tabBarAllowance, Self.minimumPaneHeight)

@@ -54,22 +54,6 @@ public struct PullRequestKey: Hashable, Sendable, Codable, CustomStringConvertib
         return url
     }
 
-    /// `https://linear.review/{owner}/{repo}/pull/{number}`, Linear's documented
-    /// link that opens a GitHub pull request in Linear Diffs, where the
-    /// guided review (the Guide tab) lives. Linear has no public API for
-    /// guides (docs/guided-review-spike.md), so LinUI links there instead.
-    /// Nil when the owner or repository can't form a path.
-    public var linearReviewURL: URL? {
-        guard !owner.isEmpty, !repo.isEmpty, number > 0 else {
-            return nil
-        }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "linear.review"
-        components.path = "/\(owner)/\(repo)/pull/\(number)"
-        return components.url
-    }
-
     /// `owner/repo #number` for row headers.
     public var description: String {
         "\(owner)/\(repo) #\(number)"

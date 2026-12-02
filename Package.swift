@@ -32,14 +32,16 @@ var targets: [Target] = [
     ),
     // GitHubAPI reuses LinearAPI's HTTP transport and Keychain item helpers,
     // and LinUICore's review models.
-    .target(name: "GitHubAPI", dependencies: ["LinearAPI", "LinUICore"]),
-    // LinUIAgent runs AI agents for Guides and review suggestions: the AgentBackend
-    // protocol and the Agent Client Protocol (ACP) client for Codex. Guides
+    .target(
+        name: "GitHubAPI",
+        dependencies: ["LinearAPI", "LinUICore", .product(name: "Crypto", package: "swift-crypto")]
+    ),
+    // LinUIAgent runs AI agents for review suggestions: the AgentBackend
+    // protocol and the Agent Client Protocol (ACP) client for Codex. Suggestions
     // reference GitHubAPI's parsed diff. Foundation-only, so Linux tests cover
     // it; spawning the agent process works on macOS and Linux.
     .target(name: "LinUIAgent", dependencies: ["LinUICore", "GitHubAPI"]),
     .testTarget(name: "LinUICoreTests", dependencies: ["LinUICore"]),
-    // Guide tests use recorded Linear inbox and GitHub pull request fixtures.
     .testTarget(
         name: "LinUIAgentTests",
         dependencies: ["LinUIAgent", "LinUICore", "LinearAPI", "GitHubAPI"],

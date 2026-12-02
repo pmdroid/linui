@@ -6,7 +6,7 @@ import SwiftUI
 /// The detail column for a notification about a pull request: a review
 /// request, a comment, a mention, an approval. The message shrinks to a
 /// one-line banner, and the rest of the column is the pull request's
-/// header, Guide | Diff and submit bar: the same `InlinePullRequestReview`
+/// header, diff and submit bar: the same `InlinePullRequestReview`
 /// as an issue's Review tab and the Reviews pane.
 ///
 /// The pull request is `InboxPullRequestTarget`: a GitHub URL on the row,
@@ -55,7 +55,8 @@ struct PullRequestNotificationView: View {
                     issueIdentifier: issue?.identifier ?? item.issueIdentifier,
                     usesSampleData: usesSampleData
                 ),
-                linkedIssue: issue.map { GuideLinkedIssue($0) }
+                linkedIssue: issue.map { ReviewLinkedIssue($0) },
+                allowsAutomaticAsk: false
             )
         }
     }

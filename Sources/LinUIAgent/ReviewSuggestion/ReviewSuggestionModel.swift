@@ -2,17 +2,13 @@ import Foundation
 import GitHubAPI
 import Observation
 
-/// The review suggestion card's state for one pull request review.
-///
-/// Looks up cached suggestions when the review opens. Generation starts on request.
 @MainActor
 @Observable
 public final class ReviewSuggestionModel {
     public enum Phase: Equatable, Sendable {
         case waitingForDiff
         case lookingUp
-        case agentOff(GuideAgentOffReason)
-        /// Waiting for the Guide to settle before asking.
+        case agentOff(AgentOffReason)
         case idle
         case generating
         case ready
@@ -37,7 +33,7 @@ public final class ReviewSuggestionModel {
     private var commentStates: [SuggestedReviewComment.ID: CommentState] = [:]
 
     public let engine: ReviewSuggestionEngine
-    public var linkedIssue: GuideLinkedIssue?
+    public var linkedIssue: ReviewLinkedIssue?
     /// Called after a suggestion is stored, so inbox rows can show its icon.
     @ObservationIgnored public var onSaved: @MainActor (ReviewSuggestionCacheKey) -> Void = { _ in }
 
@@ -50,23 +46,15 @@ public final class ReviewSuggestionModel {
     @ObservationIgnored private var settings = AgentSettings()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var failedHead: String??
     @ObservationIgnored private var lookedUpHead: String??
     @ObservationIgnored private var isLookingUp = false
     @ObservationIgnored private var lookupToken = 0
-    /// The head this model already filled the composer in for.
-    @ObservationIgnored private var appliedHead: String?
 
-    /// - Parameters:
-    ///   - composer: the review's pending drafts, which `apply()` and
-    ///     accepted comments fill in. Nil leaves them alone (previews).
-    ///   - store: where suggestions are cached. Nil keeps
-    ///     nothing (the sample workspace).
-    ///   - marks: where "already filled in for this head" is kept. Nil
-    ///     remembers it for this model only.
     public init(
         engine: ReviewSuggestionEngine,
         composer: PullRequestReviewComposer?,
-        linkedIssue: GuideLinkedIssue? = nil,
+        linkedIssue: ReviewLinkedIssue? = nil,
         store: (any ReviewSuggestionStore)? = nil,
         marks: ReviewSuggestionApplyMarks? = nil,
         loadContext: @escaping @Sendable (PullRequestRef, String?) async
@@ -82,6 +70,19 @@ public final class ReviewSuggestionModel {
         self.loadContext = loadContext
     }
 
+    public private(set) var startedAt: Date?
+    @ObservationIgnored private var automaticallyAsked: Set<String> = []
+
+    public func askAutomatically() async {
+        while isLookingUp, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard !Task.isCancelled, phase == .idle, canRegenerate,
+              let head = diff?.metadata.headSHA, automaticallyAsked.insert(head).inserted
+        else { return }
+        regenerate()
+    }
+
     public var isGenerating: Bool {
         phase == .generating
     }
@@ -90,7 +91,7 @@ public final class ReviewSuggestionModel {
         isGenerating || isLookingUp
     }
 
-    /// Whether Ask Codex or Regenerate would run: there is a diff and the agent is on.
+    /// Whether Regenerate would run: there is a diff and the agent is on.
     public var canRegenerate: Bool {
         diff != nil && engine.offReason(settings) == nil && !isBusy
     }
@@ -126,26 +127,27 @@ public final class ReviewSuggestionModel {
         return suggestion?.comments.first { $0.id == id }?.body ?? ""
     }
 
-    /// Looks up a suggestion for the loaded head without starting an agent run.
-    public func update(diff newDiff: PullRequestDiff?, settings newSettings: AgentSettings) {
+    public func update(
+        diff newDiff: PullRequestDiff?,
+        settings newSettings: AgentSettings
+    ) {
         settings = newSettings
         guard let newDiff else {
             cancel()
+            diff = nil
+            clearSuggestion()
             lookupToken += 1
             isLookingUp = false
             lookedUpHead = nil
-            diff = nil
-            clearSuggestion()
             phase = .waitingForDiff
             return
         }
         if diff != newDiff {
-            if diff?.ref != newDiff.ref || !Self.sameHead(diff?.metadata.headSHA, newDiff.metadata.headSHA) {
+            if diff?.metadata.headSHA != newDiff.metadata.headSHA {
                 // A new push: the old head's suggestion no longer applies.
                 cancel()
-                lookedUpHead = nil
                 clearSuggestion()
-                phase = .idle
+                failedHead = nil
             }
             diff = newDiff
             engine.runs?.register(self, for: AgentJob.suggestion(newDiff.ref.key).target)
@@ -158,10 +160,9 @@ public final class ReviewSuggestionModel {
     /// - Parameter steering: the reviewer's note from the Agent sessions
     ///   panel, sent with the prompt.
     public func regenerate(steering: String? = nil) {
-        guard let diff, engine.offReason(settings) == nil, !isLookingUp else {
+        guard let diff, canRegenerate else {
             return
         }
-        cancel()
         start(diff, steering: steering)
     }
 
@@ -200,7 +201,6 @@ public final class ReviewSuggestionModel {
         if let suggestionHead {
             marks?.markApplied(suggestionHead, for: composer.ref)
         }
-        appliedHead = suggestionHead
     }
 
     /// Adds the comment, or `body` in its place, as a pending draft on its line.
@@ -239,32 +239,15 @@ public final class ReviewSuggestionModel {
         commentStates[id] = .dismissed
     }
 
-    /// Fills in an untouched composer once per head.
-    private func applyIfUntouched() {
-        guard let composer, let head = suggestionHead, suggestion != nil,
-              composer.draft.isEmpty, composer.preferredEvent == nil, !composer.isSubmitting,
-              appliedHead != head, marks?.appliedHead(for: composer.ref) != head
-        else {
-            return
-        }
-        apply()
-    }
-
     // MARK: Deciding
 
     private func resolve() {
         guard let diff else {
             return
         }
-        if let reason = engine.offReason(settings) {
-            // Nothing is read or sent, and no card shows.
+        let unavailable = engine.offReason(settings)
+        if unavailable != nil, isGenerating {
             cancel()
-            lookupToken += 1
-            isLookingUp = false
-            lookedUpHead = nil
-            clearSuggestion()
-            phase = .agentOff(reason)
-            return
         }
         let head = diff.metadata.headSHA
         if lookedUpHead != .some(head) {
@@ -281,7 +264,11 @@ public final class ReviewSuggestionModel {
             phase = .lookingUp
             return
         }
-        if case .failed = phase {
+        if let unavailable {
+            phase = .agentOff(unavailable)
+            return
+        }
+        if case .failed = phase, failedHead == .some(head) {
             return
         }
         phase = .idle
@@ -325,6 +312,8 @@ public final class ReviewSuggestionModel {
         let store = store
         let loadContext = loadContext
         let input = ReviewSuggestionInput(diff: diff, issue: linkedIssue, steering: steering)
+        failedHead = nil
+        startedAt = Date()
         phase = .generating
         task = Task {
             let context = await loadContext(diff.ref, diff.metadata.headSHA)
@@ -366,6 +355,7 @@ public final class ReviewSuggestionModel {
         case let .agentOff(reason):
             phase = .agentOff(reason)
         case let .failed(failure):
+            failedHead = .some(madeFor.metadata.headSHA)
             phase = .failed(failure)
         }
         if !isCurrent {
@@ -374,9 +364,6 @@ public final class ReviewSuggestionModel {
     }
 
     private func install(_ made: ReviewSuggestion, head: String?, cached: Bool) {
-        if let composer, let previous = suggestion, composer.preferredEvent == previous.verdict.event {
-            composer.preferredEvent = made.verdict.event
-        }
         suggestion = made
         suggestionHead = head
         isCached = cached
@@ -392,7 +379,6 @@ public final class ReviewSuggestionModel {
         if !isGenerating {
             phase = .ready
         }
-        applyIfUntouched()
     }
 
     private func clearSuggestion() {

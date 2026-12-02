@@ -5,13 +5,19 @@ import LinUICore
 /// target Retry and steering notes go to.
 public struct AgentJob: Equatable, Hashable, Sendable, Codable {
     public enum Kind: String, Equatable, Hashable, Sendable, Codable {
-        case triage // Saved transcripts from older releases.
-        case guide
+        case triage
+        case legacy
+
+        public init(from decoder: any Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Self(rawValue: raw) ?? .legacy
+        }
+
         case suggestion
     }
 
     public var kind: Kind
-    /// The pull request a Guide or suggestion is about.
+    /// The pull request suggestion is about.
     public var pullRequest: PullRequestKey?
     /// How many notifications a triage run was given.
     public var notificationCount: Int?
@@ -22,15 +28,15 @@ public struct AgentJob: Equatable, Hashable, Sendable, Codable {
         self.notificationCount = notificationCount
     }
 
-    public static func guide(_ pullRequest: PullRequestKey) -> AgentJob {
-        AgentJob(kind: .guide, pullRequest: pullRequest)
-    }
-
     public static func suggestion(_ pullRequest: PullRequestKey) -> AgentJob {
         AgentJob(kind: .suggestion, pullRequest: pullRequest)
     }
 
-    /// "Guide · atlas-sync#1287", "Suggestion · atlas-sync#1287",
+    public static func triage(notifications count: Int) -> AgentJob {
+        AgentJob(kind: .triage, notificationCount: count)
+    }
+
+    /// "Suggestion · atlas-sync#1287",
     /// "Triage · 8 notifications".
     public var title: String {
         switch kind {
@@ -39,8 +45,8 @@ public struct AgentJob: Equatable, Hashable, Sendable, Codable {
                 return "Triage"
             }
             return "Triage · \(count) \(count == 1 ? "notification" : "notifications")"
-        case .guide:
-            return "Guide · " + (pullRequest.map(Self.shortName) ?? "pull request")
+        case .legacy:
+            return "Legacy run"
         case .suggestion:
             return "Suggestion · " + (pullRequest.map(Self.shortName) ?? "pull request")
         }
@@ -52,7 +58,7 @@ public struct AgentJob: Equatable, Hashable, Sendable, Codable {
     }
 
     /// Who handles Retry and steering for this job: one per kind and pull
-    /// request.
+    /// request (all triage runs share one).
     public var target: Target {
         Target(kind: kind, pullRequest: pullRequest)
     }
@@ -93,7 +99,7 @@ public enum AgentRunStatus: Equatable, Sendable, Codable {
     }
 }
 
-/// One agent run with every
+/// One agent run: a triage pass, a review suggestion, with every
 /// prompt it took (corrections and parts included) in one transcript.
 public struct AgentRun: Equatable, Sendable, Codable, Identifiable {
     public var id: UUID
@@ -155,22 +161,6 @@ public struct AgentRun: Equatable, Sendable, Codable, Identifiable {
         endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
         transcript = try container
             .decodeIfPresent(AgentTranscript.self, forKey: .transcript) ?? AgentTranscript()
-    }
-}
-
-public extension GuideResult {
-    /// How a Guide generation ends in the Agent sessions panel.
-    var runStatus: AgentRunStatus {
-        switch self {
-        case .ready:
-            .done
-        case let .agentOff(reason):
-            .failed(reason.message)
-        case .failed(.agent(.cancelled)):
-            .cancelled
-        case let .failed(failure):
-            .failed(failure.message)
-        }
     }
 }
 

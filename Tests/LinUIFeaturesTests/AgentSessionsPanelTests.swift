@@ -7,14 +7,14 @@ import SwiftUI
 import Testing
 
 /// The Agent sessions panel's Local agent tab (PAS-3089), rendered like the
-/// mock: a running Guide with a thought, a tool call, Markdown, a plan and
-/// token use, with a completed review suggestion. The PNGs go with the
+/// mock: a running suggestion with a thought, a tool call, Markdown, a plan and
+/// token use, with a completed suggestion. The PNGs go with the
 /// other snapshots (`LINUI_SNAPSHOT_DIR`).
 @MainActor
 struct AgentSessionsPanelTests {
     private static let size = CGSize(width: 440, height: 680)
 
-    private func panel(runs: AgentRunLog, offReason: GuideAgentOffReason? = nil) -> some View {
+    private func panel(runs: AgentRunLog, offReason: AgentOffReason? = nil) -> some View {
         LocalAgentSessionsView(runs: runs, offReason: offReason, actions: .none)
             .background(LinUITheme.list)
             .frame(width: Self.size.width, height: Self.size.height)
@@ -24,7 +24,7 @@ struct AgentSessionsPanelTests {
     func localAgentTabMatchesTheMock(appearance: ThemeAppearance) throws {
         let runs = AgentRunLog.sample()
         #expect(runs.runs.map(\.title) == [
-            "Guide · atlas-sync#1287",
+            "Suggestion · atlas-sync#1287",
             "Suggestion · atlas-sync#1287",
         ])
         #expect(runs.selectedRun?.status == .running)

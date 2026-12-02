@@ -16,6 +16,7 @@ struct ReviewSuggestionCard: View {
     var model: ReviewSuggestionModel
     var composer: PullRequestReviewComposer
     var showInDiff: (SuggestedReviewComment) -> Void
+    @Binding var isExpanded: Bool
 
     var body: some View {
         switch model.phase {
@@ -23,7 +24,10 @@ struct ReviewSuggestionCard: View {
             EmptyView()
         case .generating, .ready:
             if let suggestion = model.suggestion {
-                card(suggestion)
+                DisclosureGroup("Codex review", isExpanded: $isExpanded) {
+                    card(suggestion)
+                }
+                .padding(.horizontal, 12)
             }
         case let .failed(failure):
             statusLine {
@@ -235,26 +239,30 @@ private struct SuggestedCommentSection: View {
 
 /// One suggested inline comment: where it goes, its text, and Accept, Edit
 /// and Dismiss. Accepted, it is a pending draft under its line in the diff.
-private struct SuggestedCommentRow: View {
+struct SuggestedCommentRow: View {
     var comment: SuggestedReviewComment
     var model: ReviewSuggestionModel
 
-    var showInDiff: () -> Void
+    var showInDiff: (() -> Void)?
 
     @State private var editedText: String?
 
     var body: some View {
         let state = model.state(of: comment.id)
         HStack(alignment: .top, spacing: 10) {
-            Button(action: showInDiff) {
-                Text(comment.caption)
-                    .font(.caption.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .foregroundStyle(LinUITheme.accent)
+            if let showInDiff {
+                Button(action: showInDiff) {
+                    Text(comment.caption)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .foregroundStyle(LinUITheme.accent)
+                }
+                .buttonStyle(.plain)
+                .help("Show \(comment.path) in Diff at \(comment.caption)")
+            } else {
+                Text(comment.severity.title).foregroundStyle(comment.severity.tint)
             }
-            .buttonStyle(.plain)
-            .help("Show \(comment.path) in Diff at \(comment.caption)")
             if let editedText {
                 TextField("Comment", text: Binding(
                     get: { editedText },
@@ -264,9 +272,9 @@ private struct SuggestedCommentRow: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.callout)
             } else {
-                Text(comment.displaySummary)
+                Text(showInDiff == nil ? model.text(of: comment.id) : comment.displaySummary)
                     .font(.callout)
-                    .lineLimit(1)
+                    .lineLimit(showInDiff == nil ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(model.text(of: comment.id))
             }

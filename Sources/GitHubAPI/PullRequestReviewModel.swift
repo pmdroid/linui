@@ -1,14 +1,15 @@
 import Foundation
 import Observation
 
-/// Remembers which files of a pull request the user marked as viewed.
-///
-/// The marks are local to this Mac; GitHub's own "Viewed" state has no REST
-/// API. A mark is keyed by path and blob SHA, so a file that changes after
-/// it was marked shows as not viewed again, as on GitHub. Keys start with
-/// `account.`, so signing out deletes them with the other account data.
 public struct ViewedFilesStore {
-    public static let keyPrefix = "account.github.viewedFiles."
+    public static let keyPrefix = "review.viewed."
+    private static let lifetime: TimeInterval = 60 * 24 * 60 * 60
+
+    private struct Entry: Codable {
+        var head: String?
+        var files: Set<String>
+        var updatedAt: Date
+    }
 
     private let defaults: UserDefaults
 
@@ -16,20 +17,38 @@ public struct ViewedFilesStore {
         self.defaults = defaults
     }
 
-    public func viewed(in ref: PullRequestRef) -> Set<String> {
-        Set(defaults.stringArray(forKey: key(for: ref)) ?? [])
+    public func viewed(in ref: PullRequestRef, now: Date = .now) -> Set<String> {
+        guard let entry = entry(for: key(for: ref)),
+              now.timeIntervalSince(entry.updatedAt) < Self.lifetime
+        else {
+            return []
+        }
+        return entry.files
     }
 
-    public func save(_ viewed: Set<String>, in ref: PullRequestRef) {
+    public func save(_ viewed: Set<String>, in ref: PullRequestRef, head: String? = nil, now: Date = .now) {
         if viewed.isEmpty {
             defaults.removeObject(forKey: key(for: ref))
-        } else {
-            defaults.set(viewed.sorted(), forKey: key(for: ref))
+        } else if let data = try? JSONEncoder().encode(Entry(head: head, files: viewed, updatedAt: now)) {
+            defaults.set(data, forKey: key(for: ref))
         }
     }
 
+    public func prune(now: Date = .now) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
+            guard let entry = entry(for: key), now.timeIntervalSince(entry.updatedAt) < Self.lifetime else {
+                defaults.removeObject(forKey: key)
+                continue
+            }
+        }
+    }
+
+    private func entry(for key: String) -> Entry? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Entry.self, from: $0) }
+    }
+
     private func key(for ref: PullRequestRef) -> String {
-        "\(Self.keyPrefix)\(ref.owner)/\(ref.repo)#\(ref.number)"
+        Self.keyPrefix + ref.key.id
     }
 }
 
@@ -49,6 +68,9 @@ public final class PullRequestReviewModel {
     public let ref: PullRequestRef
     public private(set) var phase: Phase = .loading
     public private(set) var viewed: Set<String>
+    public private(set) var loadStarted = ContinuousClock.now
+    public private(set) var hasNewCommits = false
+    @ObservationIgnored private var loadGeneration = 0
 
     @ObservationIgnored private let loader: Loader
     @ObservationIgnored private let store: ViewedFilesStore
@@ -80,6 +102,9 @@ public final class PullRequestReviewModel {
     /// Loads, or reloads, the pull request. A reload keeps the current diff
     /// on screen until the new one is ready.
     public func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadStarted = .now
         if diff == nil {
             phase = .loading
         }
@@ -90,10 +115,18 @@ public final class PullRequestReviewModel {
             let diff = await Task.detached(priority: .userInitiated) {
                 PullRequestDiff(snapshot)
             }.value
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            if diff.metadata.state == .closed || diff.metadata.state == .merged {
+                viewed = []
+                store.save([], in: ref)
+            } else {
+                viewed = store.viewed(in: ref).intersection(diff.files.map(\.viewedKey))
+            }
+            hasNewCommits = false
             phase = .loaded(diff)
         } catch {
             // A closed window cancels its load; there is nothing to show.
-            guard !Task.isCancelled, !(error is CancellationError) else {
+            guard generation == loadGeneration, !Task.isCancelled, !(error is CancellationError) else {
                 return
             }
             phase = .failed(Self.loadError(error))
@@ -122,7 +155,16 @@ public final class PullRequestReviewModel {
         }
         // Marks for older versions of a file are dropped on save.
         let current = Set(diff?.files.map(\.viewedKey) ?? [])
-        store.save(viewed.intersection(current), in: ref)
+        if let diff, diff.metadata.state == .open || diff.metadata.state == .draft {
+            store.save(viewed.intersection(current), in: ref, head: diff.metadata.headSHA)
+        }
+    }
+
+    public func checkHead(using client: any PullRequestReviewSubmitting) async {
+        guard let current = diff?.metadata.headSHA, let latest = try? await client.headSHA(of: ref),
+              !Task.isCancelled, current == diff?.metadata.headSHA
+        else { return }
+        hasNewCommits = current.caseInsensitiveCompare(latest) != .orderedSame
     }
 
     public var viewedCount: Int {

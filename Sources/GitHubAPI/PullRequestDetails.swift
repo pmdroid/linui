@@ -40,6 +40,7 @@ public struct PullRequestMetadata: Equatable, Sendable {
     public var additions: Int
     public var deletions: Int
     public var changedFiles: Int
+    public var commitCount: Int?
 
     public init(
         number: Int,
@@ -54,7 +55,8 @@ public struct PullRequestMetadata: Equatable, Sendable {
         url: URL? = nil,
         additions: Int = 0,
         deletions: Int = 0,
-        changedFiles: Int = 0
+        changedFiles: Int = 0,
+        commitCount: Int? = nil
     ) {
         self.number = number
         self.title = title
@@ -69,6 +71,7 @@ public struct PullRequestMetadata: Equatable, Sendable {
         self.additions = additions
         self.deletions = deletions
         self.changedFiles = changedFiles
+        self.commitCount = commitCount
     }
 }
 
@@ -205,7 +208,8 @@ public enum PullRequestDetailsDecoder {
             url: wire.htmlURL.flatMap(URL.init(string:)),
             additions: wire.additions ?? 0,
             deletions: wire.deletions ?? 0,
-            changedFiles: wire.changedFiles ?? 0
+            changedFiles: wire.changedFiles ?? 0,
+            commitCount: wire.commits
         )
     }
 
@@ -325,9 +329,10 @@ private struct WirePull: Decodable {
     var additions: Int?
     var deletions: Int?
     var changedFiles: Int?
+    var commits: Int?
 
     enum CodingKeys: String, CodingKey {
-        case number, title, body, state, draft, merged, user, head, base, additions, deletions
+        case number, title, body, state, draft, merged, user, head, base, additions, deletions, commits
         case mergedAt = "merged_at"
         case htmlURL = "html_url"
         case changedFiles = "changed_files"

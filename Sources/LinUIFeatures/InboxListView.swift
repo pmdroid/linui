@@ -35,9 +35,9 @@ struct InboxListView: View {
     /// The row whose Snooze swipe action is asking for a time (iOS).
     @State private var snoozeTarget: InboxItem?
     @Environment(\.openURL) private var openURL
-    /// Guide lines and review suggestion icons for pull request rows. Absent
+    /// Cached review verdicts for pull request rows. Absent
     /// in the sample workspace and previews; empty while the agent is off.
-    @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
+    @Environment(ReviewSuggestionBadgeStore.self) private var reviewBadges: ReviewSuggestionBadgeStore?
     /// Export Debug Data… and Copy Debug Data. Set by the macOS app only.
     @Environment(\.debugExport) private var debugExport
 
@@ -120,19 +120,13 @@ struct InboxListView: View {
             }
     }
 
-    /// The row, with its pull request's Guide line and the agent's
-    /// suggestion under it when there are any.
     private func row(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             InboxRow(
                 item: item,
-                suggestion: guides?.badge(for: item.id),
+                suggestion: reviewBadges?.badge(for: item.id),
                 isSilenced: bucket?.isSilenced(item.id) ?? false
             )
-            if let line = guides?.summary(for: item.id) {
-                GuideSummaryLine(text: line)
-                    .padding(.leading, 55)
-            }
         }
     }
 

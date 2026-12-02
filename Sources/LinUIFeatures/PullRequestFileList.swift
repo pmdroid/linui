@@ -15,52 +15,74 @@ struct DiffStat: View {
     }
 }
 
-/// The changed files with their +/- counts, comment counts and local
-/// "viewed" checkboxes, under the Guide's section titles when `groups` is
-/// set. `List` only builds the rows on screen.
 struct PullRequestFileList: View {
     var diff: PullRequestDiff
+    var files: [PullRequestFileDiff]
     var model: PullRequestReviewModel
+    var suggestion: ReviewSuggestionModel
     @Binding var selection: PullRequestFileDiff.ID?
-    /// The Diff tab's Grouped view: the Guide's sections in order.
-    var groups: [GuideDiffGroup]?
+    @Binding var filter: String
+    var filterFocus: FocusState<Bool>.Binding
+    @State private var collapsedFolders: Set<String> = []
 
     var body: some View {
-        List(selection: $selection) {
-            if let groups {
-                ForEach(groups) { (group: GuideDiffGroup) in
-                    Section {
-                        rows(group.files)
-                    } header: {
-                        groupHeader(group)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(model.viewedCount) of \(diff.files.count) files viewed")
+                .font(.caption)
+            ProgressView(value: Double(model.viewedCount), total: Double(max(1, diff.files.count)))
+            TextField("Filter files", text: $filter)
+                .textFieldStyle(.roundedBorder)
+                .focused(filterFocus)
+            List(selection: $selection) {
+                ForEach(ReviewFileFolder.group(visible)) { folder in
+                    if folder.path.isEmpty {
+                        rows(folder.files)
+                    } else {
+                        DisclosureGroup(isExpanded: folderExpansion(folder.path)) {
+                            rows(folder.files)
+                        } label: {
+                            folderLabel(folder.path)
+                        }
                     }
                 }
-            } else {
-                Section("\(diff.files.count) files") {
-                    rows(diff.files)
+            }
+            .listStyle(.plain)
+        }
+        .padding(10)
+    }
+
+    private var visible: [PullRequestFileDiff] {
+        files.filter { filter.isEmpty || $0.id.localizedCaseInsensitiveContains(filter) }
+    }
+
+    private func folderExpansion(_ path: String) -> Binding<Bool> {
+        Binding(
+            get: { !collapsedFolders.contains(path) },
+            set: { expanded in
+                if expanded {
+                    collapsedFolders.remove(path)
+                } else {
+                    collapsedFolders.insert(path)
                 }
             }
-        }
+        )
     }
 
     private func rows(_ files: [PullRequestFileDiff]) -> some View {
         ForEach(files) { file in
-            row(file)
-                .tag(file.id)
+            row(file).tag(file.id)
         }
     }
 
-    private func groupHeader(_ group: GuideDiffGroup) -> some View {
-        HStack(spacing: 6) {
-            GuideKindLabel(kind: group.kind)
-            Text(group.title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Text("\(group.files.count)")
-                .monospacedDigit()
+    private func folderLabel(_ folder: String) -> some View {
+        let children = diff.files.filter { directory($0.id) == folder }
+        return HStack {
+            ViewedToggle(isOn: Binding(
+                get: { children.allSatisfy { model.isViewed($0) } },
+                set: { value in children.forEach { model.setViewed(value, for: $0) } }
+            ))
+            Text(folder).lineLimit(1).truncationMode(.head)
         }
-        .help(group.title)
     }
 
     private func row(_ file: PullRequestFileDiff) -> some View {
@@ -73,7 +95,8 @@ struct PullRequestFileList: View {
                 Text(fileName(file.file.filename))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .opacity(model.isViewed(file) ? 0.55 : 1)
+                    .opacity(model.isViewed(file) || DiffFileClassifier
+                        .classify(file.id) == .lowSignal ? 0.55 : 1)
                 Text(directory(file.file.filename))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -81,6 +104,12 @@ struct PullRequestFileList: View {
                     .truncationMode(.head)
             }
             Spacer(minLength: 4)
+            if let severity = ReviewCommentSeverity.allCases.first(where: { severity in
+                suggestion.visibleComments.contains { $0.path == file.id && $0.severity == severity }
+            }) {
+                Circle().fill(severity.tint).frame(width: 6, height: 6)
+                    .accessibilityLabel("Codex suggestion")
+            }
             if file.threadCount > 0 {
                 Label("\(file.threadCount)", systemImage: "text.bubble")
                     .font(.caption2)

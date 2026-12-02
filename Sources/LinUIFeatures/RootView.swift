@@ -34,7 +34,6 @@ public struct RootView: View {
                         // workspace starts a fresh window state.
                         .id(ObjectIdentifier(sync))
                         .environment(\.workspaceSwitcher, switcher)
-                        // The Guide tab reads and turns on the agent through it.
                         .environment(inbox)
                 } else {
                     loading
@@ -126,7 +125,7 @@ public struct RootView: View {
                 ruleSuggestions: inbox.ruleSuggestions,
                 workspaceID: workspace.id
             )
-            .environment(inbox.guides)
+            .environment(inbox.reviewBadges)
             .keychainSaveBanner(session: session, github: github)
         } else {
             MainWindow(

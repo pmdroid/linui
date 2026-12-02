@@ -63,8 +63,9 @@ public struct PullRequestWindow: View {
 /// starts a fresh model; drafts and viewed marks are saved per pull request.
 struct InlinePullRequestReview: View {
     var request: PullRequestWindowRequest
-    /// The issue whose Review tab this is, sent with the Guide prompt.
-    var linkedIssue: GuideLinkedIssue?
+    /// The issue whose Review tab this is, included in the suggestion prompt.
+    var linkedIssue: ReviewLinkedIssue?
+    var allowsAutomaticAsk = true
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
     @Environment(AppInbox.self) private var inbox: AppInbox?
 
@@ -74,14 +75,16 @@ struct InlinePullRequestReview: View {
             github: github,
             inbox: inbox,
             isEmbedded: true,
-            linkedIssue: linkedIssue
+            linkedIssue: linkedIssue,
+            allowsAutomaticAsk: allowsAutomaticAsk
         )
         .id(request)
     }
 }
 
-/// The diff, draft composer, and Codex suggestion for one pull request.
 struct PullRequestReviewSession {
+    var diffClient: PullRequestDiffClient?
+    var headClient: (any PullRequestReviewSubmitting)?
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
     var suggestion: ReviewSuggestionModel
@@ -91,7 +94,7 @@ struct PullRequestReviewSession {
         request: PullRequestWindowRequest,
         github: GitHubConnection?,
         inbox: AppInbox? = nil,
-        linkedIssue: GuideLinkedIssue? = nil
+        linkedIssue: ReviewLinkedIssue? = nil
     ) {
         let submitter: any PullRequestReviewSubmitting
         var suggestionEngine = ReviewSuggestionEngine.agent()
@@ -108,8 +111,11 @@ struct PullRequestReviewSession {
                 base: URLSessionTransport()
             )
             let client = PullRequestDiffClient(transport: transport)
+            diffClient = client
             model = PullRequestReviewModel(ref: request.ref, client: client)
-            submitter = PullRequestReviewClient(transport: transport)
+            let reviewClient = PullRequestReviewClient(transport: transport)
+            headClient = reviewClient
+            submitter = reviewClient
             suggestionEngine = .agent(sharedBackend: { [weak inbox] settings in
                 inbox?.sharedAgentBackend(for: settings)
             }, runs: inbox?.agentRuns)
@@ -134,7 +140,7 @@ struct PullRequestReviewSession {
         )
         // Inbox and menu bar rows show the stored suggestion's verdict.
         suggestion.onSaved = { [weak inbox] key in
-            inbox?.guides?.suggestionSaved(for: key)
+            inbox?.reviewBadges?.suggestionSaved(for: key)
         }
     }
 }
@@ -147,29 +153,35 @@ struct PullRequestReviewScreen: View {
     /// True in the issue's Review tab and the Reviews pane: no window
     /// title, minimum size, or color scheme of its own.
     let isEmbedded: Bool
+    let allowsAutomaticAsk: Bool
+    let diffClient: PullRequestDiffClient?
+    let headClient: (any PullRequestReviewSubmitting)?
     @State private var model: PullRequestReviewModel
     /// Pending review drafts. They are saved per pull request, so a reopened
     /// review, or a restarted app, picks them up again.
     @State private var composer: PullRequestReviewComposer
     @State private var suggestion: ReviewSuggestionModel
 
-    /// - Parameter inbox: The account’s suggestion cache and shared agent backend.
     init(
         request: PullRequestWindowRequest,
         github: GitHubConnection?,
         inbox: AppInbox? = nil,
         isEmbedded: Bool = false,
-        linkedIssue: GuideLinkedIssue? = nil
+        linkedIssue: ReviewLinkedIssue? = nil,
+        allowsAutomaticAsk: Bool = true
     ) {
         self.request = request
         self.github = github
         self.isEmbedded = isEmbedded
+        self.allowsAutomaticAsk = allowsAutomaticAsk
         let session = PullRequestReviewSession(
             request: request,
             github: github,
             inbox: inbox,
             linkedIssue: linkedIssue
         )
+        diffClient = session.diffClient
+        headClient = session.headClient
         _model = State(initialValue: session.model)
         _composer = State(initialValue: session.composer)
         _suggestion = State(initialValue: session.suggestion)
@@ -184,15 +196,17 @@ struct PullRequestReviewScreen: View {
     }
 
     private var pane: some View {
-        PullRequestDiffPane(
+        PullRequestReviewView(
             model: model,
             composer: composer,
             suggestion: suggestion,
             isSample: request.usesSampleData,
             github: request.usesSampleData ? nil : github,
+            diffClient: diffClient,
+            headClient: headClient,
             issueURL: request.issueURL,
             issueIdentifier: request.issueIdentifier,
-            isEmbedded: isEmbedded,
+            allowsAutomaticAsk: allowsAutomaticAsk,
             windowRequest: isEmbedded ? request : nil
         )
         .task {

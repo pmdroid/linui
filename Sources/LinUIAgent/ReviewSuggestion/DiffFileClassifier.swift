@@ -2,46 +2,20 @@ import Foundation
 
 /// What LinUI can tell about a changed file from its path alone, before the
 /// agent sees it.
-public enum GuideFileClass: String, Equatable, Sendable {
+public enum DiffFileClass: String, Equatable, Sendable {
     /// Lockfiles, snapshots, recorded fixtures, generated code, vendored
-    /// code. Must go in a `generated` section.
+    /// code.
     case lowSignal
-    /// Test code. Must go in a `tests` section.
+    /// Test code.
     case test
-    /// Build, CI, package and tool settings. A hint only: the agent may put
-    /// these elsewhere.
+    /// Build, CI, package and tool settings.
     case config
-    /// Anything else: the agent decides.
+    /// Other changed files.
     case unclassified
-
-    /// The section kind the file must go in, if LinUI insists on one.
-    public var requiredKind: GuideSectionKind? {
-        switch self {
-        case .lowSignal: .generated
-        case .test: .tests
-        case .config, .unclassified: nil
-        }
-    }
-
-    /// The kind LinUI suggests, required or not.
-    public var suggestedKind: GuideSectionKind? {
-        switch self {
-        case .lowSignal: .generated
-        case .test: .tests
-        case .config: .config
-        case .unclassified: nil
-        }
-    }
 }
 
-/// Classifies changed files by path. Rules are conservative: a file only
-/// gets `lowSignal` or `test` when its path leaves little doubt, because the
-/// validator rejects Guides that put such files elsewhere.
-///
-/// Order matters: a recorded fixture under `Tests/` is low-signal, not a
-/// test.
-public enum GuideFileClassifier {
-    public static func classify(_ path: String) -> GuideFileClass {
+public enum DiffFileClassifier {
+    public static func classify(_ path: String) -> DiffFileClass {
         let components = path.split(separator: "/").map(String.init)
         guard let name = components.last else {
             return .unclassified

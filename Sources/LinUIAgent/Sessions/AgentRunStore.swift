@@ -54,7 +54,7 @@ public struct FileAgentRunStore: AgentRunStore {
         else {
             return []
         }
-        return file.runs
+        return file.runs.filter { $0.job.kind != .legacy }
     }
 
     public func save(_ runs: [AgentRun], userID: String) {

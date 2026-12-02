@@ -21,7 +21,7 @@ struct SyntaxLanguageTests {
         ("cmd/server/main.go", .go),
         ("tools/report.py", .python),
         ("README.md", .markdown),
-        ("docs/guide.markdown", .markdown),
+        ("docs/review.markdown", .markdown),
         ("package.json", .json),
         ("Package.resolved", .json),
         (".github/workflows/ci.yml", .yaml),

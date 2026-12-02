@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Whatever owns an agent job and can run it again: the Review tab's Guide,
+/// Whatever owns an agent job and can run it again: the Review tab,
 /// the review suggestion. The Agent sessions panel's Retry and
 /// steering field go to it.
 @MainActor

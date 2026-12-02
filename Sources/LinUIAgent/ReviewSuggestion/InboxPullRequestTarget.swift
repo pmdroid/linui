@@ -41,3 +41,21 @@ public enum InboxPullRequestTarget: Equatable, Sendable {
         return nil
     }
 }
+
+public extension PullRequestRef {
+    /// The pull request an inbox row is about: a GitHub pull request URL on
+    /// the row itself, else the first GitHub pull request linked to its
+    /// issue (from cached issue detail). Linear's `PullRequestNotification`
+    /// carries only an opaque `pullRequestId` no public query resolves
+    /// (docs/api-findings.md), so a pull request row without an issue has none.
+    init?(inboxItem item: InboxItem, issue: IssueDetail?) {
+        if let url = item.url, let ref = PullRequestURLParser.parse(url) {
+            self = ref
+            return
+        }
+        guard let ref = issue?.linkedPullRequests.lazy.compactMap(PullRequestRef.init(linked:)).first else {
+            return nil
+        }
+        self = ref
+    }
+}

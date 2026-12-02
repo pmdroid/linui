@@ -8,7 +8,7 @@ import Testing
 /// session list, Retry and steering, persistence and redaction (PAS-3089).
 @MainActor
 struct AgentRunLogTests {
-    private let prompt = AgentPrompt(instructions: "Write a Guide.", outputSchema: ["type": "object"])
+    private let prompt = AgentPrompt(instructions: "Triage.", outputSchema: ["type": "object"])
     private let pullRequest = PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287)
 
     private func recordingLog(store: (any AgentRunStore)? = nil, keepsDiffs: Bool = false) -> AgentRunLog {
@@ -46,7 +46,7 @@ struct AgentRunLogTests {
         let running = Task {
             await AgentRunLog.record(
                 in: log,
-                job: .guide(pullRequest),
+                job: .suggestion(pullRequest),
                 backend: backend,
                 status: { $0 ? .done : .failed("no reply") },
                 work: { backend in
@@ -60,14 +60,14 @@ struct AgentRunLogTests {
 
         let run = try #require(log.runs.first)
         #expect(run.status == .running)
-        #expect(run.title == "Guide · atlas-sync#1287")
+        #expect(run.title == "Suggestion · atlas-sync#1287")
         #expect(run.backend == .codexACP)
         #expect(log.runningCount == 1)
         guard case let .prompt(record) = run.transcript.entries.first else {
             Issue.record("Expected the prompt first, got \(run.transcript.entries)")
             return
         }
-        #expect(record.instructions == "Write a Guide.")
+        #expect(record.instructions == "Triage.")
         #expect(record.asksForStructuredReply)
         #expect(run.transcript.entries.dropFirst() == [
             .thought("Reading the diff."),
@@ -103,78 +103,11 @@ struct AgentRunLogTests {
         #expect(call.output == "64 lines")
     }
 
-    @Test func aGuideRunKeepsReportingWhatItWrites() async throws {
-        let log = recordingLog()
-        let guide = try GuideFixtures.text("guide-sample-pr.json")
-        let agent = ScriptedAgent { message, agent in
-            guard message["method"]?.stringValue == "session/prompt" else {
-                return ScriptedAgent.standard(message, agent)
-            }
-            let pieces = stride(from: 0, to: guide.count, by: 400).map { start -> JSONValue in
-                let from = guide.index(guide.startIndex, offsetBy: start)
-                let to = guide.index(from, offsetBy: 400, limitedBy: guide.endIndex) ?? guide.endIndex
-                return ScriptedAgent.chunk(String(guide[from ..< to]))
-            }
-            return [ScriptedAgent.thought("Grouping files.")] + pieces
-                + [ScriptedAgent.result(message["id"], ["stopReason": "end_turn"])]
-        }
-        let progress = Collected<GuideProgress>()
-        let generator = GuideGenerator(
-            settings: GuideFixtures.activeSettings,
-            backend: backend(agent),
-            runs: log
-        )
-
-        let result = try await generator.generate(GuideFixtures.sampleInput()) { progress.append($0) }
-
-        guard case .ready = result else {
-            Issue.record("Expected a Guide, got \(result)")
-            return
-        }
-        #expect(progress.values.contains {
-            if case .writing = $0 {
-                true
-            } else {
-                false
-            }
-        })
-        let run = try #require(log.runs.first)
-        #expect(run.job.kind == .guide)
-        #expect(run.status == .done)
-        #expect(run.transcript.entries.contains(.thought("Grouping files.")))
-        #expect(run.transcript.replyText == guide)
-    }
-
     // MARK: Stop
-
-    @Test func stopSendsSessionCancelAndTheGeneratorStops() async throws {
-        let log = recordingLog()
-        let agent = ScriptedAgent(script: Self.held)
-        let generator = GuideGenerator(
-            settings: GuideFixtures.activeSettings,
-            backend: backend(agent),
-            runs: log
-        )
-        let input = try GuideFixtures.sampleInput()
-        let running = Task { await generator.generate(input) }
-        defer { running.cancel() }
-        try await waitForLiveTranscript(in: log)
-        let id = try #require(log.runs.first?.id)
-
-        log.cancel(id)
-
-        #expect(await running.value == .failed(.agent(.cancelled)))
-        #expect(log.run(id)?.status == .cancelled)
-        #expect(log.run(id)?.transcript.entries.last == .notice("Stopped."))
-        #expect(!agent.received(method: "session/cancel").isEmpty)
-        // No correction prompt and no second session after Stop.
-        #expect(agent.received(method: "session/prompt").count == 1)
-        #expect(agent.received(method: "session/new").count == 1)
-    }
 
     @Test func aStoppedRunStartsNoNewSession() async throws {
         let log = recordingLog()
-        let recorder = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
+        let recorder = try #require(log.begin(.triage(notifications: 3), backend: .codexACP))
         log.cancel(recorder.id)
         let recording = RecordingAgentBackend(base: backend(ScriptedAgent()), recorder: recorder)
         await #expect(throws: AgentError.cancelled) {
@@ -188,32 +121,36 @@ struct AgentRunLogTests {
         let clock = RunClock(Date(timeIntervalSince1970: 1_800_000_000))
         let log = AgentRunLog(now: { clock.now })
         log.configure(isRecording: true, keepsDiffs: false)
+        let triage = try #require(log.begin(.triage(notifications: 8), backend: .codexACP))
+        clock.advance(6)
+        log.finish(triage.id, status: .done)
         let suggestion = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         clock.advance(11)
         log.finish(suggestion.id, status: .failed("The agent timed out."))
-        let guide = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
+        let review = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         clock.advance(24)
 
         #expect(log.runs.map(\.title) == [
-            "Guide · atlas-sync#1287",
             "Suggestion · atlas-sync#1287",
+            "Suggestion · atlas-sync#1287",
+            "Triage · 8 notifications",
         ])
-        #expect(log.runs.map(\.status.label) == ["Running", "Failed"])
-        #expect(log.runs.map { AgentRun.durationLabel($0.duration(now: clock.now)) } == ["24s", "11s"])
+        #expect(log.runs.map(\.status.label) == ["Running", "Failed", "Done"])
+        #expect(log.runs.map { AgentRun.durationLabel($0.duration(now: clock.now)) } == ["24s", "11s", "6s"])
         #expect(log.runs.allSatisfy { $0.backend.title == "Codex via ACP" })
         #expect(log.run(suggestion.id)?.transcript.entries.last == .notice("Failed: The agent timed out."))
-        #expect(log.selectedRun?.id == guide.id)
+        #expect(log.selectedRun?.id == review.id)
         #expect(AgentRun.durationLabel(185) == "3m 05s")
-        #expect(AgentJob.guide(pullRequest).url?
+        #expect(AgentJob.suggestion(pullRequest).url?
             .absoluteString == "https://github.com/northwind/atlas-sync/pull/1287")
     }
 
     @Test func retryAndSteeringGoToTheJobsOwnerAndSelectTheNextRun() throws {
         let log = recordingLog()
         let owner = FakeRunOwner()
-        log.register(owner, for: AgentJob.guide(pullRequest).target)
-        let first = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
-        let other = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
+        log.register(owner, for: AgentJob.suggestion(pullRequest).target)
+        let first = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
+        let other = try #require(log.begin(.triage(notifications: 1), backend: .codexACP))
         log.selectedRunID = first.id
 
         #expect(log.canRetry(first.id))
@@ -223,7 +160,7 @@ struct AgentRunLogTests {
         #expect(owner.notes == ["regroup tests separately"])
 
         let next = try #require(log.begin(
-            .guide(pullRequest),
+            .suggestion(pullRequest),
             backend: .codexACP,
             note: "regroup tests separately"
         ))
@@ -246,14 +183,14 @@ struct AgentRunLogTests {
 
         let reply = await AgentRunLog.record(
             in: log,
-            job: .suggestion(pullRequest),
+            job: .triage(notifications: 1),
             backend: backend(agent),
             status: { _ in .done },
             work: { backend in try? await backend.startSession().prompt(prompt) }
         )
 
         #expect(reply != nil)
-        #expect(log.begin(.suggestion(pullRequest), backend: .codexACP) == nil)
+        #expect(log.begin(.triage(notifications: 1), backend: .codexACP) == nil)
         #expect(log.runs.isEmpty)
         #expect(store.load(userID: "user-1").isEmpty)
     }
@@ -261,7 +198,7 @@ struct AgentRunLogTests {
     @Test func turningTheAgentOffClearsTheListAndOnBringsBackSavedRuns() throws {
         let store = InMemoryAgentRunStore()
         let log = recordingLog(store: store)
-        let run = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
+        let run = try #require(log.begin(.triage(notifications: 2), backend: .codexACP))
         log.finish(run.id, status: .done)
 
         log.configure(isRecording: false, keepsDiffs: false)
@@ -276,23 +213,23 @@ struct AgentRunLogTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = FileAgentRunStore(directory: directory)
         let log = recordingLog(store: store)
-        for _ in 0 ..< AgentRunLog.savedLimit + 3 {
-            let run = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
+        for index in 0 ..< AgentRunLog.savedLimit + 3 {
+            let run = try #require(log.begin(.triage(notifications: index), backend: .codexACP))
             log.finish(run.id, status: .done)
         }
-        let guide = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
+        let review = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         log.append(.prompt(AgentPromptRecord(AgentPrompt(
-            instructions: "Write a guide.",
+            instructions: "Review the diff.",
             context: [AgentContextItem(title: "File Sources/A.swift", body: "@@ -1 +1 @@\n-old()\n+new()")]
-        ))), in: guide.id)
-        log.record(.message("Core change:\n```swift\nlet clock = VectorClock()\n```\nDone."), in: guide.id)
+        ))), in: review.id)
+        log.record(.message("Core change:\n```swift\nlet clock = VectorClock()\n```\nDone."), in: review.id)
         log.record(.toolCall(AgentToolCall(
             id: "1",
             title: "Read A.swift",
             status: .completed,
             output: String(repeating: "let x = 1\n", count: 60)
-        )), in: guide.id)
-        log.finish(guide.id, status: .done)
+        )), in: review.id)
+        log.finish(review.id, status: .done)
 
         let relaunched = AgentRunLog(store: store)
         relaunched.configure(isRecording: true, keepsDiffs: false)
@@ -300,8 +237,8 @@ struct AgentRunLogTests {
 
         #expect(relaunched.runs.count == AgentRunLog.savedLimit)
         let saved = try #require(relaunched.runs.first)
-        #expect(saved.id == guide.id)
-        #expect(saved.title == "Guide · atlas-sync#1287")
+        #expect(saved.id == review.id)
+        #expect(saved.title == "Suggestion · atlas-sync#1287")
         guard case let .prompt(record) = saved.transcript.entries[0],
               case let .message(message) = saved.transcript.entries[1],
               case let .toolCall(call) = saved.transcript.entries[2]
@@ -324,7 +261,7 @@ struct AgentRunLogTests {
     @Test func keepDiffsSavesTheTranscriptAsIs() throws {
         let store = InMemoryAgentRunStore()
         let log = recordingLog(store: store, keepsDiffs: true)
-        let run = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
+        let run = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         log.record(.message("```\ncode\n```"), in: run.id)
         log.finish(run.id, status: .done)
 
@@ -332,7 +269,7 @@ struct AgentRunLogTests {
     }
 
     @Test func aRunSavedWhileRunningReadsAsStopped() {
-        let run = AgentRun(job: .suggestion(pullRequest), backend: .codexACP, startedAt: Date())
+        let run = AgentRun(job: .triage(notifications: 1), backend: .codexACP, startedAt: Date())
         let log = recordingLog(store: InMemoryAgentRunStore(["user-2": [run]]))
         log.claim(userID: "user-2")
         #expect(log.runs.map(\.status) == [.cancelled])
@@ -357,22 +294,6 @@ struct AgentRunLogTests {
         That's all.
         """)
         #expect(AgentLogRedaction.redactCode("- one\n- two") == "- one\n- two")
-    }
-
-    @Test func steeringNotesGoLastInGuideAndSuggestionPrompts() throws {
-        var input = try GuideFixtures.sampleInput()
-        input.steering = "regroup tests separately"
-        let guidePrompt = GuidePrompt.prompt(for: input)
-        #expect(guidePrompt.context.last?.title == "Reviewer's note")
-        #expect(guidePrompt.context.last?.body.hasSuffix("regroup tests separately") == true)
-        let plain = try GuidePrompt.prompt(for: GuideFixtures.sampleInput())
-        #expect(plain.context.last?.title != "Reviewer's note")
-
-        let suggestion = ReviewSuggestionPrompt.prompt(for: ReviewSuggestionInput(
-            diff: input.diff,
-            steering: "make the review shorter"
-        ))
-        #expect(suggestion.context.last?.body.hasSuffix("make the review shorter") == true)
     }
 }
 

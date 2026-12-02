@@ -9,7 +9,7 @@
     struct LocalAgentSessionsView: View {
         let runs: AgentRunLog
         /// Why the agent is off, from Settings › Agent; nil when it is on.
-        let offReason: GuideAgentOffReason?
+        let offReason: AgentOffReason?
         let actions: AgentSessionsPanelActions
 
         var body: some View {
@@ -28,7 +28,7 @@
                 AgentSessionsMessage(
                     systemImage: "sparkle",
                     title: "No agent runs yet",
-                    detail: "Guides and review suggestions appear here while the agent works on them."
+                    detail: "Review suggestions appear here while the agent works on them."
                 )
             } else {
                 VStack(spacing: 0) {
@@ -65,7 +65,7 @@
         }
     }
 
-    /// "Guide · atlas-sync#1287", "24s · Codex via ACP", and the status.
+    /// "Suggestion · atlas-sync#1287", "24s · Codex via ACP", and the status.
     struct AgentRunRow: View {
         let run: AgentRun
         let isSelected: Bool
@@ -222,7 +222,7 @@
             switch job.kind {
             case .triage:
                 "This run is available as a transcript"
-            case .guide, .suggestion:
+            case .legacy, .suggestion:
                 "Open this pull request's review to run it again"
             }
         }
