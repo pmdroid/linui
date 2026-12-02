@@ -28,20 +28,19 @@ struct AgentStatusPill: View {
     }
 }
 
-/// One timeline entry: thoughts collapsed, actions as compact rows with their
-/// result, responses as Markdown, errors, questions and the person's prompts.
 struct AgentActivityRow: View {
     var activity: LinearAgentActivity
-    var showsThoughts = false
-    @State private var expanded = false
 
     var body: some View {
         switch activity.content {
         case let .thought(body):
-            thought(body)
+            Text(body)
+                .font(.callout)
+                .foregroundStyle(LinUITheme.secondaryText)
+                .textSelection(.enabled)
         case let .action(action, parameter, result):
             actionRow(action: action, parameter: parameter, result: result)
-        case let .response(body):
+        case let .response(body), let .prompt(body):
             MarkdownView(document: MarkdownDocument(parsing: body), font: .callout)
         case let .error(body):
             Label {
@@ -55,38 +54,11 @@ struct AgentActivityRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case let .elicitation(body):
             AgentQuestionBox(text: body)
-        case let .prompt(body):
-            prompt(body)
         case let .unsupported(type):
             Text("Unsupported activity (\(type))")
                 .font(.caption)
                 .foregroundStyle(LinUITheme.secondaryText)
         }
-    }
-
-    private func thought(_ body: String) -> some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            Text(body)
-                .font(.callout)
-                .foregroundStyle(LinUITheme.secondaryText)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-        } label: {
-            HStack {
-                Text("Thought")
-                    .font(.callout)
-                    .foregroundStyle(LinUITheme.secondaryText)
-                Spacer()
-                Text(RelativeTime.string(from: activity.createdAt))
-                    .font(.caption)
-                    .foregroundStyle(LinUITheme.secondaryText)
-            }
-        }
-        .onChange(of: showsThoughts, initial: true) { expanded = showsThoughts }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(card)
     }
 
     private func actionRow(action: String, parameter: String, result: String?) -> some View {
@@ -97,8 +69,7 @@ struct AgentActivityRow: View {
                 Text(parameter)
                     .font(.callout.monospaced())
                     .foregroundStyle(LinUITheme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .textSelection(.enabled)
                 Spacer(minLength: 4)
                 // An action reports its result when it finishes.
                 if result != nil {
@@ -111,10 +82,7 @@ struct AgentActivityRow: View {
                 Text(result)
                     .font(.caption.monospaced())
                     .foregroundStyle(LinUITheme.secondaryText)
-                    .lineLimit(expanded ? nil : 1)
-                    .truncationMode(.tail)
                     .textSelection(.enabled)
-                    .onTapGesture { expanded.toggle() }
             }
         }
         .padding(.horizontal, 10)
@@ -122,26 +90,6 @@ struct AgentActivityRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(card)
         .accessibilityElement(children: .combine)
-    }
-
-    private func prompt(_ body: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if let author = activity.author {
-                AvatarView(person: author, size: 18)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                if activity.signal == .stop {
-                    Text("Asked to stop")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(LinUITheme.tint(.orange))
-                }
-                MarkdownView(document: MarkdownDocument(parsing: body), font: .callout)
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(LinUITheme.accent.opacity(0.08)))
     }
 
     private var card: some View {

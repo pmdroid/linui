@@ -16,7 +16,7 @@ public enum LinearAgentSessionQuery {
     /// Sessions per end of the list.
     public static let sessionPageSize = 50
     /// Activities per end of a session's timeline.
-    public static let activityPageSize = 100
+    public static let activityPageSize = 80
 
     /// The fields the list and the detail share.
     static let sessionFields = """
@@ -42,6 +42,7 @@ public enum LinearAgentSessionQuery {
             createdAt
             ephemeral
             signal
+            sourceComment { id }
             user { id name displayName avatarUrl }
             content {
               __typename
@@ -71,10 +72,20 @@ public enum LinearAgentSessionQuery {
     }
     """
 
+    private static let threadFields = """
+    children(first: 50, orderBy: createdAt) {
+      nodes { id body createdAt user { id name displayName avatarUrl } }
+    }
+    """
+
     public static let sessionDocument = """
     query LinUIAgentSession($id: String!) {
       agentSession(id: $id) {
         \(sessionFields)
+        thread: comment {
+          \(threadFields)
+          parent { \(threadFields) }
+        }
         head: activities(first: \(activityPageSize)) {
           nodes {
             \(activityFields)

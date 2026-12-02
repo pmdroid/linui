@@ -40,6 +40,7 @@ public final class LinearAgentSessionsStore {
     public private(set) var errorMessage: String?
     public private(set) var replyStatus: ReplyStatus = .idle
     private var replySessionID: String?
+    public private(set) var sentMessages: [String: [LinearAgentActivity]] = [:]
     /// The signed-in Linear user, for the Mine filter.
     public var viewerID: String?
 
@@ -236,11 +237,18 @@ public final class LinearAgentSessionsStore {
         }
         replyStatus = .sending
         do {
-            _ = try await replies.createComment(NewComment(
+            let comment = try await replies.createComment(NewComment(
                 id: UUID().uuidString.lowercased(),
                 issueID: issueID,
                 parentID: parentID,
                 body: body
+            ))
+            sentMessages[sessionID, default: []].append(LinearAgentActivity(
+                id: comment.id,
+                createdAt: comment.createdAt,
+                content: .prompt(comment.body),
+                author: comment.author,
+                sourceCommentID: comment.id
             ))
         } catch {
             if error is RateLimitedError {
@@ -297,6 +305,9 @@ public final class LinearAgentSessionsStore {
             try Task.checkCancellation()
             guard details[id]?.session.updatedAt ?? .distantPast <= detail.session.updatedAt else { return }
             details[id] = detail
+            let confirmed = Set(detail.threadMessages.map(\.id) + detail.activities
+                .compactMap(\.sourceCommentID))
+            sentMessages[id]?.removeAll { confirmed.contains($0.id) }
             if let index = sessions.firstIndex(where: { $0.id == id }) {
                 sessions[index] = detail.session
             } else if selectedID == id {

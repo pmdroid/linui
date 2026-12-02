@@ -32,7 +32,12 @@ enum LinearAgentSessionDecoder {
             .filter { seen.insert($0.id).inserted }
             .map(\.model)
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-        return LinearAgentSessionDetail(session: node.session.model, activities: activities)
+        let session = node.session.model
+        return LinearAgentSessionDetail(
+            session: session,
+            activities: activities,
+            threadMessages: node.thread?.messages(agentID: session.agent.id) ?? []
+        )
     }
 
     private static func decode<T: Decodable>(_: T.Type, from data: Data, what: String) throws -> T {
@@ -100,10 +105,12 @@ private struct WireAgentSessionDetail: Decodable {
     var session: WireAgentSession
     var head: ActivityConnection?
     var tail: ActivityConnection?
+    var thread: WireThread?
 
     private enum CodingKeys: String, CodingKey {
         case head
         case tail
+        case thread
     }
 
     init(from decoder: any Decoder) throws {
@@ -111,6 +118,43 @@ private struct WireAgentSessionDetail: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         head = try container.decodeIfPresent(ActivityConnection.self, forKey: .head)
         tail = try container.decodeIfPresent(ActivityConnection.self, forKey: .tail)
+        thread = try container.decodeIfPresent(WireThread.self, forKey: .thread)
+    }
+}
+
+private struct WireThread: Decodable {
+    struct Replies: Decodable {
+        var nodes: [WireThreadComment]
+    }
+
+    var children: Replies?
+    var parent: Parent?
+
+    struct Parent: Decodable {
+        var children: Replies?
+    }
+
+    func messages(agentID: String) -> [LinearAgentActivity] {
+        let comments = parent == nil ? children?.nodes : parent?.children?.nodes
+        return (comments ?? []).map { $0.message(agentID: agentID) }
+    }
+}
+
+private struct WireThreadComment: Decodable {
+    var id: String
+    var body: String
+    var createdAt: Date
+    var user: WireUser?
+
+    func message(agentID: String) -> LinearAgentActivity {
+        let isAgent = user?.id == agentID
+        return LinearAgentActivity(
+            id: id,
+            createdAt: createdAt,
+            content: isAgent ? .response(body) : .prompt(body),
+            author: user?.person(preferName: isAgent),
+            sourceCommentID: id
+        )
     }
 }
 
@@ -281,6 +325,7 @@ private struct WireAgentActivity: Decodable {
     var ephemeral: Bool?
     var signal: String?
     var user: WireUser?
+    var sourceComment: WireComment?
     var content: WireActivityContent
 
     var model: LinearAgentActivity {
@@ -306,7 +351,8 @@ private struct WireAgentActivity: Decodable {
             content: kind,
             ephemeral: ephemeral ?? false,
             signal: signal.flatMap(LinearAgentActivity.Signal.init(rawValue:)),
-            author: user?.person(preferName: !isPrompt)
+            author: user?.person(preferName: !isPrompt),
+            sourceCommentID: sourceComment?.id
         )
     }
 }

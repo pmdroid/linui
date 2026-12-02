@@ -218,6 +218,7 @@ public struct LinearAgentActivity: Identifiable, Hashable, Sendable, Codable {
     public var signal: Signal?
     /// Who created it: the agent, or the person for a prompt.
     public var author: Person?
+    public var sourceCommentID: String?
 
     public init(
         id: String,
@@ -225,7 +226,8 @@ public struct LinearAgentActivity: Identifiable, Hashable, Sendable, Codable {
         content: Content,
         ephemeral: Bool = false,
         signal: Signal? = nil,
-        author: Person? = nil
+        author: Person? = nil,
+        sourceCommentID: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -233,6 +235,7 @@ public struct LinearAgentActivity: Identifiable, Hashable, Sendable, Codable {
         self.ephemeral = ephemeral
         self.signal = signal
         self.author = author
+        self.sourceCommentID = sourceCommentID
     }
 }
 
@@ -241,10 +244,16 @@ public struct LinearAgentSessionDetail: Hashable, Sendable {
     public var session: LinearAgentSession
     /// Oldest first.
     public var activities: [LinearAgentActivity]
+    public var threadMessages: [LinearAgentActivity]
 
-    public init(session: LinearAgentSession, activities: [LinearAgentActivity]) {
+    public init(
+        session: LinearAgentSession,
+        activities: [LinearAgentActivity],
+        threadMessages: [LinearAgentActivity] = []
+    ) {
         self.session = session
         self.activities = activities
+        self.threadMessages = threadMessages
     }
 
     /// What the timeline draws: oldest first, without ephemeral activities

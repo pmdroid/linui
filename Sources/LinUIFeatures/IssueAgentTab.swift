@@ -30,14 +30,7 @@ struct IssueAgentTab: View {
                let selected = selectedSession,
                let store
             {
-                let others = sessions.filter {
-                    $0.isRunning && $0.id != selected
-                        .id && ($0.agent.id != selected.agent.id || !selected.isRunning)
-                }
-                sessionView(selected, store: store, primary: true)
-                ForEach(others) { session in
-                    sessionView(session, store: store, primary: false)
-                }
+                sessionView(selected, store: store)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if let delegate {
@@ -61,16 +54,14 @@ struct IssueAgentTab: View {
 
     private func sessionView(
         _ session: LinearAgentSession,
-        store: LinearAgentSessionsStore,
-        primary: Bool
+        store: LinearAgentSessionsStore
     ) -> some View {
         IssueAgentSessionView(
             session: session,
-            detail: store.details[session.id],
             issue: issue,
             store: store,
             openReview: openReview,
-            menu: primary ? sessionMenu : nil
+            menu: sessionMenu
         )
         .id(session.id)
         .task(id: isFocused) {
@@ -119,53 +110,37 @@ private struct IssueAgentSessionMenu: View {
 
 private struct IssueAgentSessionView: View {
     var session: LinearAgentSession
-    var detail: LinearAgentSessionDetail?
     var issue: IssueDetail
     var store: LinearAgentSessionsStore
     var openReview: (IssueAttachment) -> Void
     var menu: IssueAgentSessionMenu?
 
     @State private var draft = ""
-    @State private var showAll = false
     @State private var lastAttempt: String?
-    private enum ReplyLocation: Hashable {
-        case question, bottom
-    }
-
-    @FocusState private var replyFocus: ReplyLocation?
+    @FocusState private var replyFocused: Bool
 
     private var replyReason: String? {
         store.replyUnavailableReason(for: session)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             summary
-            if let error = detail?.latestError, session.issueStatus == .error {
-                VStack(alignment: .leading, spacing: 6) {
-                    AgentActivityRow(activity: error)
-                        .id(error.id)
-                    Button("Reply and retry…") { replyFocus = .bottom }
-                        .disabled(replyReason != nil)
-                }
-                .issueAgentCard(tint: LinUITheme.tint(.red))
-            }
             if session.issueStatus == .stale {
                 Text("No activity for a while. Reply to wake it, or remove the delegate.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            if session.issueStatus == .awaitingInput, let activity = detail?.openQuestion,
-               case let .elicitation(question) = activity.content
-            {
-                questionCard(question, askedAt: activity.createdAt)
-                    .id(activity.id)
-            }
-            timeline
-            if let attachment = IssueAgentPullRequest.attachment(session: session, issue: issue) {
-                IssueAgentPullRequest(attachment: attachment, open: { openReview(attachment) })
-                    .id(attachment.id)
-            }
+            LinearAgentChatTranscript(
+                session: session,
+                store: store,
+                pullRequest: IssueAgentPullRequest.attachment(session: session, issue: issue),
+                openReview: openReview,
+                send: send,
+                focusReply: { replyFocused = true },
+                header: { EmptyView() }
+            )
+            Divider()
             replyBox
         }
     }
@@ -230,73 +205,9 @@ private struct IssueAgentSessionView: View {
         }
     }
 
-    private func questionCard(_ question: String, askedAt: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Needs your input")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(LinUITheme.tint(.yellow))
-                Text("Asked \(RelativeTime.string(from: askedAt))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            MarkdownView(document: MarkdownDocument(parsing: question), font: .callout)
-            let answers = IssueAgentSessions.answers(in: question)
-            if answers.isEmpty {
-                replyField(at: .question)
-            } else {
-                FlowLayout(spacing: 8) {
-                    ForEach(answers, id: \.self) { answer in
-                        Button(answer) { send(answer) }
-                    }
-                    Button("Write a reply…") { replyFocus = .bottom }
-                }
-                .disabled(replyReason != nil || store.replyStatus == .sending)
-            }
-        }
-        .issueAgentCard(tint: LinUITheme.tint(.yellow))
-    }
-
-    private var timeline: some View {
-        let questionID = session.issueStatus == .awaitingInput ? detail?.openQuestion?.id : nil
-        let errorID = session.issueStatus == .error ? detail?.latestError?.id : nil
-        let entries = detail?.timeline.filter { $0.id != questionID && $0.id != errorID } ?? []
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Activity").font(.callout.weight(.semibold))
-                Spacer()
-                if entries.count > 12 || entries.contains(where: {
-                    if case .thought = $0.content {
-                        return true
-                    }
-                    return false
-                }) {
-                    Button(showAll ? "Show less" : "Show all") { showAll.toggle() }
-                        .buttonStyle(.borderless)
-                }
-            }
-            if detail == nil {
-                ProgressView().controlSize(.small).accessibilityLabel("Loading session activity")
-            } else if entries.isEmpty {
-                Text("No activity yet.").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(showAll ? entries : Array(entries.suffix(12))) { activity in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(activity.createdAt, style: .time)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 55, alignment: .leading)
-                    AgentActivityRow(activity: activity, showsThoughts: showAll)
-                }
-                .id(activity.id)
-            }
-        }
-        .issueAgentCard()
-    }
-
     private var replyBox: some View {
         VStack(alignment: .leading, spacing: 6) {
-            replyField(at: .bottom)
+            replyField
             if let replyReason {
                 Text(replyReason).font(.caption).foregroundStyle(.secondary)
                 if session.threadCommentID == nil {
@@ -309,7 +220,7 @@ private struct IssueAgentSessionView: View {
         }
     }
 
-    private func replyField(at location: ReplyLocation) -> some View {
+    private var replyField: some View {
         HStack {
             TextField(
                 "Reply to \(session.agent.displayName) in the session thread…",
@@ -317,7 +228,7 @@ private struct IssueAgentSessionView: View {
                 axis: .vertical
             )
             .textFieldStyle(.roundedBorder)
-            .focused($replyFocus, equals: location)
+            .focused($replyFocused)
             .lineLimit(1 ... 5)
             .disabled(replyReason != nil)
             Button("Send") { send(draft) }

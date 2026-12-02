@@ -16,12 +16,6 @@ extension IssueDetailContent {
             ?? item.matchingAgentSession(in: agents?.linear?.sessions(forIssueID: issueID) ?? [])?.id
     }
 
-    var notifiedAgentActivityID: String? {
-        guard tab == .agent, detail != nil, let id = notifiedAgentSessionID,
-              agentSessionID == id else { return nil }
-        return agents?.linear?.details[id]?.timeline.last?.id
-    }
-
     func issueThreads(_ detail: IssueDetail) -> [CommentThread] {
         AgentSessionComments.issueThreads(
             replies.comments(forIssue: detail.id, loaded: detail.comments),
@@ -96,7 +90,6 @@ extension IssueDetailContent {
 
 struct AgentNotificationFocus: ViewModifier {
     let content: IssueDetailContent
-    let proxy: ScrollViewProxy
 
     func body(content bodyContent: Content) -> some View {
         bodyContent
@@ -108,12 +101,6 @@ struct AgentNotificationFocus: ViewModifier {
             .task(id: content.agents?.linear == nil ? nil : content.notifiedAgentSessionID) {
                 guard let sessionID = content.notifiedAgentSessionID else { return }
                 await content.agents?.linear?.refreshDetail(id: sessionID)
-            }
-            .task(id: content.notifiedAgentActivityID) {
-                guard let activityID = content.notifiedAgentActivityID else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                proxy.scrollTo(activityID, anchor: .bottom)
             }
     }
 }
