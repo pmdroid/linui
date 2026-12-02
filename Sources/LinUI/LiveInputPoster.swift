@@ -9,6 +9,9 @@
     final class LiveInputPoster: LiveInputBackend {
         /// Windows already made their app's main window for this interaction.
         private var preparedWindows: Set<UInt32> = []
+        private var cursorRestorePending = false
+        private var didWarpCursor = false
+
         private struct FocusReturn {
             let sourcePID: pid_t
             let deadline: ContinuousClock.Instant
@@ -54,16 +57,13 @@
                     setMain(window)
                 }
             }
-            guard let cgEvent = makeEvent(event, for: target) else {
-                return
-            }
             defer { Self.restoreFocus() }
-            if target.delivery == .raiseWindow {
-                raise(target, for: event)
-            }
             if event.isMouse {
-                postPointer(cgEvent, to: target)
-            } else {
+                postPointer(event, to: target)
+            } else if let cgEvent = makeEvent(event) {
+                if target.delivery == .raiseWindow {
+                    raise(target, for: event)
+                }
                 cgEvent.postToPid(target.pid)
             }
         }
@@ -72,48 +72,102 @@
             preparedWindows.remove(target.windowID)
         }
 
-        private func postPointer(_ event: CGEvent, to target: LiveInputTarget) {
-            guard let cursor = CGEvent(source: nil)?.location,
-                  pointerHitsTarget(at: event.location, target: target)
+        private func postPointer(_ input: LiveInputEvent, to target: LiveInputTarget) {
+            guard let windowPoint = input.windowPoint else {
+                return
+            }
+            if target.delivery == .raiseWindow, shouldRaise(for: input) {
+                // Check visibility before activation can switch Spaces. Disconnect while LinUI has focus.
+                guard pointerLocation(windowPoint, target: target, allowCovered: true) != nil,
+                      prepareCursorForPointer()
+                else {
+                    return
+                }
+                raise(target, for: input)
+            }
+            guard let location = pointerLocation(windowPoint, target: target),
+                  let event = makeEvent(input, pointerLocation: location),
+                  prepareCursorForPointer(),
+                  CGWarpMouseCursorPosition(location) == .success
             else {
                 return
             }
-            let windows = NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents }
-            for window in windows {
-                window.ignoresMouseEvents = true
-            }
-            defer {
-                for window in windows {
-                    window.ignoresMouseEvents = false
-                }
-            }
-            guard CGWarpMouseCursorPosition(event.location) == .success else {
-                return
-            }
-            defer { CGWarpMouseCursorPosition(cursor) }
+            didWarpCursor = true
             Self.expectFocusReturn(from: target)
             event.setIntegerValueField(.eventSourceUserData, value: Self.pointerEventTag)
             event.post(tap: .cghidEventTap)
         }
 
-        /// HID posting hit-tests the desktop. Skip covered, minimized and off-Space targets.
-        private func pointerHitsTarget(at location: CGPoint, target: LiveInputTarget) -> Bool {
-            let windows = CGWindowListCopyWindowInfo(
-                [.optionOnScreenOnly, .excludeDesktopElements],
-                kCGNullWindowID
-            )
-                as? [[String: Any]]
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            let hit = windows?.first { window in
-                guard window["kCGWindowOwnerPID"] as? pid_t != ownPID,
-                      let bounds = window["kCGWindowBounds"] as? NSDictionary,
-                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
-                else {
-                    return false
-                }
-                return rect.contains(location)
+        private func prepareCursorForPointer() -> Bool {
+            if cursorRestorePending {
+                return true
             }
-            return hit?["kCGWindowNumber"] as? UInt32 == target.windowID
+            guard let cursor = CGEvent(source: nil)?.location,
+                  CGAssociateMouseAndMouseCursorPosition(0) == .success
+            else {
+                return false
+            }
+            cursorRestorePending = true
+            let windowsIgnoringMouse = NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents }
+            for window in windowsIgnoringMouse {
+                window.ignoresMouseEvents = true
+            }
+            // Let WindowServer process the HID post before restoring the cursor and hit testing.
+            DispatchQueue.main.async {
+                if self.didWarpCursor {
+                    CGWarpMouseCursorPosition(cursor)
+                    self.didWarpCursor = false
+                }
+                CGAssociateMouseAndMouseCursorPosition(1)
+                for window in windowsIgnoringMouse {
+                    window.ignoresMouseEvents = false
+                }
+                self.cursorRestorePending = false
+            }
+            return true
+        }
+
+        private func pointerLocation(
+            _ windowPoint: CGPoint,
+            target: LiveInputTarget,
+            allowCovered: Bool = false
+        ) -> CGPoint? {
+            guard let windows = CGWindowListCopyWindowInfo(
+                      [.optionOnScreenOnly, .excludeDesktopElements],
+                      kCGNullWindowID
+                  ) as? [[String: Any]],
+                  let source = windows.first(where: { $0["kCGWindowNumber"] as? UInt32 == target.windowID }),
+                  source["kCGWindowOwnerPID"] as? pid_t == target.pid
+            else {
+                return nil
+            }
+            let mainDisplayHeight = CGDisplayBounds(CGMainDisplayID()).height
+            let displays = NSScreen.screens.map {
+                LiveStreamGeometry.flipped($0.frame, mainDisplayHeight: mainDisplayHeight)
+            }
+            guard let location = LiveStreamGeometry.pointerLocation(
+                windowPoint,
+                onScreenWindowBounds: Self.windowBounds(source),
+                displayBounds: displays
+            ) else {
+                return nil
+            }
+            if allowCovered {
+                return location
+            }
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let hit = windows.first { window in
+                window["kCGWindowOwnerPID"] as? pid_t != ownPID
+                    && Self.windowBounds(window)?.contains(location) == true
+            }
+            return hit?["kCGWindowNumber"] as? UInt32 == target.windowID ? location : nil
+        }
+
+        private static func windowBounds(_ window: [String: Any]) -> CGRect? {
+            guard let bounds = window["kCGWindowBounds"] as? NSDictionary else {
+                return nil
+            }
+            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
         }
 
         private static func expectFocusReturn(from target: LiveInputTarget) {
@@ -126,7 +180,7 @@
 
         // MARK: Events
 
-        private func makeEvent(_ event: LiveInputEvent, for target: LiveInputTarget) -> CGEvent? {
+        private func makeEvent(_ event: LiveInputEvent, pointerLocation: CGPoint? = nil) -> CGEvent? {
             let flags = CGEventFlags(rawValue: event.flags)
             switch event.kind {
             case let .keyDown(key):
@@ -141,11 +195,9 @@
             default:
                 break
             }
-            guard let windowPoint = event.windowPoint else {
+            guard let location = pointerLocation else {
                 return nil
             }
-            let origin = currentOrigin(of: target.windowID) ?? target.frame.origin
-            let location = LiveStreamGeometry.screenPoint(windowPoint, windowOrigin: origin)
             let cgEvent: CGEvent? = if case let .scroll(scroll) = event.kind {
                 scrollEvent(scroll, at: location)
             } else {
@@ -284,21 +336,26 @@
         private func currentOrigin(of windowID: UInt32) -> CGPoint? {
             guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(windowID))
                 as? [[String: Any]],
-                let bounds = list.first?["kCGWindowBounds"] as? NSDictionary,
-                let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+                let window = list.first
             else {
                 return nil
             }
-            return rect.origin
+            return Self.windowBounds(window)?.origin
         }
 
         // MARK: Raise fallback
 
-        private func raise(_ target: LiveInputTarget, for event: LiveInputEvent) {
+        private func shouldRaise(for event: LiveInputEvent) -> Bool {
             switch event.kind {
             case .mouseDown, .scroll, .keyDown:
-                break
+                true
             default:
+                false
+            }
+        }
+
+        private func raise(_ target: LiveInputTarget, for event: LiveInputEvent) {
+            guard shouldRaise(for: event) else {
                 return
             }
             Self.expectFocusReturn(from: target)

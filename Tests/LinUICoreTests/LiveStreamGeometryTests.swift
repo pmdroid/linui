@@ -62,12 +62,15 @@ struct LiveStreamGeometryTests {
             imageSize: CGSize(width: 720, height: 480)
         )
         let expected = CGPoint(x: 300, y: 200)
-        let origin = CGPoint(x: -1440, y: 120)
+        let bounds = CGRect(origin: CGPoint(x: -1440, y: 120), size: window)
+        let display = CGRect(x: -1440, y: 0, width: 1440, height: 900)
         for geometry in [oneX, twoX] {
             let windowPoint = try #require(geometry.windowPoint(at: point))
             #expect(close(windowPoint, expected))
             #expect(close(
-                LiveStreamGeometry.screenPoint(windowPoint, windowOrigin: origin),
+                LiveStreamGeometry.pointerLocation(
+                    windowPoint, onScreenWindowBounds: bounds, displayBounds: [display]
+                ),
                 CGPoint(x: -1140, y: 320)
             ))
         }
@@ -157,14 +160,38 @@ struct LiveStreamGeometryTests {
         #expect(actual.clampedPan.x == 0)
     }
 
+    @Test(arguments: [
+        CGRect(x: 0, y: 0, width: 1600, height: 1000),
+        CGRect(x: -1440, y: 100, width: 1440, height: 900),
+        CGRect(x: 0, y: 1000, width: 1440, height: 900),
+        CGRect(x: 0, y: -900, width: 1440, height: 900),
+    ])
+    func pointerNearWindowTopUsesMainDisplayHeight(appKitDisplay: CGRect) {
+        let display = LiveStreamGeometry.flipped(appKitDisplay, mainDisplayHeight: 1000)
+        let bounds = CGRect(x: display.minX + 40, y: display.minY + 10, width: 300, height: 200)
+        let location = LiveStreamGeometry.pointerLocation(
+            CGPoint(x: 10, y: 5), onScreenWindowBounds: bounds, displayBounds: [display]
+        )
+        #expect(location == CGPoint(x: appKitDisplay.minX + 50, y: 1000 - appKitDisplay.maxY + 15))
+    }
+
     @Test
-    func windowPointsBecomeGlobalScreenPoints() {
-        let point = CGPoint(x: 10, y: 20)
-        #expect(LiveStreamGeometry.screenPoint(point, windowOrigin: CGPoint(x: 100, y: 50))
-            == CGPoint(x: 110, y: 70))
-        // A window on a display left of the main one.
-        #expect(LiveStreamGeometry.screenPoint(point, windowOrigin: CGPoint(x: -1440, y: 120))
-            == CGPoint(x: -1430, y: 140))
+    func pointerRequiresAnOnScreenWindowAndVisiblePoint() {
+        let display = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let partial = CGRect(x: -100, y: 50, width: 300, height: 200)
+        let offScreen = CGRect(x: -500, y: 50, width: 300, height: 200)
+
+        func location(_ offset: CGFloat, in bounds: CGRect?) -> CGPoint? {
+            LiveStreamGeometry.pointerLocation(
+                CGPoint(x: offset, y: 20), onScreenWindowBounds: bounds, displayBounds: [display]
+            )
+        }
+
+        #expect(location(110, in: partial) == CGPoint(x: 10, y: 70))
+        #expect(location(110, in: nil) == nil)
+        #expect(location(110, in: offScreen) == nil)
+        #expect(location(50, in: partial) == nil)
+        #expect(location(310, in: partial) == nil)
     }
 
     @Test
