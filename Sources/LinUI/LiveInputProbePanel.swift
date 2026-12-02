@@ -174,14 +174,9 @@
                 windowWidth: window.width, windowHeight: window.height, boxWidth: 1200, boxHeight: 800,
                 scale: 1
             )
+            let request = LiveStreamRequest(tileID: id, windowID: window.id, pid: window.pid, size: size)
             do {
-                try await capture.startStream(.init(
-                    tileID: id,
-                    windowID: window.id,
-                    pid: window.pid,
-                    size: size
-                )) {
-                    reason in
+                try await capture.startStream(request) { reason in
                     Task { @MainActor in
                         guard captureID == id else { return }
                         frames.end(id)

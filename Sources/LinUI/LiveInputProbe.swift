@@ -59,16 +59,14 @@
             }
             guard poster.accessibilityTrusted() else { return .skipped("accessibility-not-granted") }
             if tier == .ax {
-                guard action == .click, let event = events.first else { return .skipped("ax-click-only") }
-                var global: CGPoint?
-                switch poster.accessibilityMatch(event, target: target, globalPoint: &global) {
-                case let .skipped(reason):
-                    return .skipped(reason)
-                case let .element(element):
-                    let result = AXUIElementPerformAction(element, "AXPress" as CFString)
-                    return result == .success ? .ok : .failed("ax-press-\(result.rawValue)")
-                }
+                return accessibilityPress(action == .click ? events.first : nil, target: target)
             }
+            return postEvents(events, tier: tier, target: target)
+        }
+
+        private func postEvents(
+            _ events: [LiveInputEvent], tier: LiveProbeTier, target: LiveInputTarget
+        ) -> LiveInputResult {
             if tier == .skyLight && !skyLight.available {
                 return .skipped("private-api-unavailable")
             }
@@ -100,6 +98,21 @@
                 }
             }
             return .ok
+        }
+
+        private func accessibilityPress(
+            _ event: LiveInputEvent?,
+            target: LiveInputTarget
+        ) -> LiveInputResult {
+            guard let event else { return .skipped("ax-click-only") }
+            var global: CGPoint?
+            switch poster.accessibilityMatch(event, target: target, globalPoint: &global) {
+            case let .skipped(reason):
+                return .skipped(reason)
+            case let .element(element):
+                let result = AXUIElementPerformAction(element, "AXPress" as CFString)
+                return result == .success ? .ok : .failed("ax-press-\(result.rawValue)")
+            }
         }
 
         private func browser(_ events: [LiveInputEvent], target: LiveInputTarget) async -> LiveInputResult {
