@@ -20,21 +20,21 @@ public enum ReviewSuggestionFailure: Error, Equatable, Sendable {
 
 public enum ReviewSuggestionResult: Equatable, Sendable {
     /// Nothing was sent: the agent is off.
-    case agentOff(GuideAgentOffReason)
+    case agentOff(AgentOffReason)
     /// A validated suggestion.
     case ready(ReviewSuggestion)
     case failed(ReviewSuggestionFailure)
 }
 
-/// Makes a review suggestion through an `AgentBackend`, the way
-/// `GuideGenerator` makes a Guide: one session, `ReviewSuggestionPrompt`
+/// Makes a review suggestion through an `AgentBackend`.
+/// Uses one session, `ReviewSuggestionPrompt`
 /// with `ReviewSuggestionSchema.outputSchema`, `ReviewSuggestionValidator`
 /// on the reply, and one correction in the same session when it isn't
 /// valid. When that fails too the result is `.failed`, never a partial
 /// suggestion.
 ///
 /// It runs only while `AgentSettings.isActive` holds (the same opt-in and
-/// privacy note as Guides); otherwise it returns `.agentOff`
+/// privacy note); otherwise it returns `.agentOff`
 /// without touching the backend. It only reads: nothing here can submit a
 /// review, and the input carries no tokens.
 public struct ReviewSuggestionGenerator: Sendable {
@@ -60,7 +60,7 @@ public struct ReviewSuggestionGenerator: Sendable {
     }
 
     public func generate(_ input: ReviewSuggestionInput) async -> ReviewSuggestionResult {
-        if let reason = GuideGenerator.agentOffReason(for: settings) {
+        if let reason = AgentOffReason.resolve(for: settings) {
             return .agentOff(reason)
         }
         guard let backend else {
@@ -134,7 +134,7 @@ public struct ReviewSuggestionGenerator: Sendable {
     }
 }
 
-/// Where a review pane's suggestion comes from, like `GuideEngine`.
+/// Where a review pane's suggestion comes from.
 public struct ReviewSuggestionEngine: Sendable {
     public typealias Run = @Sendable (ReviewSuggestionInput, AgentSettings) async -> ReviewSuggestionResult
 
@@ -142,13 +142,13 @@ public struct ReviewSuggestionEngine: Sendable {
     public let isSample: Bool
     /// Where its suggestions are recorded for the Agent sessions panel.
     public let runs: AgentRunLog?
-    let offReason: GuideEngine.OffReason
+    public let offReason: @Sendable (AgentSettings) -> AgentOffReason?
     let run: Run
 
     public init(
         isSample: Bool,
         runs: AgentRunLog? = nil,
-        offReason: @escaping GuideEngine.OffReason,
+        offReason: @escaping @Sendable (AgentSettings) -> AgentOffReason?,
         run: @escaping Run
     ) {
         self.isSample = isSample
@@ -171,7 +171,7 @@ public struct ReviewSuggestionEngine: Sendable {
 
     /// The agent Settings › Agent selects, through
     /// `ReviewSuggestionGenerator`, on the app's shared backend when there
-    /// is one (see `GuideEngine.agent`).
+    /// is one.
     public static func agent(
         sharedBackend: @escaping @MainActor @Sendable (AgentSettings) -> (any AgentBackend)? = { _ in nil },
         makeBackend: @escaping @Sendable (AgentSettings)
@@ -181,9 +181,9 @@ public struct ReviewSuggestionEngine: Sendable {
         ReviewSuggestionEngine(
             isSample: false,
             runs: runs,
-            offReason: GuideGenerator.agentOffReason(for:)
+            offReason: AgentOffReason.resolve(for:)
         ) { input, settings in
-            if let reason = GuideGenerator.agentOffReason(for: settings) {
+            if let reason = AgentOffReason.resolve(for: settings) {
                 return .agentOff(reason)
             }
             if let shared = await sharedBackend(settings) {

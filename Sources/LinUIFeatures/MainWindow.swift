@@ -20,7 +20,7 @@ public struct MainWindow: View {
     @State var issues: IssueDetailStore
     /// Polls GitHub for the Reviews bucket. Nil shows the sample pull requests.
     @State var reviewSync: ReviewQueueSync?
-    @Environment(GuideSummaryCoordinator.self) private var guides: GuideSummaryCoordinator?
+    @Environment(ReviewSuggestionBadgeStore.self) private var reviewBadges: ReviewSuggestionBadgeStore?
     /// The account's rules, changed from the Muted bucket. Nil in previews.
     let rules: InboxRules?
     /// Mute rules offered from repeated archives. Nil in previews.
@@ -123,7 +123,7 @@ public struct MainWindow: View {
         )
         .task {
             let issues = issues
-            guides?.windowIssueDetails = { id in issues.cachedDetail(id: id) }
+            reviewBadges?.windowIssueDetails = { id in issues.cachedDetail(id: id) }
         }
         .modifier(CompactSplitTracking(
             itemID: $itemID,

@@ -21,6 +21,7 @@
 
     struct AgentSettingsView: View {
         let preferences: AgentPreferences
+        @AppStorage("agent.autoAskCodex") private var autoAskCodex = false
         @State private var confirmsEnable = false
         @State private var lookup: BinaryLookup?
         @State private var showsCommand = false
@@ -38,6 +39,10 @@
                     binarySection
                 }
                 privacySection
+                Section("PR review") {
+                    Toggle("Ask Codex automatically for review requests", isOn: $autoAskCodex)
+                        .help("Applies to reviews you navigate to. Notifications require an Ask Codex click.")
+                }
             }
             .formStyle(.grouped)
             .alert("Turn on the agent?", isPresented: $confirmsEnable) {
@@ -55,7 +60,7 @@
 
         private var enableSection: some View {
             Section {
-                Toggle("Enable Guides and review suggestions", isOn: Binding(
+                Toggle("Enable review suggestions", isOn: Binding(
                     get: { settings.isEnabled },
                     set: { (isOn: Bool) in
                         if !isOn {
@@ -88,7 +93,7 @@
             } header: {
                 Text("Agent features")
             } footer: {
-                Text("Guides explain pull request changes. You can apply or dismiss suggested reviews.")
+                Text("You can apply or dismiss suggested reviews.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -155,7 +160,7 @@
         private var binaryFooter: String {
             let command = settings.backend.defaultCommand ?? "the agent"
             return "Leave the path empty to look for \(command) in PATH and the Homebrew, npm, Bun, "
-                + "Volta, mise and nvm folders. LinUI starts it when a Guide or review suggestion runs."
+                + "Volta, mise and nvm folders. LinUI starts it when you ask for a review."
         }
 
         private var binaryStatus: some View {

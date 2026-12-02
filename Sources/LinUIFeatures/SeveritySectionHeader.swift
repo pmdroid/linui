@@ -15,8 +15,8 @@ struct SeveritySectionHeader: View {
                 Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                     .foregroundStyle(.secondary)
                     .frame(width: 14)
-                Text(title.uppercased())
-                    .foregroundStyle(tint)
+                Text(severity.title.uppercased())
+                    .foregroundStyle(severity.tint)
                 Spacer(minLength: 8)
                 Text(count, format: .number)
                     .monospacedDigit()
@@ -27,15 +27,17 @@ struct SeveritySectionHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(severity.title)
         .accessibilityValue(
             "\(count) comments, \(isExpanded ? "expanded" : "collapsed")"
         )
         .accessibilityAddTraits(.isHeader)
     }
+}
 
-    private var title: String {
-        switch severity {
+extension ReviewCommentSeverity {
+    var title: String {
+        switch self {
         case .blocking: "Blocking"
         case .shouldFix: "Should fix"
         case .question: "Questions"
@@ -44,8 +46,8 @@ struct SeveritySectionHeader: View {
         }
     }
 
-    private var tint: Color {
-        switch severity {
+    var tint: Color {
+        switch self {
         case .blocking: LinUITheme.tint(.red)
         case .shouldFix: LinUITheme.warning
         case .question: LinUITheme.accent

@@ -150,7 +150,7 @@
                         filter: filter,
                         groupingKey: InboxGrouping.preferenceKey(workspaceID: workspaceID),
                         linkedIssues: linkedIssues,
-                        suggestions: inbox.guides?.badges ?? [:],
+                        suggestions: inbox.reviewBadges?.badges ?? [:],
                         onOpen: actions.openItem,
                         onOpenApp: actions.openApp
                     )

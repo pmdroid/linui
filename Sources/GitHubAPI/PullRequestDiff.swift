@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 
 /// A review comment and its replies.
@@ -130,12 +131,13 @@ public struct PullRequestFileDiff: Equatable, Sendable, Identifiable {
     }
 
     /// Identifies this version of the file for the local "viewed" mark.
-    public var viewedKey: String {
-        "\(file.filename)@\(file.sha ?? "")"
-    }
+    public var viewedKey: String
 
     public init(file: PullRequestFile, threads: [ReviewThread]) {
         self.file = file
+        let source = file.patch ?? file.sha ?? file.status
+        let hash = SHA256.hash(data: Data(source.utf8)).description
+        viewedKey = "\(file.filename)@\(hash)"
         content = PatchParser.content(for: file)
         let hunks = content.hunks
         var lineIDs: [PatchAnchor: Int] = [:]

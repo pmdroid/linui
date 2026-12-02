@@ -104,8 +104,15 @@ public struct PullRequestDiffClient: Sendable {
         }
     }
 
+    public func fileText(_ ref: PullRequestRef, path: String, sha: String) async throws(PullRequestLoadError)
+        -> String
+    {
+        let context = RequestContext(base: base, transport: transport, now: now)
+        return try await context.fileText(ref, path: path, sha: sha)
+    }
+
     /// The pull request's commits, oldest first. The diff pane doesn't need
-    /// them; the Guide sends their messages to the agent. GitHub lists at
+    /// them; Ask Codex sends their messages to the agent. GitHub lists at
     /// most 250 commits here.
     public func commits(_ ref: PullRequestRef) async throws(PullRequestLoadError) -> [PullRequestCommit] {
         let context = RequestContext(base: base, transport: transport, now: now)
@@ -126,6 +133,20 @@ private struct RequestContext: Sendable {
 
     func get(_ path: String) async throws(PullRequestLoadError) -> Data {
         try await fetch(url(path, query: [])).0
+    }
+
+    func fileText(
+        _ ref: PullRequestRef,
+        path: String,
+        sha: String
+    ) async throws(PullRequestLoadError) -> String {
+        let endpoint = "/repos/\(ref.owner)/\(ref.repo)/contents/\(path)"
+        let fileURL = url(endpoint, query: [URLQueryItem(name: "ref", value: sha)])
+        let data = try await fetch(fileURL, accept: "application/vnd.github.raw+json").0
+        guard let text = String(bytes: data, encoding: .utf8) else {
+            throw .decoding("The file is not UTF-8 text.")
+        }
+        return text
     }
 
     /// The check runs on `sha`, or nil when there are none or they can't be
@@ -165,9 +186,14 @@ private struct RequestContext: Sendable {
         return PagedResult(items: items, truncated: next != nil)
     }
 
-    private func fetch(_ url: URL) async throws(PullRequestLoadError) -> (Data, HTTPURLResponse) {
+    private func fetch(
+        _ url: URL,
+        accept: String = GitHubEndpoint.jsonAccept
+    ) async throws(PullRequestLoadError)
+        -> (Data, HTTPURLResponse)
+    {
         var request = URLRequest(url: url)
-        request.setValue(GitHubEndpoint.jsonAccept, forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue(GitHubAuthEndpoint.apiVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
         let data: Data
         let response: HTTPURLResponse

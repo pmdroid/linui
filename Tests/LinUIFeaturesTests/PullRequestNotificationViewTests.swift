@@ -44,9 +44,7 @@ struct PullRequestNotificationViewTests {
         #expect(ref == SamplePullRequest.ref)
 
         let (session, diff) = try await loadedSession(for: ref)
-        // The header's CI badge and the submit bar's composer.
         #expect(diff.checks?.label == "Checks 14/14")
-        #expect(session.suggestion.suggestion == nil)
         #expect(session.composer.ref == ref)
     }
 
@@ -85,17 +83,15 @@ struct PullRequestNotificationViewTests {
         }
         // With a disconnected GitHubConnection the pane shows the connect prompt.
         #expect(error.needsGitHubConnection)
-        let pane = PullRequestDiffPane(
+        let pane = PullRequestReviewView(
             model: session.model,
             composer: session.composer,
             suggestion: session.suggestion,
             isSample: false,
             issueURL: request.issueURL,
             issueIdentifier: request.issueIdentifier,
-            isEmbedded: true
+            allowsAutomaticAsk: false
         )
-        #expect(pane.guidedReviewURL?
-            .absoluteString == "https://linear.review/northwind/atlas-sync/pull/1287")
         #expect(pane.issueURL != nil)
     }
 
@@ -115,12 +111,12 @@ struct PullRequestNotificationViewTests {
         let view = VStack(spacing: 0) {
             NotificationBanner(item: row)
             Divider()
-            PullRequestDiffPane(
+            PullRequestReviewView(
                 model: session.model,
                 composer: session.composer,
                 suggestion: session.suggestion,
                 isSample: true,
-                isEmbedded: true
+                allowsAutomaticAsk: false
             )
         }
         .frame(width: 1100, height: 820)

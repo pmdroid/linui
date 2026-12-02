@@ -33,7 +33,7 @@ public struct LocalAccountData: Equatable, Sendable {
     public init(
         directories: [URL],
         keys: [String] = LocalAccountData.accountKeys,
-        keyPrefixes: [String] = [LocalAccountData.accountKeyPrefix]
+        keyPrefixes: [String] = [LocalAccountData.accountKeyPrefix, "review.viewed."]
     ) {
         self.directories = directories
         self.keys = keys

@@ -58,7 +58,7 @@ actor RecordingSubmitter: PullRequestReviewSubmitting {
 struct SuggestionHarness {
     let diff: PullRequestDiff
     let backend: FakeBackend
-    let reply: GuideReply
+    let reply: SuggestionReply
     let store: any ReviewSuggestionStore
     let submitter: RecordingSubmitter
     let composer: PullRequestReviewComposer
@@ -71,7 +71,7 @@ struct SuggestionHarness {
         defaults: UserDefaults = SuggestionHarness.freshDefaults()
     ) throws {
         diff = PullRequestDiff(SamplePullRequest.snapshot(now: Date(timeIntervalSince1970: 1_800_000_000)))
-        let reply = try GuideReply(text ?? GuideFixtures.text("suggestion-sample-pr.json"))
+        let reply = try SuggestionReply(text ?? SuggestionFixtures.text("suggestion-sample-pr.json"))
         let backend = FakeBackend { _ in reply.current }
         submitter = RecordingSubmitter(head: diff.metadata.headSHA)
         composer = PullRequestReviewComposer(
@@ -104,15 +104,15 @@ struct SuggestionHarness {
 
     func open(
         _ diff: PullRequestDiff? = nil,
-        settings: AgentSettings = GuideFixtures.activeSettings,
+        settings: AgentSettings = SuggestionFixtures.activeSettings,
         ask: Bool = true
     ) async {
         model.update(diff: diff ?? self.diff, settings: settings)
         await model.waitUntilSettled()
-        if ask, model.phase == .idle {
+        if ask, model.canRegenerate, model.suggestion == nil {
             model.regenerate()
+            await model.waitUntilSettled()
         }
-        await model.waitUntilSettled()
     }
 
     var key: ReviewSuggestionCacheKey {
@@ -135,7 +135,14 @@ final class SavedKeys {
 struct ReviewSuggestionModelTests {
     // MARK: Opening a review
 
-    @Test func openingAReviewMakesAStoresAndFillsInTheSuggestionWithoutSubmitting() async throws {
+    @Test func openingWithoutAskingLeavesTheAgentIdle() async throws {
+        let harness = try SuggestionHarness()
+        await harness.open(ask: false)
+        #expect(harness.model.phase == .idle)
+        #expect(await harness.backend.sessionCount == 0)
+    }
+
+    @Test func askingCodexStoresASuggestionWithoutSubmitting() async throws {
         let harness = try SuggestionHarness()
 
         await harness.open()
@@ -145,12 +152,10 @@ struct ReviewSuggestionModelTests {
         #expect(suggestion.verdict == .comment)
         #expect(!harness.model.isCached)
         #expect(harness.model.suggestionHead == harness.diff.metadata.headSHA)
-        // Stored next to the Guide, under the same pull request and head.
         #expect(await harness.store.suggestion(for: harness.key)?.suggestion == suggestion)
         #expect(harness.saved.keys == [harness.key])
-        // The untouched composer is filled in: the body, and Comment highlighted.
-        #expect(harness.composer.summary == suggestion.body)
-        #expect(harness.composer.preferredEvent == .comment)
+        #expect(harness.composer.summary.isEmpty)
+        #expect(harness.composer.preferredEvent == nil)
         // Inline comments wait to be accepted.
         #expect(harness.composer.draft.comments.isEmpty)
         // The prompt carried the commits and the diff's CI checks, and
@@ -170,7 +175,7 @@ struct ReviewSuggestionModelTests {
         await first.open()
 
         let second = try SuggestionHarness(store: store)
-        await second.open(ask: false)
+        await second.open()
 
         #expect(second.model.phase == .ready)
         #expect(second.model.isCached)
@@ -179,15 +184,12 @@ struct ReviewSuggestionModelTests {
         #expect(await store.suggestionSaveCount == 1)
     }
 
-    @Test func aNewPushHidesTheOldSuggestionUntilAskedAgain() async throws {
+    @Test func aNewPushHidesTheOldSuggestionAndMakesOneForTheNewHead() async throws {
         let harness = try SuggestionHarness()
         await harness.open()
         #expect(await harness.backend.prompts.count == 1)
 
         let pushed = harness.diff(head: "b0b0b0b")
-        await harness.open(pushed, ask: false)
-        #expect(harness.model.suggestion == nil)
-        #expect(await harness.backend.prompts.count == 1)
         await harness.open(pushed)
 
         #expect(harness.model.suggestionHead == "b0b0b0b")
@@ -214,14 +216,14 @@ struct ReviewSuggestionModelTests {
 
         #expect(harness.model.suggestion?.verdict == .requestChanges)
         #expect(await harness.store.suggestion(for: harness.key)?.suggestion.verdict == .requestChanges)
-        #expect(harness.composer.preferredEvent == .requestChanges)
+        #expect(harness.composer.preferredEvent == nil)
         #expect(await harness.backend.prompts.count == 2)
         #expect(await harness.submitter.submissions.isEmpty)
     }
 
     // MARK: Agent off, failures, nothing to say
 
-    @Test func withTheAgentOffNothingIsReadSentOrShown() async throws {
+    @Test func withTheAgentOffCachedSuggestionsCanBeRead() async throws {
         let store = InMemoryReviewSuggestionStore()
         let first = try SuggestionHarness(store: store)
         await first.open()
@@ -229,8 +231,9 @@ struct ReviewSuggestionModelTests {
         let off = try SuggestionHarness(store: store)
         await off.open(settings: AgentSettings())
 
-        #expect(off.model.phase == .agentOff(.disabled))
-        #expect(off.model.suggestion == nil)
+        #expect(off.model.phase == .ready)
+        #expect(off.model.isCached)
+        #expect(off.model.suggestion == first.model.suggestion)
         #expect(off.composer.draft.isEmpty)
         #expect(off.composer.preferredEvent == nil)
         #expect(await off.backend.sessionCount == 0)
@@ -239,22 +242,8 @@ struct ReviewSuggestionModelTests {
         #expect(await off.backend.sessionCount == 0)
     }
 
-    @Test func turningTheAgentOffHidesTheSuggestion() async throws {
-        let harness = try SuggestionHarness()
-        await harness.open()
-        #expect(harness.model.suggestion != nil)
-
-        await harness.open(settings: AgentSettings(
-            isEnabled: false,
-            acknowledgedPrivacyNote: AgentPrivacyNote.version
-        ))
-
-        #expect(harness.model.phase == .agentOff(.disabled))
-        #expect(harness.model.suggestion == nil)
-    }
-
     @Test func anInvalidReplyAfterTheRetryIsAFailureThatFillsNothingIn() async throws {
-        let harness = try SuggestionHarness(reply: GuideFixtures.text("suggestion-invalid.json"))
+        let harness = try SuggestionHarness(reply: SuggestionFixtures.text("suggestion-invalid.json"))
 
         await harness.open()
 
@@ -268,11 +257,11 @@ struct ReviewSuggestionModelTests {
         #expect(await harness.store.suggestion(for: harness.key) == nil)
         #expect(await harness.backend.prompts.count == 2)
         // Not retried on its own for the same head.
-        await harness.open()
+        await harness.open(ask: false)
         #expect(await harness.backend.prompts.count == 2)
     }
 
-    @Test func anEmptyLegacyReplyHighlightsApprove() async throws {
+    @Test func nothingUsefulToSayFillsNothingIn() async throws {
         let harness = try SuggestionHarness(reply: """
         {"verdict": "none", "confidence": "low", "rationale": "Patches were left out.", "body": "", "comments": []}
         """)
@@ -280,25 +269,10 @@ struct ReviewSuggestionModelTests {
         await harness.open()
 
         #expect(harness.model.phase == .ready)
-        #expect(harness.model.suggestion?.verdict == .approve)
+        #expect(harness.model.suggestion?.comments.isEmpty == true)
         #expect(harness.model.suggestion?.badge.verdict == .approve)
-        #expect(harness.composer.summary.isEmpty)
-        #expect(harness.composer.preferredEvent == .approve)
-    }
-
-    @Test func aCacheMissWaitsForAskCodex() async throws {
-        let harness = try SuggestionHarness()
-        await harness.open(ask: false)
-        #expect(harness.model.phase == .idle)
-        #expect(harness.model.suggestion == nil)
-        #expect(await harness.backend.sessionCount == 0)
-
-        harness.model.regenerate()
-        #expect(harness.model.phase == .generating)
-        #expect(harness.model.suggestion == nil)
-        await harness.model.waitUntilSettled()
-        #expect(harness.model.phase == .ready)
-        #expect(await harness.backend.sessionCount == 1)
+        #expect(harness.composer.draft.isEmpty)
+        #expect(harness.composer.preferredEvent == nil)
     }
 
     // MARK: Filling in the composer
@@ -318,22 +292,6 @@ struct ReviewSuggestionModelTests {
         #expect(harness.composer.summary == "My own notes.\n\n\(body)")
         #expect(harness.composer.preferredEvent == .comment)
         #expect(await harness.submitter.submissions.isEmpty)
-    }
-
-    @Test func itFillsInOncePerHeadNotOnEveryOpen() async throws {
-        let defaults = SuggestionHarness.freshDefaults()
-        let store = InMemoryReviewSuggestionStore()
-        let first = try SuggestionHarness(store: store, defaults: defaults)
-        await first.open()
-        // Pascal clears it and closes the review.
-        first.composer.discardAll()
-
-        let reopened = try SuggestionHarness(store: store, defaults: defaults)
-        await reopened.open()
-
-        #expect(reopened.model.suggestion != nil)
-        #expect(reopened.composer.draft.isEmpty)
-        #expect(reopened.composer.preferredEvent == nil)
     }
 
     @Test func inlineCommentsAreAcceptedEditedAndDismissedOneByOne() async throws {

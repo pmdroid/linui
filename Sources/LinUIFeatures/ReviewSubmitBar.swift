@@ -58,7 +58,9 @@ struct ReviewSubmitBar: View {
         }
     }
 
-    /// Highlight the current suggestion as soon as it arrives.
+    /// Approve is the prominent button, unless an applied review suggestion
+    /// highlighted another (`composer.preferredEvent`). The highlight only
+    /// marks the suggested button: each one still submits as itself.
     private var buttons: some View {
         HStack(spacing: 6) {
             ForEach([ReviewEvent.comment, .requestChanges, .approve], id: \.self) { (event: ReviewEvent) in
@@ -75,7 +77,7 @@ struct ReviewSubmitBar: View {
     }
 
     private var highlighted: ReviewEvent {
-        suggestedEvent ?? .approve
+        .approve
     }
 
     static func tint(_ event: ReviewEvent) -> Color {
@@ -94,14 +96,14 @@ struct ReviewSubmitBar: View {
                 }
             }
         } label: {
-            VStack(spacing: 2) {
+            HStack(spacing: 4) {
                 Text(event.label)
                 if event == suggestedEvent {
-                    Label("suggested", systemImage: "sparkle")
-                        .font(.caption2)
+                    Text("✦ suggested").font(.caption2)
                 }
             }
         }
+        .modifier(ReviewSubmitShortcut(event: event))
         .disabled(composer.isSubmitting || (isOwnPullRequest && event != .comment))
         .help(help(event))
     }
@@ -139,6 +141,18 @@ struct ReviewSubmitBar: View {
             parts.append(replies == 1 ? "1 reply" : "\(replies) replies")
         }
         return parts.joined(separator: ", ") + " pending"
+    }
+}
+
+private struct ReviewSubmitShortcut: ViewModifier {
+    var event: ReviewEvent
+
+    func body(content: Content) -> some View {
+        if event == .comment {
+            content.keyboardShortcut(.return, modifiers: .command)
+        } else {
+            content
+        }
     }
 }
 

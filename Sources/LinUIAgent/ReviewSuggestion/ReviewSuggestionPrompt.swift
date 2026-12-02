@@ -3,12 +3,12 @@ import GitHubAPI
 
 /// Everything a review suggestion is made from: what the Review pane already
 /// loaded (the diff, with existing reviews and review threads), the commits,
-/// the linked Linear issue and
+/// the linked Linear issue, and
 /// the head commit's CI checks (`diff.checks`). It holds no credentials.
 public struct ReviewSuggestionInput: Equatable, Sendable {
     public var diff: PullRequestDiff
     public var commits: [PullRequestCommit]
-    public var issue: GuideLinkedIssue?
+    public var issue: ReviewLinkedIssue?
     /// The reviewer's note from the Agent sessions panel ("make the review
     /// shorter"), sent last in the prompt.
     public var steering: String?
@@ -16,7 +16,7 @@ public struct ReviewSuggestionInput: Equatable, Sendable {
     public init(
         diff: PullRequestDiff,
         commits: [PullRequestCommit] = [],
-        issue: GuideLinkedIssue? = nil,
+        issue: ReviewLinkedIssue? = nil,
         steering: String? = nil
     ) {
         self.diff = diff
@@ -31,6 +31,11 @@ public struct ReviewSuggestionInput: Equatable, Sendable {
 /// threads, then every changed file with its patch numbered by line, so an
 /// inline comment can name a line the diff shows.
 public enum ReviewSuggestionPrompt {
+    public static let descriptionLimit = 4000
+    public static let issueDescriptionLimit = 3000
+    public static let commitMessageLimit = 600
+    public static let maxCommits = 100
+
     public static let reviewBodyLimit = 600
     public static let threadCommentLimit = 400
     public static let maxReviews = 20
@@ -85,16 +90,16 @@ public enum ReviewSuggestionPrompt {
     public static func prompt(for input: ReviewSuggestionInput) -> AgentPrompt {
         var context = [AgentContextItem(
             title: "Pull request",
-            body: GuidePrompt.encode(pullRequest(input.diff))
+            body: encode(pullRequest(input.diff))
         )]
         if let issue = input.issue {
             context.append(AgentContextItem(
                 title: "Linked Linear issue",
-                body: GuidePrompt.encode(GuidePrompt.linkedIssue(issue))
+                body: encode(linkedIssue(issue))
             ))
         }
         if !input.commits.isEmpty {
-            context.append(AgentContextItem(title: "Commits", body: GuidePrompt.commits(input.commits)))
+            context.append(AgentContextItem(title: "Commits", body: commits(input.commits)))
         }
         // Nil when the commit has no check runs or they couldn't be read.
         if let checks = input.diff.checks {
@@ -117,7 +122,7 @@ public enum ReviewSuggestionPrompt {
                 body: body(for: file, budget: &budget)
             ))
         }
-        if let note = GuidePrompt.steeringItem(input.steering) {
+        if let note = steeringItem(input.steering) {
             context.append(note)
         }
         return AgentPrompt(
@@ -146,8 +151,8 @@ public enum ReviewSuggestionPrompt {
     // MARK: Context
 
     static func pullRequest(_ diff: PullRequestDiff) -> JSONValue {
-        guard case var .object(fields) = GuidePrompt.pullRequest(diff) else {
-            return GuidePrompt.pullRequest(diff)
+        guard case var .object(fields) = requestFields(diff) else {
+            return requestFields(diff)
         }
         fields["author"] = .string(diff.metadata.author.login)
         fields["state"] = .string(diff.metadata.state.label)
@@ -199,29 +204,27 @@ public enum ReviewSuggestionPrompt {
 
     /// The file's fields, then its numbered patch in a fence.
     static func body(for file: PullRequestFileDiff, budget: inout Int) -> String {
-        var fields = GuidePrompt.fileFields(file)
-        fields["mustBeIn"] = nil
-        fields["suggestedKind"] = nil
+        var fields = fileFields(file)
         let hunks = file.content.hunks
         guard !hunks.isEmpty else {
-            return GuidePrompt.encode(.object(fields))
+            return encode(.object(fields))
         }
-        if GuideFileClassifier.classify(file.file.filename) == .lowSignal {
+        if DiffFileClassifier.classify(file.file.filename) == .lowSignal {
             fields["patchOmitted"] = "low-signal file"
-            return GuidePrompt.encode(.object(fields))
+            return encode(.object(fields))
         }
         let numbered = numberedPatch(hunks)
-        let text = GuidePrompt.clippedPatch(numbered, limit: min(filePatchLimit, budget))
+        let text = clippedPatch(numbered, limit: min(filePatchLimit, budget))
         guard !text.isEmpty else {
             fields["patchOmitted"] = "prompt size limit"
-            return GuidePrompt.encode(.object(fields))
+            return encode(.object(fields))
         }
         budget -= text.count
         if text.count < numbered.count {
             fields["patchClipped"] = true
         }
-        let fence = GuidePrompt.fence(for: text)
-        return "\(GuidePrompt.encode(.object(fields)))\n\n\(fence)\n\(text)\n\(fence)"
+        let fence = fence(for: text)
+        return "\(encode(.object(fields)))\n\n\(fence)\n\(text)\n\(fence)"
     }
 
     /// Each hunk's header, then its lines as `R12 +added`, `L11 -removed`
@@ -251,5 +254,108 @@ public enum ReviewSuggestionPrompt {
     private static func clipped(_ text: String, _ limit: Int) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.count > limit ? String(trimmed.prefix(limit)) + "…" : trimmed
+    }
+
+    public static func steeringItem(_ note: String?) -> AgentContextItem? {
+        guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else {
+            return nil
+        }
+        return AgentContextItem(
+            title: "Reviewer's note",
+            body: """
+            The reviewer asked for this. Follow it wherever the rules and the reply format above allow:
+
+            \(note)
+            """
+        )
+    }
+
+    static func requestFields(_ diff: PullRequestDiff) -> JSONValue {
+        let metadata = diff.metadata
+        var fields: [String: JSONValue] = [
+            "repository": .string("\(diff.ref.owner)/\(diff.ref.repo)"),
+            "number": .number(Double(metadata.number)),
+            "title": .string(metadata.title),
+            "description": .string(clipped(metadata.body, descriptionLimit)),
+            "baseBranch": .string(metadata.baseRef),
+            "headBranch": .string(metadata.headRef),
+            "additions": .number(Double(diff.additions)),
+            "deletions": .number(Double(diff.deletions)),
+            "changedFiles": .number(Double(diff.files.count)),
+        ]
+        if diff.filesTruncated {
+            fields["filesTruncated"] = true
+        }
+        return .object(fields)
+    }
+
+    static func linkedIssue(_ issue: ReviewLinkedIssue) -> JSONValue {
+        [
+            "identifier": .string(issue.identifier),
+            "title": .string(issue.title),
+            "description": .string(clipped(issue.description, issueDescriptionLimit)),
+        ]
+    }
+
+    static func commits(_ commits: [PullRequestCommit]) -> String {
+        var lines = commits.prefix(maxCommits).map { commit in
+            let message = clipped(commit.message, commitMessageLimit)
+                .replacingOccurrences(of: "\n", with: "\n    ")
+            return "- \(commit.shortSHA) \(message)"
+        }
+        if commits.count > maxCommits {
+            lines.append("- …and \(commits.count - maxCommits) more commits.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func fileFields(_ file: PullRequestFileDiff) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [
+            "path": .string(file.file.filename),
+            "status": .string(file.file.status),
+            "additions": .number(Double(file.file.additions)),
+            "deletions": .number(Double(file.file.deletions)),
+            "hunks": .array(file.content.hunks.map { hunk in
+                ["id": .number(Double(hunk.id)), "header": .string(hunk.header)]
+            }),
+        ]
+        fields["previousPath"] = file.file.previousFilename.map(JSONValue.string)
+        if let notice = file.content.notice {
+            fields["note"] = .string(notice)
+        }
+        return fields
+    }
+
+    /// The patch up to `limit` characters, cut at a line end.
+    static func clippedPatch(_ patch: String, limit: Int) -> String {
+        guard patch.count > limit else {
+            return patch
+        }
+        guard limit > 0 else {
+            return ""
+        }
+        let prefix = patch.prefix(limit)
+        guard let lastNewline = prefix.lastIndex(where: \.isNewline) else {
+            return ""
+        }
+        return String(prefix[..<lastNewline])
+    }
+
+    /// A backtick fence longer than any run of backticks in `text`.
+    static func fence(for text: String) -> String {
+        var longest = 0
+        var current = 0
+        for character in text {
+            current = character == "`" ? current + 1 : 0
+            longest = max(longest, current)
+        }
+        return String(repeating: "`", count: max(3, longest + 1))
+    }
+
+    static func encode(_ value: JSONValue) -> String {
+        guard let data = try? value.encoded(), let text = String(bytes: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
     }
 }

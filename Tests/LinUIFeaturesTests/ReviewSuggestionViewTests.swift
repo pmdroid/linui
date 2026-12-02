@@ -30,7 +30,7 @@ struct ReviewSuggestionViewTests {
         let session = PullRequestReviewSession(
             request: request,
             github: nil,
-            linkedIssue: GuideLinkedIssue(detail)
+            linkedIssue: ReviewLinkedIssue(detail)
         )
         session.composer.discardAll()
         await session.model.load()
@@ -38,7 +38,7 @@ struct ReviewSuggestionViewTests {
         return (session, diff)
     }
 
-    @Test func theSampleReviewGetsASuggestionThatFillsInTheComposer() async throws {
+    @Test func theSampleReviewGetsASuggestionOnRequest() async throws {
         let (session, diff) = try await sampleSession()
 
         session.suggestion.update(diff: diff, settings: AgentSettings())
@@ -48,8 +48,7 @@ struct ReviewSuggestionViewTests {
         #expect(session.suggestion.phase == .ready)
         let suggestion = try #require(session.suggestion.suggestion)
         #expect(suggestion.verdict == .comment)
-        #expect(session.composer.preferredEvent == .comment)
-        #expect(session.composer.summary == suggestion.body)
+        #expect(session.composer.summary.isEmpty)
         #expect(session.composer.phase == .idle)
         session.composer.discardAll()
     }
@@ -119,14 +118,18 @@ struct ReviewSuggestionViewTests {
         session.suggestion.regenerate()
         await session.suggestion.waitUntilSettled()
         let view = VStack(spacing: 0) {
-            ReviewSuggestionCard(model: session.suggestion, composer: session.composer, showInDiff: { _ in })
+            ReviewSuggestionCard(
+                model: session.suggestion,
+                composer: session.composer,
+                showInDiff: { _ in },
+                isExpanded: .constant(true)
+            )
             Spacer(minLength: 0)
             ReviewSubmitBar(
                 diff: diff,
                 composer: session.composer,
                 viewerLogin: nil,
                 isSample: true,
-                suggestedEvent: session.suggestion.suggestion?.verdict.event,
                 onSubmitted: {}
             )
         }

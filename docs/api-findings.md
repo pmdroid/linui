@@ -200,3 +200,5 @@ Output goes to `build/api-spike/`, which git ignores. Raw responses and token fi
 The script sends `GraphQL/Operations/Inbox.graphql` and `IssueDetail.graphql` (the codegen set, with `__typename` added the way Apollo sends it) and the documents in `Scripts/api-spike/`. The three mutation files there match `InboxMutation` in `Sources/LinearAPI/InboxMutations.swift`. Each operation goes out as its own document, so a server that lacks one field fails only that check.
 
 To try the script without a Linear account, point it at finear with `LINEAR_GRAPHQL_URL`, `LINEAR_AUTHORIZE_URL` and `LINEAR_TOKEN_URL`, and sign in with finear's public PKCE client `30000000-0000-4000-8000-000000000002` and redirect `http://127.0.0.1:5555/callback`. finear has no root `attachments` query and no `inboxNotificationUpdate`, so those steps report errors there.
+
+Linear Diffs has no public API for its Guide. The web client reads the feature through its private, session-authenticated sync API. LinUI loads PRs from GitHub.

@@ -40,7 +40,7 @@ struct ReviewSuggestionTests {
 
     @Test func aValidReplyBecomesASuggestion() throws {
         let suggestion = try ReviewSuggestionValidator.validate(
-            GuideFixtures.json("suggestion-sample-pr.json"),
+            SuggestionFixtures.json("suggestion-sample-pr.json"),
             diff: diff
         )
 
@@ -60,7 +60,7 @@ struct ReviewSuggestionTests {
     }
 
     @Test func aReplyThatBreaksTheSchemaIsRejectedWhole() throws {
-        let invalid = try GuideFixtures.json("suggestion-invalid.json")
+        let invalid = try SuggestionFixtures.json("suggestion-invalid.json")
         do throws(ReviewSuggestionValidationError) {
             _ = try ReviewSuggestionValidator.validate(invalid, diff: diff)
             Issue.record("Expected the reply to be rejected")
@@ -198,7 +198,7 @@ struct ReviewSuggestionTests {
 
     @Test func commentsKeepTheirLineOrAreDroppedNeverMoved() throws {
         let suggestion = try ReviewSuggestionValidator.validate(
-            GuideFixtures.json("suggestion-unanchored.json"),
+            SuggestionFixtures.json("suggestion-unanchored.json"),
             diff: diff
         )
 
@@ -219,7 +219,7 @@ struct ReviewSuggestionTests {
 
     @Test func everyKeptCommentIsOnALineTheDiffShows() throws {
         let suggestion = try ReviewSuggestionValidator.validate(
-            GuideFixtures.json("suggestion-unanchored.json"),
+            SuggestionFixtures.json("suggestion-unanchored.json"),
             diff: diff
         )
         let drafts = suggestion.comments.map { DraftReviewComment(
@@ -255,7 +255,7 @@ struct ReviewSuggestionTests {
                 sha: "9f3c2e1aa",
                 message: "Resolve sync conflicts with vector clocks"
             )],
-            issue: GuideLinkedIssue(
+            issue: ReviewLinkedIssue(
                 identifier: "ARC-482",
                 title: "Sync conflicts drop offline edits",
                 description: ""
@@ -276,7 +276,6 @@ struct ReviewSuggestionTests {
         )
         #expect(byTitle["CI checks"] == "Checks 1/3 · 1 failing: 1 passed, 1 failed, 1 still running, "
             + "of 3 check runs on the head commit.")
-        #expect(byTitle["Guide"] == nil)
         #expect(byTitle["Existing review comments"]?
             .contains("Does `.concurrent` also cover equal clocks from two devices?") == true)
         let file = try #require(byTitle["File \(resolver)"])
@@ -292,10 +291,13 @@ struct ReviewSuggestionTests {
 
     @Test func anInvalidReplyGetsOneCorrectionThenSucceeds() async throws {
         let backend = try backend([
-            GuideFixtures.text("suggestion-invalid.json"),
-            GuideFixtures.text("suggestion-sample-pr.json"),
+            SuggestionFixtures.text("suggestion-invalid.json"),
+            SuggestionFixtures.text("suggestion-sample-pr.json"),
         ])
-        let generator = ReviewSuggestionGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let generator = ReviewSuggestionGenerator(
+            settings: SuggestionFixtures.activeSettings,
+            backend: backend
+        )
 
         let result = await generator.generate(ReviewSuggestionInput(diff: diff))
 
@@ -314,8 +316,11 @@ struct ReviewSuggestionTests {
     }
 
     @Test func repliesThatStayInvalidFailWithNoPartialSuggestion() async throws {
-        let backend = try backend([GuideFixtures.text("suggestion-invalid.json")])
-        let generator = ReviewSuggestionGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let backend = try backend([SuggestionFixtures.text("suggestion-invalid.json")])
+        let generator = ReviewSuggestionGenerator(
+            settings: SuggestionFixtures.activeSettings,
+            backend: backend
+        )
 
         let result = await generator.generate(ReviewSuggestionInput(diff: diff))
 
@@ -334,7 +339,10 @@ struct ReviewSuggestionTests {
           Does this change the retry budget?
         - What replaces this? (`\(resolver):L42`)
         """])
-        let generator = ReviewSuggestionGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let generator = ReviewSuggestionGenerator(
+            settings: SuggestionFixtures.activeSettings,
+            backend: backend
+        )
         let result = await generator.generate(ReviewSuggestionInput(diff: diff))
 
         guard case let .ready(suggestion) = result else {
@@ -353,7 +361,10 @@ struct ReviewSuggestionTests {
 
     @Test func aReplyThatIsntJSONGetsTheSameOneRetry() async {
         let backend = backend(["Sure! I'd approve this.", "Still not JSON."])
-        let generator = ReviewSuggestionGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let generator = ReviewSuggestionGenerator(
+            settings: SuggestionFixtures.activeSettings,
+            backend: backend
+        )
 
         let result = await generator.generate(ReviewSuggestionInput(diff: diff))
 
@@ -363,13 +374,13 @@ struct ReviewSuggestionTests {
     }
 
     @Test(arguments: [
-        (AgentSettings(), GuideAgentOffReason.disabled),
+        (AgentSettings(), AgentOffReason.disabled),
         (
             AgentSettings(isEnabled: true, acknowledgedPrivacyNote: AgentPrivacyNote.version - 1),
             .privacyNoteNotAcknowledged
         ),
     ])
-    func withTheAgentOffNothingIsSent(settings: AgentSettings, reason: GuideAgentOffReason) async {
+    func withTheAgentOffNothingIsSent(settings: AgentSettings, reason: AgentOffReason) async {
         let backend = backend(["{}"])
         let generator = ReviewSuggestionGenerator(settings: settings, backend: backend)
 

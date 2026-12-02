@@ -48,11 +48,9 @@ public final class AppInbox {
     /// Offers mute rules learned from what the user archives.
     /// Only its offer's Hide button adds a rule.
     public let ruleSuggestions: MuteRuleSuggester
-    /// One line from each pull request's Guide on the rows about it, while
-    /// the agent is on. Available in signed-in workspaces.
-    public private(set) var guides: GuideSummaryCoordinator?
+    public private(set) var reviewBadges: ReviewSuggestionBadgeStore?
     public let debugCapture: InboxResponseCapture
-    /// Local agent runs (Guides and review suggestions) for the Agent sessions
+    /// Local agent runs (review suggestions) for the Agent sessions
     /// panel. Records only while the agent is active; scoped to the user.
     public let agentRuns: AgentRunLog
 
@@ -61,9 +59,8 @@ public final class AppInbox {
     @ObservationIgnored let githubTokens: GitHubTokenStore?
     @ObservationIgnored let githubConnection: GitHubConnection?
     @ObservationIgnored var reviewPollTask: Task<Void, Never>?
-    /// Where Guides are kept by pull request head.
+    /// Where review suggestions are kept by pull request head.
     @ObservationIgnored let reviewSuggestionStore: any ReviewSuggestionStore
-    @ObservationIgnored let guideStore: any GuideStore
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var followedState: AuthSession.State?
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
@@ -82,10 +79,8 @@ public final class AppInbox {
     /// - Parameters:
     ///   - notifier: gets every poll and the controller, so banners and
     ///     their Mark read button work with no window open.
-    ///   - githubTokens: the GitHub account for Guide summaries on inbox
+    ///   - githubTokens: the GitHub account for cached review badges on inbox
     ///     rows. Nil leaves them off.
-    ///   - guideStore: where Guides are kept. Nil uses
-    ///     `FileGuideStore.standard()` (in Caches, purged on sign-out).
     ///   - agentRunStore: where finished agent runs are saved (under
     ///     Account, purged on sign-out). Nil keeps them in memory.
     public init(
@@ -93,7 +88,6 @@ public final class AppInbox {
         notifier: InboxNotifier? = nil,
         defaults: UserDefaults = .standard,
         githubTokens: GitHubTokenStore? = nil,
-        guideStore: (any GuideStore)? = nil,
         agentRunStore: (any AgentRunStore)? = FileAgentRunStore.standard(),
         githubConnection: GitHubConnection? = nil
     ) {
@@ -103,7 +97,12 @@ public final class AppInbox {
         self.githubConnection = githubConnection
         let fileSuggestionStore: (any ReviewSuggestionStore)? = FileReviewSuggestionStore.standard()
         reviewSuggestionStore = fileSuggestionStore ?? InMemoryReviewSuggestionStore()
-        self.guideStore = guideStore ?? FileGuideStore.standard() ?? InMemoryGuideStore()
+        ReviewCacheMigration.run(
+            defaults: defaults,
+            cacheDirectory: (fileSuggestionStore as? FileReviewSuggestionStore)?.directory
+                .deletingLastPathComponent()
+        )
+        ViewedFilesStore(defaults: defaults).prune()
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))
         agent = AgentPreferences(store: AgentSettingsStore(defaults: defaults))
@@ -248,14 +247,13 @@ public final class AppInbox {
 
     func applyAgentSettings(_ settings: AgentSettings) {
         let backend = settings.backendConfiguration
-        guard let guides, session.state == .signedIn, backend != backendSettings else {
+        guard session.state == .signedIn, backend != backendSettings else {
             return
         }
         backendSettings = backend
         let previous = agentBackend
         let made = AgentBackends.make(for: settings)
         agentBackend = made
-        guides.setGenerator(GuideGenerator(settings: settings, backend: made, runs: agentRuns))
         if let previous {
             Task { await previous.shutdown() }
         }
@@ -298,8 +296,8 @@ public final class AppInbox {
         workspace = nil
         reviewPollTask?.cancel()
         reviewSync = nil
-        guides?.shutdown()
-        guides = nil
+        reviewBadges?.shutdown()
+        reviewBadges = nil
         backendSettings = nil
         if let agentBackend {
             Task { await agentBackend.shutdown() }
@@ -350,17 +348,17 @@ public final class AppInbox {
             exceptions: rules.exceptions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
-        let guides = sample ? nil : liveGuides(for: controller)
+        let reviewBadges = sample ? nil : liveReviewBadges(for: controller)
         let notifier = notifier
         let rules = rules
-        sync.onSynced = { [weak controller, weak guides, weak rules] items, diff in
+        sync.onSynced = { [weak controller, weak reviewBadges, weak rules] items, diff in
             guard let controller else {
                 return
             }
             // A Mac that slept through a project mute's end unmutes it here.
             rules?.pruneExpired()
             controller.applyPoll(items)
-            guides?.inboxDidChange()
+            reviewBadges?.inboxDidChange()
             // Muted projects stay listed but don't alert either.
             let quiet = InboxRuleEngine.evaluate(
                 items,
@@ -376,7 +374,7 @@ public final class AppInbox {
         reviewSync = workspace.flatMap(makeReviewSync)
         restartReviewPolling()
         self.controller = controller
-        self.guides = guides
+        self.reviewBadges = reviewBadges
         if !sample {
             applyAgentSettings(agent.settings)
         }

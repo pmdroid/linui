@@ -201,3 +201,50 @@ struct AgentSessionEventTests {
         #expect(transcript.plainText.contains("- [x] One"))
     }
 }
+
+/// A backend whose sessions stream each reply in pieces through
+/// `prompt(_:onText:)`, like ACP's `agent_message_chunk`s.
+actor StreamingBackend: AgentBackend {
+    nonisolated let kind = AgentBackendKind.codexACP
+    private let answer: @Sendable (AgentPrompt) -> String
+    private(set) var prompts: [AgentPrompt] = []
+
+    init(answer: @escaping @Sendable (AgentPrompt) -> String) {
+        self.answer = answer
+    }
+
+    func startSession() async throws -> any AgentSession {
+        StreamingSession(backend: self)
+    }
+
+    func shutdown() async {}
+
+    fileprivate func reply(to prompt: AgentPrompt) -> String {
+        prompts.append(prompt)
+        return answer(prompt)
+    }
+}
+
+private struct StreamingSession: AgentSession {
+    let id = "streaming"
+    let backend: StreamingBackend
+
+    func prompt(_ prompt: AgentPrompt) async throws -> AgentReply {
+        try await self.prompt(prompt) { _ in }
+    }
+
+    func prompt(
+        _ prompt: AgentPrompt,
+        onText: @escaping @Sendable (String) -> Void
+    ) async throws -> AgentReply {
+        let text = await backend.reply(to: prompt)
+        var rest = Substring(text)
+        while !rest.isEmpty {
+            onText(String(rest.prefix(7)))
+            rest = rest.dropFirst(7)
+        }
+        return try AgentReply.answering(prompt, text: text)
+    }
+
+    func cancel() async {}
+}

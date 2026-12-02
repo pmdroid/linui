@@ -214,3 +214,7 @@ GITHUB_TOKEN=... SPIKE_REPO=elastic/kibana Scripts/review-request-spike.sh githu
 ```
 
 The `github` mode runs both searches, then fetches `GET /pulls/{n}`, `GET /pulls/{n}/requested_reviewers`, the timeline and GraphQL `reviewRequests` for the first team-only and the first direct PR, and runs the rule-2 matcher on them.
+
+## Opening a review request
+
+The notification banner sits above the shared pull request review. The file tree, diff and review footer load with GitHub data. Click **Ask Codex** to start a suggestion from the notification, even if automatic requests are enabled for reviews you navigate to yourself.

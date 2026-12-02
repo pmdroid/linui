@@ -2,7 +2,7 @@ import Foundation
 @testable import GitHubAPI
 import Testing
 
-/// One hunk's rows out of a file's rows, as the Guide tab shows them inline.
+/// One hunk's rows out of a file's rows.
 struct PatchRowHunksTests {
     private func resolver() throws -> PullRequestFileDiff {
         let diff = PullRequestDiff(SamplePullRequest

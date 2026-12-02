@@ -140,7 +140,7 @@ import SwiftUI
             case .local:
                 LocalAgentSessionsView(
                     runs: inbox.agentRuns,
-                    offReason: GuideGenerator.agentOffReason(for: inbox.agent.settings),
+                    offReason: AgentOffReason.resolve(for: inbox.agent.settings),
                     actions: actions
                 )
             }

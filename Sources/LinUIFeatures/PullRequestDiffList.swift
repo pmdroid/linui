@@ -3,28 +3,20 @@ import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// Every file's diff in one scroll view, in pull request order.
-///
-/// The stack is lazy all the way down: each patch line and each review
-/// thread is its own row, so a pull request with hundreds of files and long
-/// patches only builds the rows on screen. Files marked as viewed collapse
-/// to their header, as on GitHub. Selecting a file in the list scrolls to it.
-///
-/// Syntax colors come from `HighlightCache`. When a file's header appears
-/// and the file is expanded, its patch is highlighted off the main thread
-/// once per file and revision (`"\(baseSHA)...\(headSHA)"`). Rows show
-/// plain text until then. Rows and threads keep their place: each row only
-/// looks up its colored line by `PatchLine.id`.
 struct PullRequestDiffList: View {
     var diff: PullRequestDiff
     var model: PullRequestReviewModel
-    var layout: DiffLayout
+    @Binding var layout: DiffLayout
+    var suggestion: ReviewSuggestionModel
+    var jump: SuggestedReviewComment?
+    var filterFocused: FocusState<Bool>.Binding
+    var diffClient: PullRequestDiffClient?
+    @State private var hunkIndex: Int?
+    var files: [PullRequestFileDiff]
+    var collapseAll: Int
     @Binding var selection: PullRequestFileDiff.ID?
-    @Binding var lineJump: DiffLineJump?
-
-    /// Files expanded although viewed, or collapsed although not viewed.
-    @State private var didScrollOnAppear = false
-    @State private var toggledFiles: Set<String> = []
+    /// Explicit expansion choices for this diff.
+    @State private var expansion: [String: Bool] = [:]
     /// Finished highlighting passes, by file. Each is checked against the
     /// file's current key before use, so a reload never shows stale colors.
     @State private var highlights: [PullRequestFileDiff.ID: FileHighlight] = [:]
@@ -36,8 +28,8 @@ struct PullRequestDiffList: View {
         let palette = HighlightPalette.palette(for: colorScheme)
         return ScrollViewReader { proxy in
             ScrollView([.vertical]) {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    ForEach(diff.files) { file in
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(files) { file in
                         fileSection(file, palette: palette)
                     }
                     if !diff.otherThreads.isEmpty {
@@ -46,47 +38,129 @@ struct PullRequestDiffList: View {
                 }
                 .padding(.bottom, 24)
             }
+            .focusable()
+            .focusEffectDisabled()
+            .onKeyPress(characters: CharacterSet(charactersIn: "jknpvcu/")) { press in
+                handle(press.characters, proxy: proxy)
+            }
+            .onChange(of: jump) { _, comment in
+                guard let comment, let file = files.first(where: { $0.id == comment.path }) else { return }
+                selection = file.id
+                expand(file)
+                guard let row = file.rows(for: layout).first(where: { anchors($0).contains(comment.anchor) })
+                else { return }
+                Task { @MainActor in
+                    await Task.yield()
+                    proxy.scrollTo(rowID(file, row), anchor: .center)
+                }
+            }
             .onChange(of: selection) { _, fileID in
-                guard lineJump == nil, let fileID else { return }
+                guard let fileID else {
+                    return
+                }
                 withAnimation(.easeInOut(duration: 0.2)) {
                     proxy.scrollTo(fileID, anchor: .top)
                 }
             }
-            .task(id: lineJump) {
-                let isFirstScroll = !didScrollOnAppear
-                didScrollOnAppear = true
-                if let jump = lineJump {
-                    await scroll(to: jump, proxy: proxy)
-                } else if isFirstScroll, let fileID = selection {
+            .onChange(of: collapseAll) { _, _ in
+                expansion = Dictionary(uniqueKeysWithValues: files.map { ($0.id, false) })
+            }
+            .onChange(of: model.viewed) { previous, current in
+                let changed = previous.symmetricDifference(current)
+                for file in diff.files where changed.contains(file.viewedKey) {
+                    expansion[file.id] = nil
+                }
+            }
+            .onChange(of: diff.metadata.headSHA) {
+                expansion.removeAll()
+                hunkIndex = nil
+            }
+            .onAppear {
+                guard let fileID = selection else {
+                    return
+                }
+                Task { @MainActor in
+                    // Let the files lay out before scrolling to one.
                     try? await Task.sleep(for: .milliseconds(80))
-                    guard !Task.isCancelled else { return }
                     proxy.scrollTo(fileID, anchor: .top)
                 }
             }
         }
     }
 
-    private func scroll(to jump: DiffLineJump, proxy: ScrollViewProxy) async {
-        guard let file = diff.files.first(where: { $0.id == jump.path }),
-              let rowID = file.rowID(for: jump.anchor, layout: layout)
-        else {
-            lineJump = nil
-            return
+    private func handle(_ key: String, proxy: ScrollViewProxy) -> KeyPress.Result {
+        let file = files.first { $0.id == selection } ?? files.first
+        switch key {
+        case "j", "k":
+            return stepFile(forward: key == "j", proxy: proxy)
+        case "n", "p":
+            guard let file else { return .ignored }
+            return stepHunk(in: file, forward: key == "n", proxy: proxy)
+        case "v":
+            guard let file else { return .ignored }
+            expansion[file.id] = nil
+            model.setViewed(!model.isViewed(file), for: file)
+        case "c":
+            return comment(in: file)
+        case "u":
+            layout = layout == .unified ? .split : .unified
+        case "/":
+            filterFocused.wrappedValue = true
+        default:
+            return .ignored
         }
-        if !isExpanded(file) {
-            if model.isViewed(file) {
-                toggledFiles.insert(file.id)
-            } else {
-                toggledFiles.remove(file.id)
-            }
-        }
+        return .handled
+    }
+
+    private func comment(in file: PullRequestFileDiff?) -> KeyPress.Result {
+        guard let file, let composer, !file.content.hunks.isEmpty else { return .ignored }
+        let index = min(hunkIndex ?? 0, file.content.hunks.count - 1)
+        guard let line = file.content.hunks[index].lines.first else { return .ignored }
+        expand(file)
+        composer.startComment(on: line, in: .unified, path: file.id)
+        return .handled
+    }
+
+    private func stepFile(forward: Bool, proxy: ScrollViewProxy) -> KeyPress.Result {
+        let offset = selection.flatMap { selected in files.firstIndex { $0.id == selected } }
+        guard let index = ReviewNavigation.step(from: offset, count: files.count, forward: forward)
+        else { return .ignored }
+        let file = files[index]
+        selection = file.id
+        hunkIndex = nil
         proxy.scrollTo(file.id, anchor: .top)
-        try? await Task.sleep(for: .milliseconds(80))
-        guard !Task.isCancelled, lineJump == jump else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            proxy.scrollTo(DiffRowID(path: file.id, row: rowID), anchor: .center)
+        return .handled
+    }
+
+    private func stepHunk(in file: PullRequestFileDiff, forward: Bool, proxy: ScrollViewProxy) -> KeyPress
+        .Result
+    {
+        let headers = file.rows(for: layout).filter(\.isHunkHeader)
+        guard let index = ReviewNavigation.step(from: hunkIndex, count: headers.count, forward: forward)
+        else { return .ignored }
+        hunkIndex = index
+        expand(file)
+        Task { @MainActor in
+            await Task.yield()
+            proxy.scrollTo(rowID(file, headers[index]), anchor: .top)
         }
-        lineJump = nil
+        return .handled
+    }
+
+    private func expand(_ file: PullRequestFileDiff) {
+        expansion[file.id] = true
+    }
+
+    private func rowID(_ file: PullRequestFileDiff, _ row: PatchRow) -> String {
+        "\(file.id):\(row.id)"
+    }
+
+    private func anchors(_ row: PatchRow) -> [PatchAnchor] {
+        switch row.content {
+        case let .line(line): line.anchors
+        case let .pair(left, right): (left?.anchors ?? []) + (right?.anchors ?? [])
+        default: []
+        }
     }
 
     private func fileSection(_ file: PullRequestFileDiff, palette: HighlightPalette) -> some View {
@@ -104,7 +178,11 @@ struct PullRequestDiffList: View {
     }
 
     private func isExpanded(_ file: PullRequestFileDiff) -> Bool {
-        model.isViewed(file) == toggledFiles.contains(file.id)
+        expansion[file.id] ?? defaultExpanded(file)
+    }
+
+    private func defaultExpanded(_ file: PullRequestFileDiff) -> Bool {
+        !model.isViewed(file) && file.file.additions + file.file.deletions <= 2000
     }
 
     private func highlightRequest(_ file: PullRequestFileDiff) -> HighlightRequest {
@@ -139,11 +217,7 @@ struct PullRequestDiffList: View {
     private func header(_ file: PullRequestFileDiff) -> some View {
         HStack(spacing: 8) {
             Button {
-                if toggledFiles.contains(file.id) {
-                    toggledFiles.remove(file.id)
-                } else {
-                    toggledFiles.insert(file.id)
-                }
+                expansion[file.id] = !isExpanded(file)
             } label: {
                 Image(systemName: isExpanded(file) ? "chevron.down" : "chevron.right")
                     .frame(width: 14)
@@ -153,12 +227,16 @@ struct PullRequestDiffList: View {
             Image(systemName: FileStatusStyle.symbol(file.file.status))
                 .foregroundStyle(FileStatusStyle.color(file.file.status))
             fileTitle(file.file)
+            if !isExpanded(file), file.file.additions + file.file.deletions > 2000 {
+                Button("Load diff") { expand(file) }
+                    .buttonStyle(.borderless)
+            }
             Spacer(minLength: 8)
             DiffStat(additions: file.file.additions, deletions: file.file.deletions)
             Toggle("Viewed", isOn: Binding(
                 get: { model.isViewed(file) },
                 set: { isViewed in
-                    toggledFiles.remove(file.id)
+                    expansion[file.id] = nil
                     model.setViewed(isViewed, for: file)
                 }
             ))
@@ -205,6 +283,19 @@ struct PullRequestDiffList: View {
             ReviewThreadCard(thread: thread, caption: fileThreadCaption(thread))
         }
         ForEach(rows(file)) { row in
+            if row.isHunkHeader, let diffClient, let sha = diff.metadata.headSHA,
+               let hunk = file.content.hunks.first(where: { row.id == "h\($0.id)" }),
+               let gap = HunkContextGap(before: hunk, in: file.content.hunks)
+            {
+                ReviewHunkContext(
+                    range: gap.lines,
+                    ref: diff.ref,
+                    path: file.id,
+                    sha: sha,
+                    client: diffClient
+                )
+                .id(sha)
+            }
             PatchRowView(
                 row: row,
                 path: file.file.filename,
@@ -212,7 +303,16 @@ struct PullRequestDiffList: View {
                 highlighted: source.highlighted(row, in: colors)
             )
             .equatable()
-            .id(DiffRowID(path: file.id, row: row.id))
+            .id(rowID(file, row))
+            let marks = anchors(row)
+            if !marks.isEmpty {
+                ForEach(suggestion.visibleComments.filter {
+                    $0.path == file.id && marks.contains($0.anchor) && suggestion.state(of: $0.id) == .pending
+                }) { comment in
+                    SuggestedCommentRow(comment: comment, model: suggestion, showInDiff: nil)
+                        .padding(.leading, 32)
+                }
+            }
         }
         if !file.outdatedThreads.isEmpty {
             OutdatedThreads(threads: file.outdatedThreads)
@@ -254,17 +354,6 @@ struct PullRequestDiffList: View {
             }
         }
     }
-}
-
-struct DiffLineJump: Equatable {
-    let path: String
-    let anchor: PatchAnchor
-    private let id = UUID()
-}
-
-private struct DiffRowID: Hashable {
-    let path: String
-    let row: String
 }
 
 struct HighlightRequest: Hashable {

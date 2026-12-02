@@ -7,7 +7,6 @@ import SwiftUI
 /// issue and the submitted reviews.
 struct PullRequestSummaryBar: View {
     var diff: PullRequestDiff
-    var viewedCount: Int
     var issueIdentifier: String?
     /// Opens the linked issue in Linear from its identifier.
     var issueURL: URL?
@@ -32,6 +31,10 @@ struct PullRequestSummaryBar: View {
                 if let checks = diff.checks {
                     ChecksBadge(checks: checks)
                 }
+                Text("\(approvalCount) \(approvalCount == 1 ? "approval" : "approvals")")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             HStack(spacing: 6) {
                 Text("\(diff.ref.owner)/\(diff.ref.repo)").monospaced()
@@ -45,17 +48,22 @@ struct PullRequestSummaryBar: View {
                 Text(diff.metadata.baseRef).monospaced()
                 Text("·")
                 DiffStat(additions: diff.additions, deletions: diff.deletions)
+                Text("· \(diff.files.count) files")
+                if let count = diff.metadata.commitCount {
+                    Text("· \(count) \(count == 1 ? "commit" : "commits")")
+                }
                 Spacer(minLength: 8)
                 if let issueIdentifier {
                     linkedIssue(issueIdentifier)
                 }
-                Text("\(viewedCount) of \(diff.files.count) files viewed")
+                Link(destination: diff.metadata.url ?? diff.ref.url) {
+                    Label("Open on GitHub", systemImage: "arrow.up.right.square")
+                }
+                .fixedSize()
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            if !diff.reviews.isEmpty {
-                reviews
-            }
+
             if diff.filesTruncated {
                 Label(
                     "GitHub lists at most 3,000 files. Open the pull request on GitHub to see the rest.",
@@ -99,20 +107,12 @@ struct PullRequestSummaryBar: View {
         }
     }
 
-    private var reviews: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(diff.reviews) { review in
-                    Text("@\(review.author.login) \(review.state.label)")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(reviewColor(review.state).opacity(0.2)))
-                        .foregroundStyle(reviewColor(review.state))
-                        .help(review.body.isEmpty ? review.state.label : review.body)
-                }
-            }
+    private var approvalCount: Int {
+        var decisions: [String: PullRequestReview.State] = [:]
+        for review in diff.reviews where review.state != .commented && review.state != .pending {
+            decisions[review.author.login.lowercased()] = review.state
         }
+        return decisions.values.count { $0 == .approved }
     }
 
     private var stateColor: Color {
@@ -121,14 +121,6 @@ struct PullRequestSummaryBar: View {
         case .draft: .secondary
         case .merged: .purple
         case .closed: .red
-        }
-    }
-
-    private func reviewColor(_ state: PullRequestReview.State) -> Color {
-        switch state {
-        case .approved: .green
-        case .changesRequested: .red
-        case .commented, .dismissed, .pending: .secondary
         }
     }
 }

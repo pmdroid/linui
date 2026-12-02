@@ -4,7 +4,7 @@ import SwiftUI
 /// What the review pane shows when the pull request didn't load: the
 /// GitHub connect prompt without an account, the error with Try Again
 /// otherwise. Both keep the links to the pull request in Linear.
-extension PullRequestDiffPane {
+extension PullRequestReviewView {
     @ViewBuilder
     func failure(_ error: PullRequestLoadError) -> some View {
         if error.needsGitHubConnection, let github, github.account == nil {
@@ -12,7 +12,9 @@ extension PullRequestDiffPane {
             ScrollView {
                 VStack(spacing: 16) {
                     GitHubConnectView(connection: github)
-                    linearLinks
+                    if let issueURL {
+                        Link("Open in Linear", destination: issueURL)
+                    }
                 }
                 .frame(maxWidth: 520)
                 .padding(20)
@@ -22,29 +24,6 @@ extension PullRequestDiffPane {
             }
         } else {
             failureMessage(error)
-        }
-    }
-
-    /// Where the pull request can be read without GitHub: Linear's guided
-    /// review and the linked issue.
-    @ViewBuilder
-    private var linearLinks: some View {
-        if guidedReviewURL != nil || issueURL != nil {
-            HStack(spacing: 12) {
-                if let guidedReviewURL {
-                    Button {
-                        openURL(guidedReviewURL)
-                    } label: {
-                        Label("Open guided review in Linear", systemImage: "signpost.right")
-                    }
-                }
-                if let issueURL {
-                    Button("Open \(issueIdentifier ?? "issue") in Linear") {
-                        openURL(issueURL)
-                    }
-                }
-            }
-            .controlSize(.small)
         }
     }
 
@@ -64,11 +43,6 @@ extension PullRequestDiffPane {
             }
             Button("Open on GitHub") {
                 openURL(model.ref.url)
-            }
-            if let guidedReviewURL {
-                Button("Open guided review in Linear") {
-                    openURL(guidedReviewURL)
-                }
             }
             if let issueURL {
                 Button("Open in Linear") {

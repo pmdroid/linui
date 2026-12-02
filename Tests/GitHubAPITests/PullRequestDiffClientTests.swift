@@ -325,7 +325,8 @@ struct PullRequestReviewModelTests {
 
         let reopened = PullRequestReviewModel(ref: SamplePullRequest.ref, store: store) { _ in
             var snapshot = SamplePullRequest.snapshot()
-            snapshot.files[0].sha = "changed"
+            snapshot.metadata.headSHA = "new-head"
+            snapshot.files[0].patch = (snapshot.files[0].patch ?? "") + "\n+changed"
             return snapshot
         }
         await reopened.load()

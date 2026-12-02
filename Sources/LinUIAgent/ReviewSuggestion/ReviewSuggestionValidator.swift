@@ -50,7 +50,7 @@ extension ReviewSuggestionValidationError: LocalizedError {
 /// comment on a path that isn't a changed file, on a line the diff doesn't
 /// show on that side, or on a hunk the file doesn't have, is dropped and
 /// counted in `droppedComments`: it's never moved to another line. Like
-/// `GuideValidator`, text is trimmed and clipped to the schema's limits.
+/// the existing validator, text is trimmed and clipped to the schema's limits.
 public enum ReviewSuggestionValidator {
     public static func validate(
         _ value: JSONValue,
