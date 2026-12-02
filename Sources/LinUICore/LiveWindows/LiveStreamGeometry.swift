@@ -190,6 +190,23 @@ public struct LiveStreamGeometry: Equatable, Sendable {
         CGPoint(x: windowOrigin.x + windowPoint.x, y: windowOrigin.y + windowPoint.y)
     }
 
+    /// Maps a top-left window point into Quartz global display coordinates.
+    /// Pass nil when the window is absent from the current on-screen window list.
+    public static func pointerLocation(
+        _ windowPoint: CGPoint,
+        onScreenWindowBounds: CGRect?,
+        displayBounds: [CGRect]
+    ) -> CGPoint? {
+        guard let bounds = onScreenWindowBounds, !bounds.isEmpty else {
+            return nil
+        }
+        let location = screenPoint(windowPoint, windowOrigin: bounds.origin)
+        guard bounds.contains(location), displayBounds.contains(where: { $0.contains(location) }) else {
+            return nil
+        }
+        return location
+    }
+
     /// Converts a rectangle between AppKit's global space (origin at the
     /// bottom left of the main display, y up) and CoreGraphics' (top left,
     /// y down). The same formula goes both ways.
