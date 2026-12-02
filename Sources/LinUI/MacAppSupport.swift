@@ -112,9 +112,7 @@
                 ) { _ in
                     MainActor.assumeIsolated {
                         inbox.setAppActive(false)
-                        if LiveInputPoster.isReturningFocus {
-                            LiveInputPoster.restoreFocus()
-                        } else {
+                        if !LiveInputPoster.isReturningFocus {
                             liveWindows.setAppActive(false)
                         }
                     }

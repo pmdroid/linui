@@ -158,17 +158,5 @@
             chromiumAXRequests[pid] = launch
             return nil
         }
-
-        private static func isChromium(_ app: NSRunningApplication) -> Bool {
-            let identifier = app.bundleIdentifier?.lowercased() ?? ""
-            let name = LiveAppMatcher.normalizedName(app.localizedName ?? "")
-            return identifier == "com.google.chrome" || identifier.hasPrefix("com.google.chrome.")
-                || identifier == "org.chromium.chromium" || name == "grokbot"
-                || app.bundleURL.map {
-                    FileManager.default
-                        .fileExists(atPath: $0
-                            .appending(path: "Contents/Frameworks/Electron Framework.framework").path)
-                } == true
-        }
     }
 #endif

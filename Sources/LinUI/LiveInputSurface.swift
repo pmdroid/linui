@@ -123,7 +123,7 @@
         }
 
         override func resignFirstResponder() -> Bool {
-            if isInteracting {
+            if isInteracting, !LiveInputPoster.isReturningFocus {
                 liveWindows?.endInteraction(tileID: tileID)
             }
             return true

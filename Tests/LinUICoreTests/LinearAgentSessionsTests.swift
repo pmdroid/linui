@@ -236,15 +236,19 @@ struct LinearAgentSessionsTests {
         defer { store.stop() }
 
         store.setPanelVisible(true)
-        // Open and running: next poll in 5 seconds.
-        try await waitUntil { clock.pendingDeadlines == [Self.now.addingTimeInterval(5)] }
+        try await waitForPoll(on: clock, phase: "opening the panel")
         #expect(await fetcher.listRequests == 1)
+        #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(5)])
 
         clock.advance(by: 5)
-        try await waitUntil { await fetcher.listRequests == 2 }
+        try await waitForPoll(on: clock, phase: "polling the open panel")
+        #expect(await fetcher.listRequests == 2)
+        #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(10)])
+
         store.setPanelVisible(false)
-        try await waitUntil { await fetcher.listRequests == 3 }
-        try await waitUntil { clock.pendingDeadlines == [Self.now.addingTimeInterval(65)] }
+        try await waitForPoll(on: clock, phase: "closing the panel")
+        #expect(await fetcher.listRequests == 3)
+        #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(65)])
     }
 
     @Test func sampleSessionsServeOffline() async throws {
@@ -260,15 +264,12 @@ struct LinearAgentSessionsTests {
         }
     }
 
-    private func waitUntil(_ condition: @escaping () async -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(10)
-        while await !condition() {
-            guard Date() < deadline else {
-                Issue.record("Timed out")
-                return
-            }
+    private func waitForPoll(on clock: ManualClock, phase: String) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while clock.pendingDeadlines.isEmpty, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
+        try #require(!clock.pendingDeadlines.isEmpty, "Poll did not park after \(phase)")
     }
 }
 
