@@ -42,26 +42,23 @@ extension LiveWindowsController {
         return tile
     }
 
-    /// Keeps the tile's stream on `window`: resizes a running one, or starts
-    /// a new one unless that window's stream failed before.
+    /// Keeps the tile's stream on `window`: resizes a running one (or
+    /// changes its frame rate), or starts a new one unless that window's
+    /// stream failed before.
     private func stream(
         _ window: LiveWindowInfo,
         of app: LiveRunningApp,
         for tileID: String
     ) async -> LiveWindowStatus {
-        let box = tileBoxes[tileID] ?? .fallback
-        let size = LivePixelSize.fitting(
-            windowWidth: window.width,
-            windowHeight: window.height,
-            boxWidth: box.width,
-            boxHeight: box.height,
-            scale: box.scale
-        )
+        let size = captureSize(of: window, for: tileID)
+        let rate = framesPerSecond(for: tileID)
         let restart = restarts.remove(tileID) != nil
         if let current = streams[tileID], current.windowID == window.id, !restart {
-            if size.differsNoticeably(from: current.size) {
-                await backend.resizeStream(tileID: tileID, size: size)
-                streams[tileID]?.size = size
+            let newSize = size.differsNoticeably(from: current.size) ? size : current.size
+            if newSize != current.size || rate != current.framesPerSecond {
+                await backend.resizeStream(tileID: tileID, size: newSize, framesPerSecond: rate)
+                streams[tileID]?.size = newSize
+                streams[tileID]?.framesPerSecond = rate
             }
             return .live
         }
@@ -75,7 +72,13 @@ extension LiveWindowsController {
         }
         failedWindows[tileID] = nil
         let token = UUID()
-        let request = LiveStreamRequest(tileID: tileID, windowID: window.id, pid: app.pid, size: size)
+        let request = LiveStreamRequest(
+            tileID: tileID,
+            windowID: window.id,
+            pid: app.pid,
+            size: size,
+            framesPerSecond: rate
+        )
         do {
             try await backend.startStream(request) { [weak self] message in
                 Task { @MainActor [weak self] in
@@ -87,10 +90,42 @@ extension LiveWindowsController {
             return .failed(error.localizedDescription)
         }
         // The panel may have been hidden while the stream started.
-        streams[tileID] = RunningStream(windowID: window.id, size: size, token: token)
-        if !shouldCapture {
+        streams[tileID] = RunningStream(
+            windowID: window.id,
+            size: size,
+            framesPerSecond: rate,
+            token: token
+        )
+        if !capturesTile(tileID) {
             update()
         }
         return .live
+    }
+
+    /// The stream's resolution: the view the picture is in (a tile or an
+    /// overlay), or the whole window at the tile's zoom.
+    func captureSize(of window: LiveWindowInfo, for tileID: String) -> LivePixelSize {
+        let box = tileBoxes[tileID] ?? .fallback
+        let capture = LiveStreamGeometry.captureBox(
+            windowWidth: window.width,
+            windowHeight: window.height,
+            viewWidth: box.width,
+            viewHeight: box.height,
+            zoom: layout.zoom(for: tileID)
+        )
+        return LivePixelSize.fitting(
+            windowWidth: window.width,
+            windowHeight: window.height,
+            boxWidth: capture.width,
+            boxHeight: capture.height,
+            scale: box.scale
+        )
+    }
+
+    /// Higher while the tile is interacted with and input keeps coming.
+    func framesPerSecond(for tileID: String) -> Int {
+        interactingTileID == tileID && isInputBoosted
+            ? LiveWindowsSettings.interactiveFramesPerSecond
+            : LiveWindowsSettings.framesPerSecond
     }
 }

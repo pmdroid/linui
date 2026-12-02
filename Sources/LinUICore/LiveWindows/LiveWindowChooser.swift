@@ -14,6 +14,12 @@ public struct LiveWindowInfo: Identifiable, Hashable, Sendable {
     public var height: Double
     /// Window level. Document windows are 0; menus, panels and overlays are higher.
     public var layer: Int
+    /// Top-left corner in global screen points, in the CoreGraphics space
+    /// (`SCWindow.frame`, `CGWindowListCopyWindowInfo` bounds, `CGEvent`
+    /// locations): origin at the top left of the main display, y down. Not
+    /// AppKit's bottom-left space.
+    public var originX: Double
+    public var originY: Double
 
     public init(
         id: UInt32,
@@ -22,7 +28,9 @@ public struct LiveWindowInfo: Identifiable, Hashable, Sendable {
         isOnScreen: Bool,
         width: Double,
         height: Double,
-        layer: Int = 0
+        layer: Int = 0,
+        originX: Double = 0,
+        originY: Double = 0
     ) {
         self.id = id
         self.pid = pid
@@ -31,6 +39,8 @@ public struct LiveWindowInfo: Identifiable, Hashable, Sendable {
         self.width = width
         self.height = height
         self.layer = layer
+        self.originX = originX
+        self.originY = originY
     }
 }
 

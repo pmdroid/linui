@@ -18,6 +18,10 @@ final class FakeLiveWindowBackend: LiveWindowBackend {
     private(set) var contentCalls = 0
     private(set) var started: [LiveStreamRequest] = []
     private(set) var resized: [LivePixelSize] = []
+    /// The frame rate each tile's stream runs at, as last started or changed.
+    private(set) var rates: [String: Int] = [:]
+    /// Every rate each tile's stream started or changed to, in order.
+    private(set) var rateHistory: [String: [Int]] = [:]
     private(set) var stopped: [String] = []
     private(set) var broughtToFront: [Int32] = []
     private var onStops: [String: @Sendable (String?) -> Void] = [:]
@@ -62,11 +66,15 @@ final class FakeLiveWindowBackend: LiveWindowBackend {
         }
         started.append(request)
         running.insert(request.tileID)
+        rates[request.tileID] = request.framesPerSecond
+        rateHistory[request.tileID, default: []].append(request.framesPerSecond)
         onStops[request.tileID] = onStop
     }
 
-    func resizeStream(tileID _: String, size: LivePixelSize) async {
+    func resizeStream(tileID: String, size: LivePixelSize, framesPerSecond: Int) async {
         resized.append(size)
+        rates[tileID] = framesPerSecond
+        rateHistory[tileID, default: []].append(framesPerSecond)
     }
 
     func stopStream(tileID: String) async {

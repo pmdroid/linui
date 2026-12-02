@@ -5,6 +5,10 @@ import Testing
 /// Settings › Experimental › Live windows: the defaults and which running app
 /// and window a watched app refers to (PAS-3085). No ScreenCaptureKit, no
 /// display, no Screen Recording permission.
+///
+/// On the main actor like the controller tests, so their UserDefaults
+/// suites aren't written from several threads at once (corelibs on Linux).
+@MainActor
 struct LiveWindowsMatchingTests {
     private func makeDefaults() throws -> UserDefaults {
         let name = "LiveWindowsMatchingTests.\(UUID().uuidString)"

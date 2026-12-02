@@ -22,12 +22,13 @@ struct LinUIApp: App {
     @State private var notifier: InboxNotifier
     #if os(macOS)
         /// Settings › Experimental › Live windows. Off by default; until it is
-        /// on, nothing touches ScreenCaptureKit.
+        /// on, nothing touches ScreenCaptureKit or asks for Accessibility.
         @State private var liveWindows: LiveWindowsController
         @State private var liveFrames: LiveWindowFrames
         /// Every link clicked in a LinUI window: Chrome and the panel, or the
         /// default browser (Settings › Experimental).
         @State private var linkOpener: LinkOpener
+        @State private var liveOverlays: LiveOverlayPanels
     #endif
     @Environment(\.scenePhase) private var scenePhase
 
@@ -74,12 +75,21 @@ struct LinUIApp: App {
         inbox.start()
         #if os(macOS)
             let frames = LiveWindowFrames()
-            let liveWindows = LiveWindowsController(backend: ScreenCaptureBackend(frames: frames))
+            let liveWindows = LiveWindowsController(
+                backend: ScreenCaptureBackend(frames: frames),
+                input: LiveInputPoster()
+            )
+            let overlays = LiveOverlayPanels(liveWindows: liveWindows, frames: frames)
             _liveFrames = State(initialValue: frames)
             _liveWindows = State(initialValue: liveWindows)
             let linkOpener = LinkOpener(liveWindows: liveWindows)
             _linkOpener = State(initialValue: linkOpener)
             AgentSessionsPanelHost.install(center: agentSessions, inbox: inbox, linkOpener: linkOpener)
+            _liveOverlays = State(initialValue: overlays)
+            // After launch: popped-out pictures open their overlays again.
+            Task { @MainActor in
+                overlays.start()
+            }
             AppActivityObserver.shared.observe(inbox, liveWindows: liveWindows)
         #endif
         _inbox = State(initialValue: inbox)
@@ -95,6 +105,7 @@ struct LinUIApp: App {
                 .environment(liveWindows)
                 .environment(liveFrames)
                 .linkOpener(linkOpener)
+                .environment(\.liveInputLayer, .appKit)
                 .onAppear {
                     MainWindowScene.didOpen()
                 }
@@ -122,6 +133,7 @@ struct LinUIApp: App {
                 }
                 .disabled(!inbox.canExportDebugData)
             }
+            LiveWindowsCommands(liveWindows: liveWindows)
         }
         #else
         .commands {
