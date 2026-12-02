@@ -320,7 +320,7 @@ struct IssueDetailContent: View {
                 }
             )
         case .review:
-            IssueReviewView(detail: reviewDetail(detail), initialPullRequestID: agentPullRequest?.id)
+            IssueReviewView(detail: reviewDetail(detail), initialPullRequestID: preferredReviewID(in: detail))
         case .activity:
             activity(detail)
         }

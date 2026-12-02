@@ -29,9 +29,19 @@ extension IssueDetailContent {
         )
     }
 
+    func preferredReviewID(in detail: IssueDetail) -> String? {
+        guard let agentPullRequest else { return nil }
+        let key = PullRequestKey(url: agentPullRequest.url)
+        return detail.attachments.first { attachment in
+            attachment.id == agentPullRequest.id
+                || (key != nil && attachment.pullRequest != nil && PullRequestKey(url: attachment.url) == key)
+        }?.id ?? agentPullRequest.id
+    }
+
     func reviewDetail(_ detail: IssueDetail) -> IssueDetail {
         guard let agentPullRequest,
-              !detail.attachments.contains(where: { $0.id == agentPullRequest.id })
+              let preferredID = preferredReviewID(in: detail),
+              !detail.attachments.contains(where: { $0.id == preferredID })
         else {
             return detail
         }
