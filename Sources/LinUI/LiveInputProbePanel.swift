@@ -289,6 +289,7 @@
             switch state.delivery {
             case .skipped: state.result = "Skipped"
             case .failed: state.result = "Delivery failed"
+            case .queued: state.result = "Delivery unconfirmed"
             case .ok:
                 if !state.frontmost || state.cursorMoved {
                     state.result = "Focus or cursor changed"
