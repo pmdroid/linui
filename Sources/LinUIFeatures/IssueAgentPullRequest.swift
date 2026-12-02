@@ -91,8 +91,8 @@ struct IssueAgentPullRequest: View {
         }
     }
 
-    static func attachment(session: LinearAgentSession, issue: IssueDetail) -> IssueAttachment? {
-        let linked = issue.attachments.filter { $0.pullRequest != nil }
+    static func attachment(session: LinearAgentSession, issue: IssueDetail? = nil) -> IssueAttachment? {
+        let linked = issue?.attachments.filter { $0.pullRequest != nil } ?? []
         guard let link = session.externalLinks.first(where: { PullRequestKey(url: $0.url) != nil }),
               let key = PullRequestKey(url: link.url)
         else {

@@ -78,6 +78,42 @@ struct LinearAgentSessionClientTests {
         #expect((sent?["variables"] as? [String: String])?["id"] == "bc0368f8-5173-414b-b5c8-782924881fa2")
     }
 
+    @Test func readsThreadRepliesAndMatchesSourceComments() throws {
+        let data = try fixture("agent-session-finear.json")
+        let fixtureText = try #require(String(data: data, encoding: .utf8))
+        let thread = """
+        "thread": {"children":{"nodes":[]},"parent":{"children":{"nodes":[
+          {"id":"reply","body":"Login keychain only, please.","createdAt":"2026-12-01T10:00:00Z"},
+          {"id":"next","body":"One more thing.","createdAt":"2026-12-01T10:00:01Z"}
+        ]}}},
+        """
+        let enriched = fixtureText
+            .replacingOccurrences(of: "\"head\":", with: thread + "\"head\":")
+        var envelope = try #require(JSONSerialization.jsonObject(with: Data(enriched.utf8)) as? [String: Any])
+        var payload = try #require(envelope["data"] as? [String: Any])
+        var session = try #require(payload["agentSession"] as? [String: Any])
+        for pageKey in ["head", "tail"] {
+            var page = try #require(session[pageKey] as? [String: Any])
+            var nodes = try #require(page["nodes"] as? [[String: Any]])
+            for index in nodes.indices {
+                let content = nodes[index]["content"] as? [String: Any]
+                if content?["__typename"] as? String == "AgentActivityPromptContent" {
+                    nodes[index]["sourceComment"] = ["id": "reply"]
+                }
+            }
+            page["nodes"] = nodes
+            session[pageKey] = page
+        }
+        payload["agentSession"] = session
+        envelope["data"] = payload
+        let detail = try LinearAgentSessionDecoder
+            .session(from: JSONSerialization.data(withJSONObject: envelope))
+        #expect(detail.threadMessages.map(\.id) == ["reply", "next"])
+        #expect(detail.activities.last?.sourceCommentID == "reply")
+        let rows = LinearAgentChat.rows(detail: detail)
+        #expect(rows.filter { $0.side == .user }.count == 2)
+    }
+
     @Test func mergesHeadAndTailWhicheverWayLinearOrders() throws {
         func node(_ id: String, _ updated: String) -> String {
             """

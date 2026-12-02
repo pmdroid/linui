@@ -102,26 +102,16 @@ struct IssueDetailContent: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                Group {
-                    if item.issueID != nil {
-                        issueSection
-                    } else {
-                        NotificationMessageView(item: item, replies: replies)
-                    }
-                }
-                .padding(22)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .modifier(AgentNotificationFocus(content: self, proxy: proxy))
-            .onChange(of: scrollTrigger, initial: true) {
-                scrollToNotifiedComment(with: proxy)
-            }
-            .onChange(of: tab) { (_: IssueDetailTab, newTab: IssueDetailTab) in
-                scrollToReview(newTab, with: proxy)
+        Group {
+            if let detail, selectedTab(for: detail) == .agent {
+                issueSection
+                    .padding(22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                scrollingIssue
             }
         }
+        .modifier(AgentNotificationFocus(content: self))
         .inspector(isPresented: inspectorBinding) {
             inspector
                 .inspectorColumnWidth(min: 220, ideal: 260, max: 340)
@@ -145,6 +135,28 @@ struct IssueDetailContent: View {
         }
         .task(id: item.issueID) {
             await load()
+        }
+    }
+
+    private var scrollingIssue: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Group {
+                    if item.issueID != nil {
+                        issueSection
+                    } else {
+                        NotificationMessageView(item: item, replies: replies)
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: scrollTrigger, initial: true) {
+                scrollToNotifiedComment(with: proxy)
+            }
+            .onChange(of: tab, initial: true) {
+                scrollToReview(tab, with: proxy)
+            }
         }
     }
 

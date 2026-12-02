@@ -16,6 +16,7 @@ struct LinearAgentsTab: View {
             Divider().overlay(LinUITheme.hairline)
             if let session = store.selectedSession {
                 LinearAgentSessionDetailView(store: store, session: session)
+                    .id(session.id)
             } else {
                 ContentUnavailableView(
                     "No session selected",
@@ -181,65 +182,26 @@ struct LinearAgentSessionDetailView: View {
     var store: LinearAgentSessionsStore
     var session: LinearAgentSession
     @State private var draft = ""
+    @FocusState private var replyFocused: Bool
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    timeline
-                        .padding(12)
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.bottomID)
-                }
-                .onChange(of: store.selectedDetail?.activities.count) { (_: Int?, _: Int?) in
-                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            LinearAgentChatTranscript(
+                session: session,
+                store: store,
+                pullRequest: IssueAgentPullRequest.attachment(session: session),
+                openReview: { openURL($0.url) },
+                send: send,
+                focusReply: { replyFocused = true }
+            ) {
+                if !session.plan.isEmpty {
+                    AgentPlanView(steps: session.plan)
                 }
             }
             Divider().overlay(LinUITheme.hairline)
             footer
         }
-        .onChange(of: session.id) { (_: String, _: String) in
-            draft = ""
-        }
-    }
-
-    private static let bottomID = "agent-session-bottom"
-
-    @ViewBuilder private var timeline: some View {
-        let activities = store.selectedDetail?.timeline ?? []
-        // The open question goes last, under the plan, as Linear shows it.
-        let question = session.status == .awaitingInput ? activities.last.flatMap(Self.question(in:)) : nil
-        let shown = question == nil ? activities : Array(activities.dropLast())
-        VStack(alignment: .leading, spacing: 10) {
-            if store.selectedDetail == nil {
-                ProgressView("Loading the session…")
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity)
-            } else if activities.isEmpty {
-                Text(session.summary ?? "The agent hasn't posted anything yet.")
-                    .font(.callout)
-                    .foregroundStyle(LinUITheme.secondaryText)
-            }
-            ForEach(shown) { activity in
-                AgentActivityRow(activity: activity)
-            }
-            if !session.plan.isEmpty {
-                AgentPlanView(steps: session.plan)
-            }
-            if let question {
-                AgentQuestionBox(text: question)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private static func question(in activity: LinearAgentActivity) -> String? {
-        if case let .elicitation(body) = activity.content {
-            return body
-        }
-        return nil
     }
 
     private var footer: some View {
@@ -286,13 +248,14 @@ struct LinearAgentSessionDetailView: View {
                 TextField("Reply to \(session.agent.displayName)…", text: $draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1 ... 4)
-                    .onSubmit(send)
+                    .focused($replyFocused)
+                    .onSubmit { send(draft) }
                     .disabled(store.replyStatus == .sending)
                 if store.replyStatus == .sending {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Button("Send", action: send)
+                    Button("Send") { send(draft) }
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Post as a comment in the session's thread (⌘↩)")
@@ -306,11 +269,10 @@ struct LinearAgentSessionDetailView: View {
         }
     }
 
-    private func send() {
-        let text = draft
+    private func send(_ text: String) {
         let sessionID = session.id
         Task {
-            if await store.sendReply(text, to: sessionID) {
+            if await store.sendReply(text, to: sessionID), store.selectedID == sessionID, draft == text {
                 draft = ""
             }
         }
