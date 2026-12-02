@@ -7,7 +7,7 @@ public enum InboxRuleAction: String, Equatable, Hashable, Sendable, Codable, Cas
     /// the row back.
     case mute
     /// Keeps the row listed in All and in its project, but leaves it out of
-    /// every unread count, the menu bar, local notifications and triage.
+    /// every unread count, the menu bar and local notifications.
     /// Muting a project from the sidebar makes one of these (PAS-3086).
     /// Weaker than the other actions: a row that a hide or archive rule
     /// also matches is hidden or archived, whatever the order.

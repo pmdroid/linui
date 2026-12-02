@@ -28,7 +28,7 @@
                 AgentSessionsMessage(
                     systemImage: "sparkle",
                     title: "No agent runs yet",
-                    detail: "Triage, Guides and review suggestions show here while the agent works on them."
+                    detail: "Guides and review suggestions appear here while the agent works on them."
                 )
             } else {
                 VStack(spacing: 0) {
@@ -206,9 +206,6 @@
             if canSteer {
                 return "Steer this session… e.g. regroup tests separately"
             }
-            if run.job.kind == .triage {
-                return "Triage follows Settings › Agent › What I care about right now"
-            }
             return Self.ownerGone(run.job)
         }
 
@@ -224,7 +221,7 @@
         static func ownerGone(_ job: AgentJob) -> String {
             switch job.kind {
             case .triage:
-                "Triage isn't running in this workspace"
+                "This run is available as a transcript"
             case .guide, .suggestion:
                 "Open this pull request's review to run it again"
             }

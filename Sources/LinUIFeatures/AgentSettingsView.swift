@@ -19,18 +19,12 @@
         }
     }
 
-    /// The inbox triage agent: on/off, which backend, where its binary is,
-    /// and what it gets to see. Turning it on shows the privacy note first.
-    /// The binary's path and arguments, the full privacy note and the list
-    /// of sent fields are disclosure groups, so the tab stays short enough to
-    /// read on a laptop screen; the window scrolls the rest (PAS-3081).
     struct AgentSettingsView: View {
         let preferences: AgentPreferences
         @State private var confirmsEnable = false
         @State private var lookup: BinaryLookup?
         @State private var showsCommand = false
         @State private var showsPrivacyNote = false
-        @State private var showsSentFields = false
 
         private var settings: AgentSettings {
             preferences.settings
@@ -44,11 +38,9 @@
                     binarySection
                 }
                 privacySection
-                TriagePreferencesSection(preferences: preferences)
-                sentFieldsSection
             }
             .formStyle(.grouped)
-            .alert("Turn on the triage agent?", isPresented: $confirmsEnable) {
+            .alert("Turn on the agent?", isPresented: $confirmsEnable) {
                 Button("Turn On") {
                     preferences.enable(acknowledgingPrivacyNote: true)
                 }
@@ -63,7 +55,7 @@
 
         private var enableSection: some View {
             Section {
-                Toggle("Suggest triage for new notifications", isOn: Binding(
+                Toggle("Enable Guides and review suggestions", isOn: Binding(
                     get: { settings.isEnabled },
                     set: { (isOn: Bool) in
                         if !isOn {
@@ -94,10 +86,9 @@
                     .foregroundStyle(.orange)
                 }
             } header: {
-                Text("Inbox triage agent")
+                Text("Agent features")
             } footer: {
-                Text("Suggestions appear on inbox rows. The agent never changes anything in Linear or "
-                    + "GitHub on its own: you apply or dismiss each suggestion.")
+                Text("Guides explain pull request changes. You can apply or dismiss suggested reviews.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -164,7 +155,7 @@
         private var binaryFooter: String {
             let command = settings.backend.defaultCommand ?? "the agent"
             return "Leave the path empty to look for \(command) in PATH and the Homebrew, npm, Bun, "
-                + "Volta, mise and nvm folders. LinUI starts it only when triage runs."
+                + "Volta, mise and nvm folders. LinUI starts it when a Guide or review suggestion runs."
         }
 
         private var binaryStatus: some View {
@@ -221,106 +212,9 @@
             }
         }
 
-        /// Exactly what one notification's triage context holds: the keys
-        /// `TriagePrompt` builds, so this list can't drift from the code.
-        private var sentFieldsSection: some View {
-            Section {
-                DisclosureGroup(
-                    "\(TriagePrompt.sentFields.count) fields per notification",
-                    isExpanded: $showsSentFields
-                ) {
-                    ForEach(TriagePrompt.sentFields) { (field: TriageSentField) in
-                        LabeledContent {
-                            Text(field.description)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } label: {
-                            Text(field.name)
-                                .font(.body.monospaced())
-                        }
-                    }
-                }
-                Text(TriagePrompt.preferencesSent)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(TriagePrompt.notSent)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } header: {
-                Text("What triage sends")
-            } footer: {
-                Text(sentFieldsFooter)
-                    .foregroundStyle(.secondary)
-            }
-        }
-
-        private var sentFieldsFooter: String {
-            "For each new unread notification that no mute rule hides, LinUI sends these fields, with "
-                + "LinUI's triage instructions and reply format, to \(settings.backend.title), the backend "
-                + "selected above, in batches of up to \(TriagePlanner().batchSize). The sample workspace "
-                + "uses a built-in sample agent instead, and nothing leaves this Mac."
-        }
-
         private func refreshLookup() {
             lookup = AgentBackends.lookup(for: settings)
         }
-    }
-
-    /// "What I care about right now": free text the triage agent gets with
-    /// every prompt. Every edit is saved at once; it only steers suggestions,
-    /// it never adds or changes a rule.
-    struct TriagePreferencesSection: View {
-        let preferences: AgentPreferences
-
-        private var text: Binding<String> {
-            Binding(
-                get: { preferences.settings.triagePreferences },
-                set: { preferences.setTriagePreferences($0) }
-            )
-        }
-
-        var body: some View {
-            Section {
-                TextEditor(text: text)
-                    .font(.body)
-                    .frame(minHeight: 84)
-                    .scrollContentBackground(.hidden)
-                    .overlay(alignment: .topLeading) {
-                        if preferences.settings.triagePreferences.isEmpty {
-                            Text(Self.placeholder)
-                                .foregroundStyle(.tertiary)
-                                .padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .accessibilityLabel("What I care about right now")
-            } header: {
-                Text("What I care about right now")
-            } footer: {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(footer)
-                        .foregroundStyle(isTooLong ? Color.orange : Color.secondary)
-                    Spacer()
-                    Text("Saved automatically")
-                        .foregroundStyle(.green)
-                }
-            }
-        }
-
-        private var isTooLong: Bool {
-            preferences.settings.triagePreferences.count > TriagePrompt.preferencesLimit
-        }
-
-        private var footer: String {
-            isTooLong
-                ? "Only the first \(TriagePrompt.preferencesLimit) characters are sent."
-                : "Sent with every triage pass. It steers suggestions; mute rules only change when you confirm one."
-        }
-
-        static let placeholder = "For example: Mentions and named review requests on Atlas Sync are high "
-            + "priority. Billing v2 project updates can wait. Ignore CODEOWNERS-only review noise."
     }
 
     /// One backend choice: a radio button, its name and what it does.

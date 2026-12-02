@@ -8,7 +8,7 @@ import Testing
 
 /// The Agent sessions panel's Local agent tab (PAS-3089), rendered like the
 /// mock: a running Guide with a thought, a tool call, Markdown, a plan and
-/// token use, under a done suggestion and triage pass. The PNGs go with the
+/// token use, with a completed review suggestion. The PNGs go with the
 /// other snapshots (`LINUI_SNAPSHOT_DIR`).
 @MainActor
 struct AgentSessionsPanelTests {
@@ -26,7 +26,6 @@ struct AgentSessionsPanelTests {
         #expect(runs.runs.map(\.title) == [
             "Guide · atlas-sync#1287",
             "Suggestion · atlas-sync#1287",
-            "Triage · 8 notifications",
         ])
         #expect(runs.selectedRun?.status == .running)
 

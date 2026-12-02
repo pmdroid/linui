@@ -15,27 +15,20 @@ import SwiftUI
 struct PullRequestNotificationView: View {
     let item: InboxItem
     let store: IssueDetailStore
-    let triage: TriageControls?
 
     @State private var snapshot: IssueDetailSnapshot?
     @Environment(\.reviewsUseSampleData) private var usesSampleData
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
     @Environment(\.openURL) private var openURL
 
-    init(item: InboxItem, store: IssueDetailStore, triage: TriageControls?) {
+    init(item: InboxItem, store: IssueDetailStore) {
         self.item = item
         self.store = store
-        self.triage = triage
     }
 
     var body: some View {
         VStack(spacing: 0) {
             NotificationBanner(item: item)
-            if let triage, let suggestion = triage.coordinator.suggestion(for: item.id) {
-                TriageSuggestionCard(suggestion: suggestion, controls: triage)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 10)
-            }
             Divider()
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

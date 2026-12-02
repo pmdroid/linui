@@ -63,6 +63,54 @@ struct AgentSettingsTests {
         #expect(relaunched.settings.command.binaryPath == "/opt/homebrew/bin/codex-acp")
     }
 
+    @Test func launchingRemovesRetiredTriageDataFromEveryAccount() throws {
+        let defaults = try freshDefaults()
+        let store = AgentSettingsStore(defaults: defaults)
+        let activeKey = AgentSettingsStore.key
+        let stashedKey = store.stash.key(for: "user-2")
+        let archivedSettings = """
+        {"version":1,"userID":"user-1","settings":{
+            "backend":"codex-acp","isEnabled":true,"acknowledgedPrivacyNote":\(AgentPrivacyNote.version),
+            "keepsSessionDiffs":true,"triagePreferences":"Old instructions"
+        }}
+        """
+        defaults.set(Data(archivedSettings.utf8), forKey: activeKey)
+        defaults.set(
+            Data(archivedSettings.replacingOccurrences(of: "user-1", with: "user-2").utf8),
+            forKey: stashedKey
+        )
+        defaults.set(Data(), forKey: "account.triage")
+        defaults.set(Data(), forKey: "account.triage.user-2")
+        defaults.set("keep", forKey: "account.ruleSuggestions")
+
+        for _ in 0 ..< 2 {
+            let preferences = AgentPreferences(store: store)
+            #expect(preferences.userID == "user-1")
+            #expect(preferences.settings.isActive)
+            #expect(preferences.settings.keepsSessionDiffs)
+            #expect(defaults.object(forKey: "account.triage") == nil)
+            #expect(defaults.object(forKey: "account.triage.user-2") == nil)
+            #expect(defaults.string(forKey: "account.ruleSuggestions") == "keep")
+            for key in [activeKey, stashedKey] {
+                let payload = try #require(defaults.data(forKey: key))
+                let snapshot = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+                let settings = try #require(snapshot["settings"] as? [String: Any])
+                #expect(settings["triagePreferences"] == nil)
+                #expect(settings["isEnabled"] as? Bool == true)
+            }
+        }
+        let preferences = AgentPreferences(store: store)
+        preferences.claim(userID: "user-2")
+        #expect(preferences.settings.isActive)
+    }
+
+    @Test func legacyTriageJobsStillDecode() throws {
+        let json = #"{"kind":"triage","notificationCount":8}"#
+        let job = try JSONDecoder().decode(AgentJob.self, from: Data(json.utf8))
+        #expect(job.kind == .triage)
+        #expect(job.title == "Triage · 8 notifications")
+    }
+
     @Test func settingsChosenBeforeTheAccountLoadsAreKept() throws {
         let preferences = try AgentPreferences(store: AgentSettingsStore(defaults: freshDefaults()))
         preferences.setBinaryPath("~/bin/codex-acp", for: .codexACP)
@@ -157,7 +205,7 @@ struct AgentSettingsTests {
     @Test func thePrivacyNoteNamesWhatIsSent() {
         let note = AgentPrivacyNote.text
         for phrase in [
-            "notification text", "issue titles", "comments", "pull request metadata", "commit messages",
+            "linked issue", "review comments", "CI check results", "commit messages",
             "diff (the changed code)", "OpenAI",
         ] {
             #expect(note.contains(phrase))
@@ -169,7 +217,7 @@ struct AgentSettingsTests {
     @Test func thePrivacySummaryKeepsTheEssentials() {
         let summary = AgentPrivacyNote.summary
         for phrase in [
-            "notification and issue text",
+            "linked issue details",
             "pull request diffs",
             "never gets your tokens",
             "OpenAI",

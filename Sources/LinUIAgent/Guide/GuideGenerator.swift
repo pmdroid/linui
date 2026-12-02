@@ -73,7 +73,7 @@ public enum GuideResult: Equatable, Sendable {
 /// agent streams its reply, the section kind it is writing.
 ///
 /// It only runs while `AgentSettings.isActive` holds, the same opt-in and
-/// privacy note as triage. Otherwise it returns `.agentOff` without
+/// privacy note as review suggestions. Otherwise it returns `.agentOff` without
 /// touching the backend. The backend only answers; nothing here writes to
 /// Linear or GitHub, and `GuideInput` carries no tokens.
 public struct GuideGenerator: Sendable {

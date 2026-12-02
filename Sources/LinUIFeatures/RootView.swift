@@ -126,7 +126,6 @@ public struct RootView: View {
                     linear: workspace.tokenStore
                 ) },
                 rules: inbox.rules,
-                triage: inbox.triage,
                 ruleSuggestions: inbox.ruleSuggestions
             )
             .environment(inbox.guides)
@@ -137,7 +136,6 @@ public struct RootView: View {
                 identity: session.sidebarIdentity,
                 controller: controller,
                 rules: inbox.rules,
-                triage: inbox.triage,
                 ruleSuggestions: inbox.ruleSuggestions
             )
             // Pull request diffs come from SamplePullRequest, not GitHub.

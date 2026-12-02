@@ -48,7 +48,7 @@ public struct GuideEngine: Sendable {
     /// and nothing is sent.
     /// - Parameters:
     ///   - sharedBackend: the backend the app already runs for these
-    ///     settings (triage's, in `AppInbox`), used as is and left running.
+    ///     settings (from `AppInbox`), used as is and left running.
     ///   - makeBackend: without a shared one, a backend made for this
     ///     generation alone and shut down afterwards.
     ///   - runs: where generations are recorded for the Agent sessions panel.

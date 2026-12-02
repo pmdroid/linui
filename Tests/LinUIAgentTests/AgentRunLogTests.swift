@@ -8,7 +8,7 @@ import Testing
 /// session list, Retry and steering, persistence and redaction (PAS-3089).
 @MainActor
 struct AgentRunLogTests {
-    private let prompt = AgentPrompt(instructions: "Triage.", outputSchema: ["type": "object"])
+    private let prompt = AgentPrompt(instructions: "Write a Guide.", outputSchema: ["type": "object"])
     private let pullRequest = PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287)
 
     private func recordingLog(store: (any AgentRunStore)? = nil, keepsDiffs: Bool = false) -> AgentRunLog {
@@ -67,7 +67,7 @@ struct AgentRunLogTests {
             Issue.record("Expected the prompt first, got \(run.transcript.entries)")
             return
         }
-        #expect(record.instructions == "Triage.")
+        #expect(record.instructions == "Write a Guide.")
         #expect(record.asksForStructuredReply)
         #expect(run.transcript.entries.dropFirst() == [
             .thought("Reading the diff."),
@@ -174,7 +174,7 @@ struct AgentRunLogTests {
 
     @Test func aStoppedRunStartsNoNewSession() async throws {
         let log = recordingLog()
-        let recorder = try #require(log.begin(.triage(notifications: 3), backend: .codexACP))
+        let recorder = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         log.cancel(recorder.id)
         let recording = RecordingAgentBackend(base: backend(ScriptedAgent()), recorder: recorder)
         await #expect(throws: AgentError.cancelled) {
@@ -188,9 +188,6 @@ struct AgentRunLogTests {
         let clock = RunClock(Date(timeIntervalSince1970: 1_800_000_000))
         let log = AgentRunLog(now: { clock.now })
         log.configure(isRecording: true, keepsDiffs: false)
-        let triage = try #require(log.begin(.triage(notifications: 8), backend: .codexACP))
-        clock.advance(6)
-        log.finish(triage.id, status: .done)
         let suggestion = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         clock.advance(11)
         log.finish(suggestion.id, status: .failed("The agent timed out."))
@@ -200,10 +197,9 @@ struct AgentRunLogTests {
         #expect(log.runs.map(\.title) == [
             "Guide · atlas-sync#1287",
             "Suggestion · atlas-sync#1287",
-            "Triage · 8 notifications",
         ])
-        #expect(log.runs.map(\.status.label) == ["Running", "Failed", "Done"])
-        #expect(log.runs.map { AgentRun.durationLabel($0.duration(now: clock.now)) } == ["24s", "11s", "6s"])
+        #expect(log.runs.map(\.status.label) == ["Running", "Failed"])
+        #expect(log.runs.map { AgentRun.durationLabel($0.duration(now: clock.now)) } == ["24s", "11s"])
         #expect(log.runs.allSatisfy { $0.backend.title == "Codex via ACP" })
         #expect(log.run(suggestion.id)?.transcript.entries.last == .notice("Failed: The agent timed out."))
         #expect(log.selectedRun?.id == guide.id)
@@ -217,7 +213,7 @@ struct AgentRunLogTests {
         let owner = FakeRunOwner()
         log.register(owner, for: AgentJob.guide(pullRequest).target)
         let first = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
-        let other = try #require(log.begin(.triage(notifications: 1), backend: .codexACP))
+        let other = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         log.selectedRunID = first.id
 
         #expect(log.canRetry(first.id))
@@ -250,14 +246,14 @@ struct AgentRunLogTests {
 
         let reply = await AgentRunLog.record(
             in: log,
-            job: .triage(notifications: 1),
+            job: .suggestion(pullRequest),
             backend: backend(agent),
             status: { _ in .done },
             work: { backend in try? await backend.startSession().prompt(prompt) }
         )
 
         #expect(reply != nil)
-        #expect(log.begin(.triage(notifications: 1), backend: .codexACP) == nil)
+        #expect(log.begin(.suggestion(pullRequest), backend: .codexACP) == nil)
         #expect(log.runs.isEmpty)
         #expect(store.load(userID: "user-1").isEmpty)
     }
@@ -265,7 +261,7 @@ struct AgentRunLogTests {
     @Test func turningTheAgentOffClearsTheListAndOnBringsBackSavedRuns() throws {
         let store = InMemoryAgentRunStore()
         let log = recordingLog(store: store)
-        let run = try #require(log.begin(.triage(notifications: 2), backend: .codexACP))
+        let run = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
         log.finish(run.id, status: .done)
 
         log.configure(isRecording: false, keepsDiffs: false)
@@ -280,8 +276,8 @@ struct AgentRunLogTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = FileAgentRunStore(directory: directory)
         let log = recordingLog(store: store)
-        for index in 0 ..< AgentRunLog.savedLimit + 3 {
-            let run = try #require(log.begin(.triage(notifications: index), backend: .codexACP))
+        for _ in 0 ..< AgentRunLog.savedLimit + 3 {
+            let run = try #require(log.begin(.suggestion(pullRequest), backend: .codexACP))
             log.finish(run.id, status: .done)
         }
         let guide = try #require(log.begin(.guide(pullRequest), backend: .codexACP))
@@ -336,7 +332,7 @@ struct AgentRunLogTests {
     }
 
     @Test func aRunSavedWhileRunningReadsAsStopped() {
-        let run = AgentRun(job: .triage(notifications: 1), backend: .codexACP, startedAt: Date())
+        let run = AgentRun(job: .suggestion(pullRequest), backend: .codexACP, startedAt: Date())
         let log = recordingLog(store: InMemoryAgentRunStore(["user-2": [run]]))
         log.claim(userID: "user-2")
         #expect(log.runs.map(\.status) == [.cancelled])

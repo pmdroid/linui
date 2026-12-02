@@ -108,7 +108,7 @@ Open `Package.swift` in Xcode and run the **LinUI** scheme, or on macOS run `mis
 
 LinUI can be signed in to several Linear workspaces at once and shows one at a time.
 
-- **Switching.** The sidebar header names the shown workspace and opens a menu of every signed-in workspace, the sample workspace, **Add Linear Workspace…** and **Manage Accounts…**. Choosing a workspace stops the poller and starts one with that workspace's token store, offline cache and inbox controller, so the inbox, projects, issue detail, replies and triage only ever see that workspace's rows. The last shown workspace is shown again at the next launch.
+- **Switching.** The sidebar header names the shown workspace and opens a menu of every signed-in workspace, the sample workspace, **Add Linear Workspace…** and **Manage Accounts…**. Choosing a workspace stops the poller and starts one with that workspace's token store, offline cache and inbox controller, so the inbox, projects, issue detail, and replies only ever see that workspace's rows. The last shown workspace is shown again at the next launch.
 - **Adding.** **Add Linear Workspace…** (header menu, or Settings › Accounts) runs the same OAuth sign-in. Linear's authorize page chooses the workspace. Signing in to a workspace that is already signed in replaces only its tokens.
 - **Signing out.** Settings › Accounts signs out of one workspace (**Sign Out…** on its row) or all of them. Signing out of one revokes its grant, deletes its Keychain entry and its cached inbox, and leaves the others signed in. Signing out of the last one, or **Sign Out of All…**, is the full sign-out below and returns to the welcome screen.
 - **Per-workspace settings.** Inbox rules, agent settings and learned mute suggestions belong to the Linear user of each workspace. Switching stashes the shown user's copy (`account.<key>.<user id>` in `UserDefaults`) and brings back the other's (`AccountStash`).
@@ -165,7 +165,7 @@ Keychain errors carry the `OSStatus` and its system message. `SystemKeychainTest
 - **General**: **Open LinUI at login** (see Menu bar), **Appearance** (System, Light or Dark; `appearance.preference`, System by default), poll intervals (see Inbox polling) and **Mark notifications as read when opened** (`inbox.autoMarkReadOnOpen`, on by default). Selecting a row then marks it read (see Inbox actions). On macOS, **Developer** turns on debug capture and Missing data badges (`debug.developerMode`, off by default) and sets what debug exports may contain (see [docs/debug-export.md](docs/debug-export.md)).
 - **Notifications**: local notifications (see Local notifications).
 - **Filters**: the inbox rules (see Inbox rules).
-- **Agent** (macOS): the inbox triage agent, off by default (see Triage agent).
+- **Agent** (macOS): enables Guides and review suggestions and is off by default (see [Review agent](#review-agent)).
 - **Experimental** (macOS): **Live windows**, off by default (see Live windows).
 - **Accounts**: every signed-in Linear workspace with its user and email, loaded with the `viewer` query by `LinearViewerClient`, **Show** to switch to it and **Sign Out…** for that workspace alone; **Add Workspace…**; and **Sign Out of All…** (see Workspaces and Tokens). Below it, the GitHub section connects GitHub or shows the connected account with its own **Sign Out…** (see GitHub sign-in).
 
@@ -187,7 +187,7 @@ Sources/LinUICore             Inbox models, bucket grouping, notification kinds,
 Sources/LinearAPI             OAuth + PKCE sign-in flow and localhost redirect listener, token store and Keychain item, inbox client and inbox action mutations, rate-limit headers, GraphQL decoders, pull-request link lookup
 Sources/GitHubAPI             GitHub device-flow sign-in and token store, pull request URL parsing and file JSON, review search client, rate-limit headers, diff loading and patch parsing, review drafts and the review submit client
 Sources/LinearGraphQL         Apple platforms only: LinearClient on Apollo iOS, plus Generated/ from codegen
-Sources/LinUIAgent            AgentBackend protocol for triage and guided-review agents, the Guide model, prompt and validator, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
+Sources/LinUIAgent            AgentBackend protocol for Guides and review suggestions, the Guide model, prompt and validator, the Agent Client Protocol (ACP) client and stdio process transport for Codex, binary lookup, per-account agent settings
 Sources/LinUIFeatures         SwiftUI welcome screen, sidebar, notification list, issue detail and Review tab, Reviews list and review pane, inbox action commands, local notifications, menu bar popover (macOS), Settings, highlighted diff rows, inline pull request review and the optional pull request window (loading, patch parser and threads live in GitHubAPI), SwiftData offline cache
 Sources/LinUI                 App entry point shared by the macOS executable and the iOS app, plus MacAppSupport.swift (menu bar, Dock), ScreenCaptureBackend.swift, LiveInputSurface.swift, LiveInputPoster.swift and LiveOverlayPanels.swift (Live windows), LinkOpener.swift (clicked links) and IOSAppSupport.swift (background refresh)
 App/Info.plist                Bundle metadata for the macOS LinUI.app
@@ -315,7 +315,7 @@ A comment or mention notification has a reply box under the notified comment, an
 **View › Agent Sessions** (⌥⌘A), the sparkle in the main window's toolbar and the menu bar popover open one floating panel with two tabs:
 
 - **Linear agents**: the sessions of agents delegated or mentioned in Linear, such as Paws, Cursor or Codex.
-- **Local agent**: Codex runs LinUI starts itself for triage, Guides and review suggestions. See [local agent runs](#local-agent-runs) for controls and transcript storage.
+- **Local agent**: Codex runs LinUI starts itself for Guides and review suggestions. See [local agent runs](#local-agent-runs) for controls and transcript storage.
 
 The panel is an `NSPanel` separate from the inbox window (`AgentSessionsPanelController`). It doesn't activate LinUI or take the keyboard unless you click into a reply or steering field. It floats above other windows until you unpin it, it can be resized, and it reopens where you left it. Escape closes it.
 
@@ -466,7 +466,7 @@ Local rules hide or archive notifications before LinUI shows them. **Settings �
 A rule matches on any mix of Linear's notification `type` (such as `issueStatusChanged`), LinUI's kind, project, Linear team, actor, bot actors, labels and how a review request reached you. Each condition that is set must match, and a condition the row has no data for doesn't match, so the row stays visible. A rule without conditions matches nothing. The inbox query loads each issue's `team` and its first 10 `labels` for this.
 
 - **Hide from inbox** (mute) is local and reversible. Muted rows leave All, the project lists, Reviews, the unread badges, the menu bar and local notifications, and move to **Muted** (below). Turning the rule off brings them back.
-- **Mute (no badges or alerts)** keeps rows listed in All and in their project, but leaves them out of every unread count, the menu bar (list and badge), local notifications and triage. It applies only when no hide or archive rule matches the row, whatever the order. It doesn't apply to GitHub Reviews rows.
+- **Mute (no badges or alerts)** keeps rows listed in All and in their project, but leaves them out of every unread count, the menu bar (list and badge), and local notifications. It applies only when no hide or archive rule matches the row, whatever the order. It doesn't apply to GitHub Reviews rows.
 - **Archive in Linear** archives each row's notification group once, with the usual undo banner. GitHub Reviews rows can't be archived in Linear, so the rule hides them instead.
 
 A rule can **end automatically** at a set time (the editor's **Ends automatically**). LinUI deletes it when the time comes, without a relaunch.
@@ -496,27 +496,16 @@ Read, snooze and archive work on muted Linear rows as anywhere else, from the to
 
 `InboxRules` saves the rules with the Linear user id under `account.inboxRules` in `UserDefaults`. Sign-out deletes them with the other account data, and a different user starts from the defaults. The model, the evaluator and the Muted list model (`InboxRule`, `InboxRuleEngine`, `MutedInbox`) are in `LinUICore/Filters` and tested on Linux.
 
-## Triage agent
+## Review agent
 
-LinUI can hand inbox triage to an AI agent. The agent only answers: it never writes to Linear or GitHub, and LinUI turns its answers into suggestions you apply or dismiss. `LinUIAgent` holds the pieces, all tested on Linux.
+LinUI uses Codex to write pull request Guides and draft review suggestions. You decide whether to apply a suggestion and submit the review.
 
 - `AgentBackend` starts a session, and `AgentSession` sends a prompt with context (`AgentPrompt`) and returns an `AgentReply`. When the prompt has an `outputSchema`, the reply is parsed as JSON (`AgentReply.structured`), with or without a Markdown fence around it. `cancel()` stops a prompt and `shutdown()` stops the backend. Failures are `AgentError` values whose descriptions read as sentences.
 - `ACPBackend` speaks the [Agent Client Protocol](https://agentclientprotocol.com) version 1 as a client: `initialize`, `session/new` (in an empty folder under the temporary directory, without MCP servers), `session/prompt` and `session/cancel`, as newline-delimited JSON-RPC. It advertises no file system or terminal capability, answers `fs/*` and `terminal/*` requests with "method not found", and rejects every `session/request_permission`. `ProcessTransport` runs the agent as a child process on macOS. iOS can't start processes, so the iPhone and iPad app has no Agent settings.
 - The default backend is [`codex-acp`](https://github.com/agentclientprotocol/codex-acp) (`npm install -g @agentclientprotocol/codex-acp`, then `codex login` once). LinUI starts it with `INITIAL_AGENT_MODE=read-only`. Apps opened from the Dock don't get the shell's `PATH`, so `AgentBinaryLocator` also looks in the Homebrew, npm, Bun, Volta, mise and nvm folders, and puts the binary's folder first in the agent's `PATH` so its `node` is found. If the binary is missing, Settings shows how to install it and the rest of LinUI works as before.
 - Claude Code over ACP, an OpenAI-compatible API and Apple's on-device model are listed in Settings as **Later**. Each one needs an `AgentBackend` and a case in `AgentBackends.make`.
 
-**Settings › Agent** turns the agent on and picks the backend, the binary path (empty means `codex-acp` from the folders above), extra arguments (split like a shell) and shows whether the binary was found. The privacy note says what the agent gets: for triage, notification text, issue titles, descriptions and comments, and linked pull request metadata; for guided review, the pull request's title, description, commit messages and diff, and the linked issue. The note is versioned (`AgentPrivacyNote.version`, now 2); when it changes, an older acknowledgement no longer counts, and Settings asks you to read the new note before the agent runs again. Codex runs on the Mac but usually sends that text on to OpenAI through your Codex, ChatGPT or API login. Turning the agent on shows the note and asks you to acknowledge it. `AgentPreferences` saves the settings with the Linear user id under `account.agent` in `UserDefaults`, so they are per account and sign-out deletes them.
-
-### Inbox triage
-
-`TriageCoordinator` (in `LinUIAgent/Triage`) runs after every poll and every rule change:
-
-- **What goes out.** It picks unread rows that no mute or archive rule hides and that the agent hasn't seen at their current revision (Linear's `updatedAt`, or `createdAt` for rows cached before LinUI asked for it). It takes the newest 40 and sends them in batches of 8 over one agent session, with 2 seconds between prompts, so a 50-row inbox is a few prompts to one process. Each notification goes as a small JSON object (`TriagePrompt.context`), with issue detail only when LinUI already has it cached. Settings › Agent lists every field from `TriagePrompt.sentFields`, so the list can't drift from the code.
-- **What comes back.** The reply schema belongs to LinUI (`TriageSchema`): `priority` (urgent, soon, later, ignore), a one-line `summary`, an optional `reason`, and up to 4 `actions` from a fixed set: `archive`, `snooze` with a `SnoozePreset`, `mark_read`, `reply` with a draft, `open_pr`, `open_issue`, `assign` (to you). Unknown actions, actions the row can't take (no linked PR, no comment to reply to) and entries without a known priority are dropped.
-- **Nothing is written by the agent.** Rows show the priority, the summary and action chips, and the detail pane shows a suggestion card. Archive, snooze, mark read and assign open a confirmation dialog and then use the same `InboxController` calls as the toolbar (assign uses `issueUpdate`). Reply only puts the draft in the composer; it is sent when you send it. Dismiss hides the suggestion, and that revision isn't triaged again.
-- **Failures are quiet.** A failed prompt marks its rows "Triage unavailable", the list banner says why and offers Retry, and triage waits 5 minutes before trying on its own. The inbox works the same with triage on, off or failing.
-- Results are kept per Linear user under `account.triage` in `UserDefaults`, so a relaunch doesn't send the same rows again and sign-out deletes them.
-- The sample workspace uses `SampleTriageBackend`, a built-in rule-of-thumb agent, so triage can be shown offline without Codex.
+**Settings › Agent** enables Guides and review suggestions and configures the backend, binary path and extra arguments. The privacy note explains what LinUI sends, including pull request diffs and linked issue details. Review suggestions also use existing reviews, review comments and CI results. Codex runs on the Mac and usually sends this data to OpenAI through your Codex, ChatGPT or API login. LinUI saves settings per Linear user under `account.agent` in `UserDefaults` and clears them on sign-out.
 
 ### Guided review
 
@@ -524,8 +513,8 @@ LinUI can hand inbox triage to an AI agent. The agent only answers: it never wri
 
 ### Local agent runs
 
-- **What is recorded.** Triage passes, Guides (Review tab and inbox row summaries) and review suggestions each become one run in `AgentRunLog`, with the job ("Guide · atlas-sync#1287"), status, duration and backend. `AgentRunLog.record` hands the job a wrapped backend, so every prompt and every ACP `session/update` lands in the run's transcript as it arrives: reply chunks (shown as Markdown), thoughts (collapsed), tool calls and their results, the plan, token or context use, and the `session/request_permission` requests LinUI refused. `AgentSession.prompt(_:events:)` delivers them as `AgentSessionEvent`s; `prompt(_:onText:)` still gets only the reply text.
-- **Controls.** Stop sends `session/cancel`, cancels the job's task and refuses it new sessions, so a Guide doesn't retry or move on to its next part. Retry runs the job again through its owner (the open review's Guide or suggestion, or triage). A steering note ("regroup tests separately") regenerates a Guide or suggestion with the note as the prompt's last item, replacing it the way Regenerate does. Copy puts the transcript on the clipboard, and Open goes to the pull request or the inbox. Nothing here writes to Linear or GitHub.
+- **What is recorded.** Guides (Review tab and inbox row summaries) and review suggestions each become one run in `AgentRunLog`, with the job ("Guide · atlas-sync#1287"), status, duration and backend. `AgentRunLog.record` hands the job a wrapped backend, so every prompt and every ACP `session/update` lands in the run's transcript as it arrives: reply chunks (shown as Markdown), thoughts (collapsed), tool calls and their results, the plan, token or context use, and the `session/request_permission` requests LinUI refused. `AgentSession.prompt(_:events:)` delivers them as `AgentSessionEvent`s; `prompt(_:onText:)` still gets only the reply text.
+- **Controls.** Stop sends `session/cancel`, cancels the job's task and refuses it new sessions, so a Guide doesn't retry or move on to its next part. Retry runs the job again through its owner (the open review's Guide or suggestion). A steering note ("regroup tests separately") regenerates a Guide or suggestion with the note as the prompt's last item, replacing it the way Regenerate does. Copy puts the transcript on the clipboard, and Open goes to the pull request or the inbox. Nothing here writes to Linear or GitHub.
 - **Privacy.** Nothing is recorded while the agent is off or its privacy note isn't acknowledged; the tab says so. The last 20 finished runs are saved per Linear user under `Application Support/<bundle id>/Account/AgentSessions`, which sign-out deletes. Before saving, `AgentLogRedaction` drops the prompt's context bodies (diff, description, comments), code fences, diff hunks and long tool output, unless Settings › Agent › **Keep diffs in saved agent session logs** is on.
 
 ## Live windows

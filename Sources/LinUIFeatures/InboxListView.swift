@@ -26,8 +26,6 @@ struct InboxListView: View {
     /// Unread rows "Mark all as read" would mark in this inbox.
     var markAllCount: Int
     var onMarkAllRead: () -> Void
-    /// Agent suggestions on the rows. Nil while the agent is off.
-    var triage: TriageControls?
 
     @FocusState private var listFocused: Bool
     @State private var lastOpen: (id: InboxItem.ID, at: Date)?
@@ -43,9 +41,6 @@ struct InboxListView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let triage, triage.coordinator.isEnabled {
-                TriageStatusBanner(coordinator: triage.coordinator)
-            }
             Divider().overlay(LinUITheme.hairline)
             if let bulk = InboxBulkSelection(selectedItems) {
                 InboxBulkBar(bulk: bulk, handlers: handlers) {
@@ -114,12 +109,6 @@ struct InboxListView: View {
             if let line = guides?.summary(for: item.id) {
                 GuideSummaryLine(text: line)
                     .padding(.leading, 55)
-            }
-            if let triage {
-                TriageRowAccessory(itemID: item.id, controls: triage)
-                    // Lines up with the row's text, past the unread dot and avatar.
-                    .padding(.leading, 55)
-                    .padding(.bottom, 4)
             }
         }
     }

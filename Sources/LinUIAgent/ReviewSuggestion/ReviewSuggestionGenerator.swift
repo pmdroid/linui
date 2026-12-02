@@ -35,7 +35,7 @@ public enum ReviewSuggestionResult: Equatable, Sendable {
 /// suggestion.
 ///
 /// It runs only while `AgentSettings.isActive` holds (the same opt-in and
-/// privacy note as triage and Guides); otherwise it returns `.agentOff`
+/// privacy note as Guides); otherwise it returns `.agentOff`
 /// without touching the backend. It only reads: nothing here can submit a
 /// review, and the input carries no tokens.
 public struct ReviewSuggestionGenerator: Sendable {

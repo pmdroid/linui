@@ -5,7 +5,7 @@ import LinUICore
 /// target Retry and steering notes go to.
 public struct AgentJob: Equatable, Hashable, Sendable, Codable {
     public enum Kind: String, Equatable, Hashable, Sendable, Codable {
-        case triage
+        case triage // Saved transcripts from older releases.
         case guide
         case suggestion
     }
@@ -30,10 +30,6 @@ public struct AgentJob: Equatable, Hashable, Sendable, Codable {
         AgentJob(kind: .suggestion, pullRequest: pullRequest)
     }
 
-    public static func triage(notifications count: Int) -> AgentJob {
-        AgentJob(kind: .triage, notificationCount: count)
-    }
-
     /// "Guide · atlas-sync#1287", "Suggestion · atlas-sync#1287",
     /// "Triage · 8 notifications".
     public var title: String {
@@ -56,7 +52,7 @@ public struct AgentJob: Equatable, Hashable, Sendable, Codable {
     }
 
     /// Who handles Retry and steering for this job: one per kind and pull
-    /// request (all triage runs share one).
+    /// request.
     public var target: Target {
         Target(kind: kind, pullRequest: pullRequest)
     }
@@ -97,7 +93,7 @@ public enum AgentRunStatus: Equatable, Sendable, Codable {
     }
 }
 
-/// One agent run: a triage pass, a Guide or a review suggestion, with every
+/// One agent run with every
 /// prompt it took (corrections and parts included) in one transcript.
 public struct AgentRun: Equatable, Sendable, Codable, Identifiable {
     public var id: UUID

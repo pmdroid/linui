@@ -2,7 +2,7 @@ import Foundation
 @testable import LinUIAgent
 import Testing
 
-/// An in-process backend: what triage tests (and the sample workspace) use
+/// An in-process backend for agent tests
 /// instead of a real agent.
 actor FakeBackend: AgentBackend {
     nonisolated let kind = AgentBackendKind.codexACP

@@ -5,6 +5,8 @@ import LinearAPI
 import LinUICore
 import Testing
 
+private let guideSummaryEpoch = Date(timeIntervalSince1970: 1_800_000_000)
+
 /// pmdroid/linui#7's head commit in `github-pr7-pull.json`.
 let pullRequest7Head = "afffedb0ae5465f26a83ecf7908225f602fd321f"
 
@@ -151,8 +153,8 @@ struct GuideSummaryHarness {
         let source = try FakeGuideSource()
         let inbox = try InboxController(
             items: items ?? GuideSummaryFixtures.items(),
-            actions: RecordingInboxActions(),
-            now: { triageEpoch }
+            actions: SampleInbox(),
+            now: { guideSummaryEpoch }
         )
         let guides = GuideSummaryCoordinator(
             inbox: inbox,
@@ -160,7 +162,7 @@ struct GuideSummaryHarness {
             source: source,
             generator: GuideGenerator(settings: settings, backend: backend),
             headCheckInterval: headCheckInterval,
-            now: { triageEpoch }
+            now: { guideSummaryEpoch }
         )
         let issue = try GuideSummaryFixtures.issue()
         guides.issueDetails = { id in

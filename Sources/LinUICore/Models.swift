@@ -229,7 +229,7 @@ public struct InboxItem: Equatable, Sendable, Identifiable, Codable {
         readAt == nil
     }
 
-    /// The version of the row triage looks at: `updatedAt`, or `createdAt`
+    /// The version of the row: `updatedAt`, or `createdAt`
     /// when Linear's `updatedAt` isn't known.
     public var revision: Date {
         updatedAt ?? createdAt

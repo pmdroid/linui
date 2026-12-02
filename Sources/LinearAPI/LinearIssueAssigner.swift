@@ -4,8 +4,7 @@ import LinUICore
     import FoundationNetworking
 #endif
 
-/// Assigns an issue with Linear's `issueUpdate` mutation. LinUI calls it only
-/// when the user confirms a triage suggestion's "Assign to me".
+/// Assigns an issue with Linear's `issueUpdate` mutation.
 ///
 /// Pass an `AuthorizedTransport` so requests carry the bearer token.
 public struct LinearIssueAssigner: IssueAssigning {
