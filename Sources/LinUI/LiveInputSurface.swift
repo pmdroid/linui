@@ -6,12 +6,15 @@
 
     extension LiveInputLayer {
         /// The AppKit view laid over every live picture.
-        static let appKit = LiveInputLayer(copyDiagnostics: { text in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        }) { context in
-            AnyView(LiveInputSurface(context: context))
-        }
+        static let appKit = LiveInputLayer(
+            copyDiagnostics: { text in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            },
+            { context in
+                AnyView(LiveInputSurface(context: context))
+            }
+        )
     }
 
     /// Takes clicks, drags, scrolls, pinches and keys over a live picture and

@@ -69,11 +69,15 @@
                 .flatMap(LiveInputTier.init(rawValue:)) ?? .auto
             var globalPoint: CGPoint?
             let decision = LiveInputRouter.route(selection, through: [
-                .init(id: .hid, canHandle: { event.windowPoint == nil ? "missing-window-point" : nil }) {
-                    self.prepareWindow(target)
-                    defer { Self.restoreFocus() }
-                    return self.postHID(event, to: target, globalPoint: &globalPoint)
-                },
+                .init(
+                    id: .hid,
+                    canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
+                    post: {
+                        self.prepareWindow(target)
+                        defer { Self.restoreFocus() }
+                        return self.postHID(event, to: target, globalPoint: &globalPoint)
+                    }
+                ),
             ])
             let record: @MainActor @Sendable () -> Void = { [globalPoint] in
                 LiveInputTrace.shared.record(
