@@ -17,19 +17,22 @@ public enum SampleReviewSuggestion {
     }
 
     public static let json: JSONValue = [
-        "verdict": "approve",
         "confidence": "high",
-        "rationale": "Clean swap to clock ordering; the concurrent path merges instead of dropping an edit.",
+        "rationale": "The concurrent path merges both edits. One question remains about the retry limit.",
         "body": .string(body),
         "comments": [
             [
                 "path": "Sources/Sync/ConflictResolver.swift",
+                "severity": "nit",
+                "summary": "Explain why equal clocks take the concurrent path.",
                 "line": 47,
                 "side": "RIGHT",
                 "body": "Equal clocks still go through .concurrent; a one-line comment would help the next reader.",
             ],
             [
                 "path": "Sources/Sync/ConflictResolver.swift",
+                "severity": "question",
+                "summary": "Is the increase to five retries intentional?",
                 "line": 97,
                 "side": "RIGHT",
                 "body": "maxRetries goes from 3 to 5 here. Intended? It isn't in the description.",
@@ -38,5 +41,5 @@ public enum SampleReviewSuggestion {
     ]
 
     private static let body = "Looks right. Concurrent clocks now merge instead of one side winning, which is "
-        + "what ARC-482 asks for. Approving."
+        + "what ARC-482 asks for. Is the increase to five retries intentional?"
 }

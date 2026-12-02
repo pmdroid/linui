@@ -3,14 +3,12 @@ import GitHubAPI
 
 /// Everything a review suggestion is made from: what the Review pane already
 /// loaded (the diff, with existing reviews and review threads), the commits,
-/// the linked Linear issue, the Guide when there is one for this head, and
+/// the linked Linear issue and
 /// the head commit's CI checks (`diff.checks`). It holds no credentials.
 public struct ReviewSuggestionInput: Equatable, Sendable {
     public var diff: PullRequestDiff
     public var commits: [PullRequestCommit]
     public var issue: GuideLinkedIssue?
-    /// The Guide made for this head, if one is stored or was just made.
-    public var guide: Guide?
     /// The reviewer's note from the Agent sessions panel ("make the review
     /// shorter"), sent last in the prompt.
     public var steering: String?
@@ -19,19 +17,17 @@ public struct ReviewSuggestionInput: Equatable, Sendable {
         diff: PullRequestDiff,
         commits: [PullRequestCommit] = [],
         issue: GuideLinkedIssue? = nil,
-        guide: Guide? = nil,
         steering: String? = nil
     ) {
         self.diff = diff
         self.commits = commits
         self.issue = issue
-        self.guide = guide
         self.steering = steering
     }
 }
 
 /// Builds the review suggestion prompt: instructions, the pull request,
-/// linked issue, commits, CI checks, the Guide, existing reviews and review
+/// linked issue, commits, CI checks, existing reviews and review
 /// threads, then every changed file with its patch numbered by line, so an
 /// inline comment can name a line the diff shows.
 public enum ReviewSuggestionPrompt {
@@ -49,19 +45,20 @@ public enum ReviewSuggestionPrompt {
     You review a GitHub pull request for LinUI and suggest what the reviewer should do with it. You \
     never submit anything: the reviewer reads your suggestion, edits it, and presses the button.
 
-    Decide a verdict:
-    - approve: the change does what it says, nothing blocking stands out, and checks pass or are \
-    unrelated.
-    - request_changes: there is a concrete problem that must be fixed before merging, such as a bug, \
-    a missing piece the linked issue asks for, or a failing check this change causes.
-    - comment: there are questions or non-blocking notes, or you can't tell enough to approve.
-    - none: you have nothing useful to say, for example when the patches are left out.
+    Assign each inline comment a severity:
+    - blocking: a concrete problem that must be fixed before merging.
+    - should_fix: an actionable improvement that can follow without blocking the merge.
+    - question: a request for clarification, including when you lack enough context.
+    - nit: a minor or optional improvement.
+    Include a short one-line summary for each comment and put its full explanation in its body.
+    LinUI derives the action: request changes for a blocking comment, comment for any other comments, \
+    and approve when there are no comments.
     confidence says how sure you are. rationale is one line (under 200 characters) on why.
 
     body is the review summary, written as the reviewer, in the first person: concise and direct, \
     one to four sentences, plain Markdown, no greeting, no praise padding, no emojis, no headings, \
-    no restating the pull request. It must fit the verdict: an approval can be one sentence; a \
-    request for changes says what to change. Use an empty body for none.
+    no restating the pull request. An approval can be one sentence. A \
+    request for changes says what to change.
 
     comments are optional inline comments, at most \(ReviewSuggestionSchema.maxComments), only where a \
     specific line deserves one. Each names the file's path exactly as given and a line from its \
@@ -76,10 +73,9 @@ public enum ReviewSuggestionPrompt {
 
     /// What a review suggestion prompt carries, for docs and Settings.
     public static let sentFields: [String] = [
-        "Everything a Guide prompt sends: the pull request's title, description, branches and line counts, "
+        "The pull request's title, description, branches and line counts, "
             + "the linked issue, commit messages and the diff (here numbered by line, up to "
             + "\(filePatchLimit) characters per file and \(totalPatchBudget) per prompt).",
-        "The Guide for the same commit, when there is one: its overview, sections and risk notes.",
         "The head commit's CI check names and results.",
         "Existing reviews (author, verdict, first \(reviewBodyLimit) characters) and review comments "
             + "(file, line, author, first \(threadCommentLimit) characters), up to \(maxReviews) reviews "
@@ -103,9 +99,6 @@ public enum ReviewSuggestionPrompt {
         // Nil when the commit has no check runs or they couldn't be read.
         if let checks = input.diff.checks {
             context.append(AgentContextItem(title: "CI checks", body: checksText(checks)))
-        }
-        if let guide = input.guide {
-            context.append(AgentContextItem(title: "Guide", body: GuidePrompt.encode(guideSummary(guide))))
         }
         if let reviews = reviewsText(input.diff) {
             context.append(AgentContextItem(title: "Existing reviews", body: reviews))
@@ -164,21 +157,6 @@ public enum ReviewSuggestionPrompt {
     static func checksText(_ checks: PullRequestChecks) -> String {
         "\(checks.label): \(checks.passed) passed, \(checks.failed) failed, \(checks.pending) still running, "
             + "of \(checks.total) check runs on the head commit."
-    }
-
-    static func guideSummary(_ guide: Guide) -> JSONValue {
-        [
-            "overview": .string(guide.overview),
-            "sections": .array(guide.sections.map { section in
-                [
-                    "kind": .string(section.kind.rawValue),
-                    "title": .string(section.title),
-                    "explanation": .string(section.explanation),
-                    "files": .array(section.files.map { .string($0.path) }),
-                ]
-            }),
-            "risks": .array(guide.risks.map { .string($0.note) }),
-        ]
     }
 
     static func reviewsText(_ diff: PullRequestDiff) -> String? {

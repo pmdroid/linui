@@ -4,20 +4,7 @@ import Observation
 
 /// The review suggestion card's state for one pull request review.
 ///
-/// The pane calls `update(diff:settings:guide:waitForGuide:)` when the diff
-/// loads, the agent settings change, or the Guide settles. While the agent
-/// is on, it reads the suggestion stored for the loaded head
-/// (`GuideStore.suggestion(for:)`, next to the Guide) and, without one,
-/// asks the engine for one, once per head; Regenerate asks again and
-/// replaces the stored one. A suggestion is only ever shown for the head it
-/// was made for: a new push hides it until there is one for the new head.
-/// With the agent off nothing is read or sent and no card shows.
-///
-/// It fills in the composer, and never submits: `apply()` puts the body in
-/// the summary and highlights the verdict's button, and accepting an inline
-/// comment adds it as a pending draft. Only the review bar's buttons call
-/// `PullRequestReviewComposer.submit`. A suggestion that arrives while the
-/// composer is empty is applied once per head on its own.
+/// Looks up cached suggestions when the review opens. Generation starts on request.
 @MainActor
 @Observable
 public final class ReviewSuggestionModel {
@@ -52,20 +39,17 @@ public final class ReviewSuggestionModel {
     public let engine: ReviewSuggestionEngine
     public var linkedIssue: GuideLinkedIssue?
     /// Called after a suggestion is stored, so inbox rows can show its icon.
-    @ObservationIgnored public var onSaved: @MainActor (GuideCacheKey) -> Void = { _ in }
+    @ObservationIgnored public var onSaved: @MainActor (ReviewSuggestionCacheKey) -> Void = { _ in }
 
     @ObservationIgnored private let composer: PullRequestReviewComposer?
-    @ObservationIgnored private let store: (any GuideStore)?
+    @ObservationIgnored private let store: (any ReviewSuggestionStore)?
     @ObservationIgnored private let loadContext: @Sendable (PullRequestRef, String?) async
         -> ReviewSuggestionContext
     @ObservationIgnored private let marks: ReviewSuggestionApplyMarks?
     private var diff: PullRequestDiff?
     @ObservationIgnored private var settings = AgentSettings()
-    @ObservationIgnored private var guide: Guide?
-    @ObservationIgnored private var waitForGuide = false
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var failedHead: String??
     @ObservationIgnored private var lookedUpHead: String??
     @ObservationIgnored private var isLookingUp = false
     @ObservationIgnored private var lookupToken = 0
@@ -75,7 +59,7 @@ public final class ReviewSuggestionModel {
     /// - Parameters:
     ///   - composer: the review's pending drafts, which `apply()` and
     ///     accepted comments fill in. Nil leaves them alone (previews).
-    ///   - store: where suggestions are kept next to Guides. Nil keeps
+    ///   - store: where suggestions are cached. Nil keeps
     ///     nothing (the sample workspace).
     ///   - marks: where "already filled in for this head" is kept. Nil
     ///     remembers it for this model only.
@@ -83,7 +67,7 @@ public final class ReviewSuggestionModel {
         engine: ReviewSuggestionEngine,
         composer: PullRequestReviewComposer?,
         linkedIssue: GuideLinkedIssue? = nil,
-        store: (any GuideStore)? = nil,
+        store: (any ReviewSuggestionStore)? = nil,
         marks: ReviewSuggestionApplyMarks? = nil,
         loadContext: @escaping @Sendable (PullRequestRef, String?) async
             -> ReviewSuggestionContext = { _, _ in
@@ -106,7 +90,7 @@ public final class ReviewSuggestionModel {
         isGenerating || isLookingUp
     }
 
-    /// Whether Regenerate would run: there is a diff and the agent is on.
+    /// Whether Ask Codex or Regenerate would run: there is a diff and the agent is on.
     public var canRegenerate: Bool {
         diff != nil && engine.offReason(settings) == nil && !isBusy
     }
@@ -114,6 +98,10 @@ public final class ReviewSuggestionModel {
     /// The suggestion's comments that weren't dismissed, with their state.
     public var visibleComments: [SuggestedReviewComment] {
         suggestion?.comments.filter { state(of: $0.id) != .dismissed } ?? []
+    }
+
+    public var visibleSections: [ReviewSuggestionSection] {
+        ReviewSuggestionSection.grouped(visibleComments, fileOrder: diff?.files.map(\.id) ?? [])
     }
 
     /// A comment's state. An accepted comment whose draft was discarded
@@ -138,30 +126,26 @@ public final class ReviewSuggestionModel {
         return suggestion?.comments.first { $0.id == id }?.body ?? ""
     }
 
-    /// Follows the loaded diff, the agent settings and the Guide.
-    /// - Parameters:
-    ///   - guide: the Guide for the loaded head, sent with the prompt.
-    ///   - waitForGuide: true while the Guide is being looked up or made, so
-    ///     the suggestion can use it.
-    public func update(
-        diff newDiff: PullRequestDiff?,
-        settings newSettings: AgentSettings,
-        guide newGuide: Guide? = nil,
-        waitForGuide newWait: Bool = false
-    ) {
+    /// Looks up a suggestion for the loaded head without starting an agent run.
+    public func update(diff newDiff: PullRequestDiff?, settings newSettings: AgentSettings) {
         settings = newSettings
-        guide = newGuide
-        waitForGuide = newWait
         guard let newDiff else {
+            cancel()
+            lookupToken += 1
+            isLookingUp = false
+            lookedUpHead = nil
+            diff = nil
+            clearSuggestion()
             phase = .waitingForDiff
             return
         }
         if diff != newDiff {
-            if diff?.metadata.headSHA != newDiff.metadata.headSHA {
+            if diff?.ref != newDiff.ref || !Self.sameHead(diff?.metadata.headSHA, newDiff.metadata.headSHA) {
                 // A new push: the old head's suggestion no longer applies.
                 cancel()
+                lookedUpHead = nil
                 clearSuggestion()
-                failedHead = nil
+                phase = .idle
             }
             diff = newDiff
             engine.runs?.register(self, for: AgentJob.suggestion(newDiff.ref.key).target)
@@ -174,7 +158,7 @@ public final class ReviewSuggestionModel {
     /// - Parameter steering: the reviewer's note from the Agent sessions
     ///   panel, sent with the prompt.
     public func regenerate(steering: String? = nil) {
-        guard let diff, engine.offReason(settings) == nil else {
+        guard let diff, engine.offReason(settings) == nil, !isLookingUp else {
             return
         }
         cancel()
@@ -203,10 +187,10 @@ public final class ReviewSuggestionModel {
     /// button. A summary the user wrote is kept, with the body after it.
     /// Never submits.
     public func apply() {
-        guard let composer, let suggestion, let verdict = suggestion.verdict else {
+        guard let composer, let suggestion else {
             return
         }
-        composer.preferredEvent = verdict.event
+        composer.preferredEvent = suggestion.verdict.event
         let current = composer.draft.trimmedSummary
         if current.isEmpty {
             composer.summary = suggestion.body
@@ -257,7 +241,7 @@ public final class ReviewSuggestionModel {
 
     /// Fills in an untouched composer once per head.
     private func applyIfUntouched() {
-        guard let composer, let head = suggestionHead, suggestion?.isUseful == true,
+        guard let composer, let head = suggestionHead, suggestion != nil,
               composer.draft.isEmpty, composer.preferredEvent == nil, !composer.isSubmitting,
               appliedHead != head, marks?.appliedHead(for: composer.ref) != head
         else {
@@ -297,14 +281,10 @@ public final class ReviewSuggestionModel {
             phase = .lookingUp
             return
         }
-        if case .failed = phase, failedHead == .some(head) {
+        if case .failed = phase {
             return
         }
-        if waitForGuide {
-            phase = .idle
-            return
-        }
-        start(diff)
+        phase = .idle
     }
 
     private func lookUp(_ diff: PullRequestDiff) {
@@ -317,7 +297,7 @@ public final class ReviewSuggestionModel {
             return
         }
         isLookingUp = true
-        let key = GuideCacheKey.suggestion(pullRequest: diff.ref.key, headSHA: head)
+        let key = ReviewSuggestionCacheKey(pullRequest: diff.ref.key, headSHA: head)
         Task {
             let found = await store.suggestion(for: key)
             self.finishLookUp(found, token: token)
@@ -344,17 +324,18 @@ public final class ReviewSuggestionModel {
         let engine = engine
         let store = store
         let loadContext = loadContext
-        let input = ReviewSuggestionInput(diff: diff, issue: linkedIssue, guide: guide, steering: steering)
-        failedHead = nil
+        let input = ReviewSuggestionInput(diff: diff, issue: linkedIssue, steering: steering)
         phase = .generating
         task = Task {
             let context = await loadContext(diff.ref, diff.metadata.headSHA)
+            guard !Task.isCancelled else { return }
             var full = input
             full.commits = context.commits
             let result = await engine.run(full, settings)
-            var savedKey: GuideCacheKey?
+            guard !Task.isCancelled else { return }
+            var savedKey: ReviewSuggestionCacheKey?
             if case let .ready(suggestion) = result, let store, let head = diff.metadata.headSHA {
-                let key = GuideCacheKey.suggestion(pullRequest: diff.ref.key, headSHA: head)
+                let key = ReviewSuggestionCacheKey(pullRequest: diff.ref.key, headSHA: head)
                 await store.saveSuggestion(suggestion, for: key)
                 savedKey = key
             }
@@ -366,7 +347,7 @@ public final class ReviewSuggestionModel {
         _ result: ReviewSuggestionResult,
         for madeFor: PullRequestDiff,
         token: Int,
-        savedKey: GuideCacheKey?
+        savedKey: ReviewSuggestionCacheKey?
     ) {
         if let savedKey {
             onSaved(savedKey)
@@ -385,7 +366,6 @@ public final class ReviewSuggestionModel {
         case let .agentOff(reason):
             phase = .agentOff(reason)
         case let .failed(failure):
-            failedHead = .some(madeFor.metadata.headSHA)
             phase = .failed(failure)
         }
         if !isCurrent {
@@ -394,6 +374,9 @@ public final class ReviewSuggestionModel {
     }
 
     private func install(_ made: ReviewSuggestion, head: String?, cached: Bool) {
+        if let composer, let previous = suggestion, composer.preferredEvent == previous.verdict.event {
+            composer.preferredEvent = made.verdict.event
+        }
         suggestion = made
         suggestionHead = head
         isCached = cached

@@ -11,18 +11,30 @@ import Testing
 struct ReviewSuggestionBadgeTests {
     private let rationale = "Clean swap to clock ordering; tests cover the equal-clock path."
 
-    private func suggestion(_ verdict: ReviewVerdict?) -> ReviewSuggestion {
-        ReviewSuggestion(verdict: verdict, confidence: .high, rationale: rationale, body: "Approving.")
+    private func suggestion(_ verdict: ReviewVerdict) -> ReviewSuggestion {
+        let comments = verdict == .approve ? [] : [SuggestedReviewComment(
+            id: 0,
+            path: "Sources/Sync/ConflictResolver.swift",
+            anchor: PatchAnchor(side: .right, line: 47),
+            body: "Check the equal-clock path.",
+            severity: verdict == .requestChanges ? .blocking : .question
+        )]
+        return ReviewSuggestion(
+            confidence: .high,
+            rationale: rationale,
+            body: "Review summary.",
+            comments: comments
+        )
     }
 
     private func store(
-        _ verdict: ReviewVerdict?,
+        _ verdict: ReviewVerdict,
         head: String = pullRequest7Head
-    ) async -> InMemoryGuideStore {
-        let store = InMemoryGuideStore()
+    ) async -> InMemoryReviewSuggestionStore {
+        let store = InMemoryReviewSuggestionStore()
         await store.saveSuggestion(
             suggestion(verdict),
-            for: .suggestion(pullRequest: GuideSummaryFixtures.pullRequest7, headSHA: head)
+            for: ReviewSuggestionCacheKey(pullRequest: GuideSummaryFixtures.pullRequest7, headSHA: head)
         )
         return store
     }
@@ -36,7 +48,7 @@ struct ReviewSuggestionBadgeTests {
         verdict: ReviewVerdict,
         symbol: String
     ) async throws {
-        let harness = try await GuideSummaryHarness(store: store(verdict))
+        let harness = try await GuideSummaryHarness(suggestionStore: store(verdict))
 
         await harness.evaluate()
 
@@ -51,7 +63,7 @@ struct ReviewSuggestionBadgeTests {
     }
 
     @Test func aSuggestionForAnOlderHeadShowsNoIcon() async throws {
-        let harness = try await GuideSummaryHarness(store: store(.approve, head: "0ld0ld0"))
+        let harness = try await GuideSummaryHarness(suggestionStore: store(.approve, head: "0ld0ld0"))
 
         await harness.evaluate()
 
@@ -59,7 +71,7 @@ struct ReviewSuggestionBadgeTests {
     }
 
     @Test func aNewPushRemovesTheIcon() async throws {
-        let harness = try await GuideSummaryHarness(store: store(.approve), headCheckInterval: 0)
+        let harness = try await GuideSummaryHarness(suggestionStore: store(.approve), headCheckInterval: 0)
         await harness.evaluate()
         #expect(harness.guides.badge(for: GuideSummaryFixtures.pullRequestRowID) != nil)
 
@@ -69,21 +81,13 @@ struct ReviewSuggestionBadgeTests {
         #expect(harness.guides.badge(for: GuideSummaryFixtures.pullRequestRowID) == nil)
     }
 
-    @Test func nothingUsefulToSayShowsNoIcon() async throws {
-        let harness = try await GuideSummaryHarness(store: store(nil))
-
-        await harness.evaluate()
-
-        #expect(harness.guides.badges.isEmpty)
-    }
-
     @Test func withTheAgentOffNoRowHasAnIcon() async throws {
         let off = AgentSettings(
             backend: .codexACP,
             isEnabled: false,
             acknowledgedPrivacyNote: AgentPrivacyNote.version
         )
-        let harness = try await GuideSummaryHarness(settings: off, store: store(.approve))
+        let harness = try await GuideSummaryHarness(settings: off, suggestionStore: store(.approve))
 
         await harness.evaluate()
 
@@ -92,7 +96,7 @@ struct ReviewSuggestionBadgeTests {
     }
 
     @Test func turningTheAgentOffClearsTheIcons() async throws {
-        let harness = try await GuideSummaryHarness(store: store(.approve))
+        let harness = try await GuideSummaryHarness(suggestionStore: store(.approve))
         await harness.evaluate()
         #expect(!harness.guides.badges.isEmpty)
 
@@ -102,14 +106,14 @@ struct ReviewSuggestionBadgeTests {
     }
 
     @Test func aSuggestionSavedInTheReviewPaneShowsAtOnce() async throws {
-        let store = InMemoryGuideStore()
-        let harness = try GuideSummaryHarness(store: store)
+        let store = InMemoryReviewSuggestionStore()
+        let harness = try GuideSummaryHarness(suggestionStore: store)
         await harness.evaluate()
         #expect(harness.guides.badges.isEmpty)
 
         // The Review pane loaded a newer head than the inbox last checked.
         await harness.source.setHead("c0ffee0")
-        let key = GuideCacheKey.suggestion(pullRequest: GuideSummaryFixtures.pullRequest7, headSHA: "c0ffee0")
+        let key = ReviewSuggestionCacheKey(pullRequest: GuideSummaryFixtures.pullRequest7, headSHA: "c0ffee0")
         await store.saveSuggestion(suggestion(.requestChanges), for: key)
         harness.guides.suggestionSaved(for: key)
         await harness.guides.waitUntilIdle()

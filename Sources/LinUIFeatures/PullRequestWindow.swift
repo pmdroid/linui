@@ -80,22 +80,10 @@ struct InlinePullRequestReview: View {
     }
 }
 
-/// The review model, draft composer and Guide for one pull request: the
-/// sample pull request and its fixture Guide in the sample workspace, GitHub
-/// and the agent from Settings › Agent otherwise.
-///
-/// Live Guides are read from and saved to `AppInbox.guideStore`, where the
-/// inbox's Guide summaries keep theirs, so both show one Guide per push and
-/// it survives a restart. They run on the agent backend `AppInbox` already
-/// runs for inbox Guide summaries, when there is one for the current settings.
-///
-/// The review suggestion (PAS-3082) is stored next to the Guide in the same
-/// store and made on the same backend. It fills in `composer` only; the
-/// review bar's buttons are the only thing that submits.
+/// The diff, draft composer, and Codex suggestion for one pull request.
 struct PullRequestReviewSession {
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
-    var guide: ReviewGuideModel
     var suggestion: ReviewSuggestionModel
 
     @MainActor
@@ -113,7 +101,6 @@ struct PullRequestReviewSession {
         if request.usesSampleData {
             model = PullRequestReviewModel(ref: request.ref) { try await SamplePullRequest.load($0) }
             submitter = SampleReviewSubmitter()
-            guide = ReviewGuideModel(engine: .sample(), linkedIssue: linkedIssue)
             suggestionEngine = .sample()
         } else if let github {
             let transport = GitHubAuthorizedTransport(
@@ -123,15 +110,6 @@ struct PullRequestReviewSession {
             let client = PullRequestDiffClient(transport: transport)
             model = PullRequestReviewModel(ref: request.ref, client: client)
             submitter = PullRequestReviewClient(transport: transport)
-            guide = ReviewGuideModel(
-                engine: .agent(sharedBackend: { [weak inbox] settings in
-                    inbox?.sharedAgentBackend(for: settings)
-                }, runs: inbox?.agentRuns),
-                linkedIssue: linkedIssue,
-                store: inbox?.guideStore,
-                // The Guide is made without commits when they don't load.
-                loadCommits: { ref in await (try? client.commits(ref)) ?? [] }
-            )
             suggestionEngine = .agent(sharedBackend: { [weak inbox] settings in
                 inbox?.sharedAgentBackend(for: settings)
             }, runs: inbox?.agentRuns)
@@ -144,14 +122,13 @@ struct PullRequestReviewSession {
             // Previews only: the app always provides the connection.
             model = PullRequestReviewModel(ref: request.ref) { _ in throw PullRequestLoadError.notConnected }
             submitter = SampleReviewSubmitter()
-            guide = ReviewGuideModel(engine: .agent(), linkedIssue: linkedIssue)
         }
         composer = PullRequestReviewComposer(ref: request.ref, submitter: submitter)
         suggestion = ReviewSuggestionModel(
             engine: suggestionEngine,
             composer: composer,
             linkedIssue: linkedIssue,
-            store: inbox?.guideStore,
+            store: inbox?.reviewSuggestionStore,
             marks: ReviewSuggestionApplyMarks(),
             loadContext: loadContext
         )
@@ -174,11 +151,9 @@ struct PullRequestReviewScreen: View {
     /// Pending review drafts. They are saved per pull request, so a reopened
     /// review, or a restarted app, picks them up again.
     @State private var composer: PullRequestReviewComposer
-    @State private var guide: ReviewGuideModel
     @State private var suggestion: ReviewSuggestionModel
 
-    /// - Parameter inbox: the app's inbox, whose Guide store and agent
-    ///   backend the Guide shares. Nil in previews.
+    /// - Parameter inbox: The account’s suggestion cache and shared agent backend.
     init(
         request: PullRequestWindowRequest,
         github: GitHubConnection?,
@@ -197,7 +172,6 @@ struct PullRequestReviewScreen: View {
         )
         _model = State(initialValue: session.model)
         _composer = State(initialValue: session.composer)
-        _guide = State(initialValue: session.guide)
         _suggestion = State(initialValue: session.suggestion)
     }
 
@@ -213,7 +187,6 @@ struct PullRequestReviewScreen: View {
         PullRequestDiffPane(
             model: model,
             composer: composer,
-            guide: guide,
             suggestion: suggestion,
             isSample: request.usesSampleData,
             github: request.usesSampleData ? nil : github,
@@ -226,7 +199,6 @@ struct PullRequestReviewScreen: View {
             await model.load()
         }
         .onDisappear {
-            guide.cancel()
             suggestion.cancel()
         }
         // Connecting GitHub from the prompt loads the pull request.

@@ -21,8 +21,7 @@ public enum ReviewSuggestionFailure: Error, Equatable, Sendable {
 public enum ReviewSuggestionResult: Equatable, Sendable {
     /// Nothing was sent: the agent is off.
     case agentOff(GuideAgentOffReason)
-    /// A validated suggestion. Its verdict is nil when the agent had
-    /// nothing useful to say.
+    /// A validated suggestion.
     case ready(ReviewSuggestion)
     case failed(ReviewSuggestionFailure)
 }
@@ -96,7 +95,10 @@ public struct ReviewSuggestionGenerator: Sendable {
             let reply: AgentReply
             do {
                 reply = try await session.prompt(prompt)
-            } catch AgentError.invalidOutput {
+            } catch let AgentError.invalidOutput(text) {
+                if let recovered = ReviewSuggestionValidator.recover(text, files: input.diff.files) {
+                    return .ready(recovered)
+                }
                 lastProblems = [.notAnObject]
                 prompt = ReviewSuggestionPrompt.correction(lastProblems)
                 continue
@@ -104,7 +106,12 @@ public struct ReviewSuggestionGenerator: Sendable {
                 return .failed(.agent(Self.agentError(error)))
             }
             do throws(ReviewSuggestionValidationError) {
-                guard let structured = reply.structured else {
+                guard let structured = reply.structured ?? StructuredOutput.parse(reply.text) else {
+                    if let recovered = ReviewSuggestionValidator
+                        .recover(reply.text, files: input.diff.files)
+                    {
+                        return .ready(recovered)
+                    }
                     throw ReviewSuggestionValidationError(problems: [.notAnObject])
                 }
                 return try .ready(ReviewSuggestionValidator.validate(structured, diff: input.diff))
@@ -156,7 +163,7 @@ public struct ReviewSuggestionEngine: Sendable {
         ReviewSuggestionEngine(isSample: true, offReason: { _ in nil }, run: { input, _ in
             try? await Task.sleep(for: delay)
             guard let suggestion = SampleReviewSuggestion.suggestion(for: input.diff) else {
-                return .ready(ReviewSuggestion(verdict: nil, confidence: .low, rationale: "", body: ""))
+                return .ready(ReviewSuggestion(confidence: .low, rationale: "", body: ""))
             }
             return .ready(suggestion)
         })

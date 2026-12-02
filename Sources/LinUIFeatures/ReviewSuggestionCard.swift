@@ -3,7 +3,7 @@ import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// The review suggestion above the Guide or diff: the verdict, confidence
+/// The review suggestion above the diff: the verdict, confidence
 /// and rationale, the drafted review, and inline comments to accept, edit
 /// or dismiss, with Apply and Regenerate.
 ///
@@ -15,26 +15,15 @@ import SwiftUI
 struct ReviewSuggestionCard: View {
     var model: ReviewSuggestionModel
     var composer: PullRequestReviewComposer
+    var showInDiff: (SuggestedReviewComment) -> Void
 
     var body: some View {
         switch model.phase {
-        case .waitingForDiff, .agentOff:
+        case .waitingForDiff, .agentOff, .lookingUp, .idle:
             EmptyView()
-        case .lookingUp, .generating:
-            statusLine {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Drafting a review suggestion…")
-                    .foregroundStyle(.secondary)
-            }
-        case .idle:
-            if model.suggestion == nil {
-                statusLine {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("A review suggestion follows once the guide is ready.")
-                        .foregroundStyle(.secondary)
-                }
+        case .generating, .ready:
+            if let suggestion = model.suggestion {
+                card(suggestion)
             }
         case let .failed(failure):
             statusLine {
@@ -50,14 +39,6 @@ struct ReviewSuggestionCard: View {
                     model.regenerate()
                 }
                 .disabled(!model.canRegenerate)
-            }
-        case .ready:
-            if let suggestion = model.suggestion {
-                if suggestion.verdict == nil {
-                    emptyLine(suggestion)
-                } else {
-                    card(suggestion)
-                }
             }
         }
     }
@@ -78,45 +59,32 @@ struct ReviewSuggestionCard: View {
         }
     }
 
-    /// The agent had nothing useful to say: no verdict, nothing filled in.
-    private func emptyLine(_ suggestion: ReviewSuggestion) -> some View {
-        statusLine {
-            Image(systemName: "sparkles")
-                .foregroundStyle(.secondary)
-            Text(suggestion.rationale.isEmpty
-                ? "No review suggestion for this commit."
-                : "No review suggestion: \(suggestion.rationale)")
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            regenerateButton
-        }
-    }
-
     // MARK: Card
 
     private func card(_ suggestion: ReviewSuggestion) -> some View {
-        let tint = suggestion.verdict?.tint ?? LinUITheme.accent
+        let tint = suggestion.verdict.tint
         return VStack(alignment: .leading, spacing: 8) {
             header(suggestion, tint: tint)
             Text(suggestion.rationale)
                 .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .help(suggestion.rationale)
                 .textSelection(.enabled)
             if !isApplied(suggestion) {
                 draftPreview(suggestion)
             }
-            let comments = model.visibleComments
-            if !comments.isEmpty {
+            let sections = model.visibleSections
+            if !sections.isEmpty {
                 ScrollView {
                     VStack(spacing: 6) {
-                        ForEach(comments) { comment in
-                            SuggestedCommentRow(comment: comment, model: model)
+                        ForEach(sections) { section in
+                            SuggestedCommentSection(section: section, model: model, showInDiff: showInDiff)
                         }
                     }
+                    .padding(1)
                 }
-                .frame(maxHeight: 200)
-                .fixedSize(horizontal: false, vertical: comments.count < 3)
+                .frame(maxHeight: 240)
+                .fixedSize(horizontal: false, vertical: true)
             }
             if suggestion.droppedComments > 0 {
                 Text(droppedText(suggestion.droppedComments))
@@ -148,7 +116,7 @@ struct ReviewSuggestionCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "sparkles")
                 .foregroundStyle(tint)
-            Text("Suggest: \(suggestion.verdict?.title ?? "")")
+            Text("Suggest: \(suggestion.verdict.title)")
                 .font(.headline)
             Text(suggestion.confidence.title)
                 .font(.caption.weight(.semibold))
@@ -172,7 +140,7 @@ struct ReviewSuggestionCard: View {
                 Text(isApplied(suggestion) ? "Applied" : "Apply")
             }
             .disabled(isApplied(suggestion) || composer.isSubmitting)
-            .help("Put the drafted review in the summary and highlight \(suggestion.verdict?.title ?? "its") "
+            .help("Put the drafted review in the summary and highlight \(suggestion.verdict.title) "
                 + "below. Nothing is sent until you press a button.")
             regenerateButton
         }
@@ -205,7 +173,7 @@ struct ReviewSuggestionCard: View {
     /// True while the summary holds the drafted body and the verdict's
     /// button is highlighted.
     private func isApplied(_ suggestion: ReviewSuggestion) -> Bool {
-        composer.preferredEvent == suggestion.verdict?.event
+        composer.preferredEvent == suggestion.verdict.event
             && composer.draft.trimmedSummary.contains(suggestion.body)
     }
 
@@ -224,21 +192,69 @@ struct ReviewSuggestionCard: View {
     }
 }
 
+private struct SuggestedCommentSection: View {
+    var section: ReviewSuggestionSection
+    var model: ReviewSuggestionModel
+    var showInDiff: (SuggestedReviewComment) -> Void
+
+    @State private var isExpanded: Bool
+
+    init(
+        section: ReviewSuggestionSection,
+        model: ReviewSuggestionModel,
+        showInDiff: @escaping (SuggestedReviewComment) -> Void
+    ) {
+        self.section = section
+        self.model = model
+        self.showInDiff = showInDiff
+        _isExpanded = State(initialValue: section.severity.startsExpanded)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SeveritySectionHeader(
+                severity: section.severity,
+                count: section.comments.count,
+                isExpanded: $isExpanded
+            )
+            if isExpanded {
+                ForEach(section.comments) { comment in
+                    Divider()
+                    SuggestedCommentRow(comment: comment, model: model, showInDiff: { showInDiff(comment) })
+                }
+            }
+        }
+        .background(LinUITheme.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(LinUITheme.hairline)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// One suggested inline comment: where it goes, its text, and Accept, Edit
 /// and Dismiss. Accepted, it is a pending draft under its line in the diff.
 private struct SuggestedCommentRow: View {
     var comment: SuggestedReviewComment
     var model: ReviewSuggestionModel
 
+    var showInDiff: () -> Void
+
     @State private var editedText: String?
 
     var body: some View {
         let state = model.state(of: comment.id)
         HStack(alignment: .top, spacing: 10) {
-            Text(comment.caption)
-                .font(.caption.monospaced())
-                .foregroundStyle(LinUITheme.accent)
-                .help("\(comment.path), line \(comment.line)\(comment.side == .left ? " (removed)" : "")")
+            Button(action: showInDiff) {
+                Text(comment.caption)
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .foregroundStyle(LinUITheme.accent)
+            }
+            .buttonStyle(.plain)
+            .help("Show \(comment.path) in Diff at \(comment.caption)")
             if let editedText {
                 TextField("Comment", text: Binding(
                     get: { editedText },
@@ -248,17 +264,16 @@ private struct SuggestedCommentRow: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.callout)
             } else {
-                Text(model.text(of: comment.id))
+                Text(comment.displaySummary)
                     .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+                    .help(model.text(of: comment.id))
             }
             buttons(state)
         }
         .controlSize(.small)
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinUITheme.card))
     }
 
     private func buttons(_ state: ReviewSuggestionModel.CommentState) -> some View {

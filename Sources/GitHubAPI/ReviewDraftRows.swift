@@ -7,6 +7,17 @@ public extension PullRequestFileDiff {
         lineIDs[anchor] != nil
     }
 
+    func rowID(for anchor: PatchAnchor, layout: DiffLayout) -> PatchRow.ID? {
+        guard let lineID = lineIDs[anchor] else { return nil }
+        return rows(for: layout).first { row in
+            switch row.content {
+            case let .line(line): line.id == lineID
+            case let .pair(left, right): left?.id == lineID || right?.id == lineID
+            default: false
+            }
+        }?.id
+    }
+
     /// The file's rows with pending comments, and the open comment editor,
     /// placed under their line, after the line's existing threads.
     ///

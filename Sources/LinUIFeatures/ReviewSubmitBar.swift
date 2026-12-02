@@ -14,6 +14,7 @@ struct ReviewSubmitBar: View {
     /// request changes on their own pull request.
     var viewerLogin: String?
     var isSample: Bool
+    var suggestedEvent: ReviewEvent?
     /// Runs after a successful submit, to reload the pull request.
     var onSubmitted: () async -> Void
 
@@ -57,9 +58,7 @@ struct ReviewSubmitBar: View {
         }
     }
 
-    /// Approve is the prominent button, unless an applied review suggestion
-    /// highlighted another (`composer.preferredEvent`). The highlight only
-    /// marks the suggested button: each one still submits as itself.
+    /// Highlight the current suggestion as soon as it arrives.
     private var buttons: some View {
         HStack(spacing: 6) {
             ForEach([ReviewEvent.comment, .requestChanges, .approve], id: \.self) { (event: ReviewEvent) in
@@ -76,7 +75,7 @@ struct ReviewSubmitBar: View {
     }
 
     private var highlighted: ReviewEvent {
-        composer.preferredEvent ?? .approve
+        suggestedEvent ?? .approve
     }
 
     static func tint(_ event: ReviewEvent) -> Color {
@@ -88,10 +87,18 @@ struct ReviewSubmitBar: View {
     }
 
     private func submitButton(_ event: ReviewEvent) -> some View {
-        Button(event.label) {
+        Button {
             Task {
                 if await composer.submit(event, against: diff) {
                     await onSubmitted()
+                }
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Text(event.label)
+                if event == suggestedEvent {
+                    Label("suggested", systemImage: "sparkle")
+                        .font(.caption2)
                 }
             }
         }

@@ -3,26 +3,13 @@ import LinUIAgent
 import LinUICore
 import SwiftUI
 
-/// The review pane: a Guide tab that tells the change as ordered,
-/// collapsible groups with their hunks inline, and a Diff tab with the
-/// changed files on the left (grouped by the Guide's sections, or by file)
-/// and their diffs on the right. Both show existing GitHub review threads
-/// under the lines they are on, the agent's review suggestion, and the
-/// pending review (inline drafts, replies, and the submit bar).
-///
-/// In a pull request window (`isEmbedded == false`) its controls go in the
-/// window toolbar; on macOS the files are a split view column and on iOS a
-/// Files button. Embedded in an issue's Review tab, the Reviews pane or a
-/// pull request notification, the pull request's header sits on top, the
-/// controls in a bar under it, the files are a fixed column, and a column
-/// too narrow for both shows the file list from a Files button.
+/// The changed files, their diff, and the sticky review footer.
 struct PullRequestDiffPane: View {
     /// Below this width the embedded pane drops the file column.
     static let fileColumnBreakpoint: CGFloat = 760
 
     var model: PullRequestReviewModel
     var composer: PullRequestReviewComposer
-    var guide: ReviewGuideModel
     var suggestion: ReviewSuggestionModel
     var isSample: Bool
     /// Shows the connect prompt when loading needs a GitHub account. Nil in
@@ -36,17 +23,40 @@ struct PullRequestDiffPane: View {
     var windowRequest: PullRequestWindowRequest?
 
     @AppStorage("review.diffLayout") var layout: DiffLayout = .unified
-    @AppStorage("review.tab") var tab: ReviewPaneTab = .guide
-    @AppStorage("review.diffGrouping") var grouping: DiffGrouping = .grouped
     @State var selectedFileID: PullRequestFileDiff.ID?
+    @State private var lineJump: DiffLineJump?
     @State private var showsFiles = false
     @Environment(\.openURL) var openURL
     @Environment(AppInbox.self) private var inbox: AppInbox?
 
-    /// The account's agent settings, which decide whether the Guide may use
-    /// the agent. Nil in a window without an account.
-    var agentPreferences: AgentPreferences? {
-        inbox?.agent
+    private struct SuggestionTrigger: Equatable {
+        var diff: PullRequestDiff?
+        var settings: AgentSettings
+    }
+
+    private var suggestionTrigger: SuggestionTrigger {
+        SuggestionTrigger(diff: model.diff, settings: inbox?.agent.settings ?? AgentSettings())
+    }
+
+    private func updateSuggestion() {
+        let trigger = suggestionTrigger
+        suggestion.update(diff: trigger.diff, settings: trigger.settings)
+    }
+
+    private var askCodexButton: some View {
+        Button {
+            suggestion.regenerate()
+        } label: {
+            if suggestion.isGenerating {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Codex is drafting a suggestion")
+            } else {
+                Label("Ask Codex", systemImage: "sparkles")
+            }
+        }
+        .disabled(!suggestion.canRegenerate)
+        .help("Ask Codex to draft a review suggestion")
     }
 
     var body: some View {
@@ -54,7 +64,7 @@ struct PullRequestDiffPane: View {
             GeometryReader { proxy in
                 let isNarrow = proxy.size.width < Self.fileColumnBreakpoint
                 VStack(spacing: 0) {
-                    // The header stays put while the Guide or diff scrolls.
+                    // The header stays put while the diff scrolls.
                     if let diff = model.diff {
                         summaryBar(diff)
                         Divider()
@@ -68,9 +78,6 @@ struct PullRequestDiffPane: View {
             .onChange(of: selectedFileID) {
                 showsFiles = false
             }
-            .task(id: guideTrigger) {
-                updateGuide()
-            }
             .task(id: suggestionTrigger) {
                 updateSuggestion()
             }
@@ -79,9 +86,6 @@ struct PullRequestDiffPane: View {
                 .background(LinUITheme.detail)
                 .toolbar {
                     toolbarContent
-                }
-                .task(id: guideTrigger) {
-                    updateGuide()
                 }
                 .task(id: suggestionTrigger) {
                     updateSuggestion()
@@ -98,11 +102,7 @@ struct PullRequestDiffPane: View {
         case let .failed(error):
             failure(error)
         case let .loaded(diff):
-            if tab == .guide {
-                reviewColumn(diff) {
-                    guideTab(diff)
-                }
-            } else if isEmbedded {
+            if isEmbedded {
                 embeddedLayout(diff, isNarrow: isNarrow)
             } else {
                 windowLayout(diff)
@@ -157,11 +157,8 @@ struct PullRequestDiffPane: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            tabPicker
-        }
-        ToolbarItem(placement: .navigation) {
-            groupingPicker
+        ToolbarItem {
+            askCodexButton
         }
         ToolbarItem {
             layoutPicker
@@ -187,14 +184,9 @@ struct PullRequestDiffPane: View {
         }
     }
 
-    /// The embedded pane's toolbar: Guide | Diff, Grouped | By file, Files
-    /// when the Diff tab's column is narrow, the diff layout, Reload, Open on
-    /// GitHub, Open guided review in Linear, and Open in Window on macOS.
     private func inlineBar(isNarrow: Bool) -> some View {
         HStack(spacing: 10) {
-            tabPicker
-            groupingPicker
-            if isNarrow, tab == .diff, let diff = model.diff {
+            if isNarrow, let diff = model.diff {
                 Button {
                     showsFiles = true
                 } label: {
@@ -206,7 +198,7 @@ struct PullRequestDiffPane: View {
                         diff: diff,
                         model: model,
                         selection: $selectedFileID,
-                        groups: diffGroups
+                        groups: nil
                     )
                     .frame(minWidth: 300, idealWidth: 360, minHeight: 320, idealHeight: 480)
                 }
@@ -215,6 +207,7 @@ struct PullRequestDiffPane: View {
             layoutPicker
                 .labelsHidden()
                 .fixedSize()
+            askCodexButton
             reloadButton
                 .labelStyle(.iconOnly)
             gitHubButton
@@ -242,7 +235,7 @@ struct PullRequestDiffPane: View {
             diffColumn(diff)
         } else {
             HStack(spacing: 0) {
-                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: diffGroups)
+                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: nil)
                     .frame(width: 280)
                 Divider()
                 diffColumn(diff)
@@ -253,7 +246,7 @@ struct PullRequestDiffPane: View {
     private func windowLayout(_ diff: PullRequestDiff) -> some View {
         #if os(macOS)
             NavigationSplitView {
-                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: diffGroups)
+                PullRequestFileList(diff: diff, model: model, selection: $selectedFileID, groups: nil)
                     .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 480)
             } detail: {
                 diffColumn(diff)
@@ -275,7 +268,7 @@ struct PullRequestDiffPane: View {
                             diff: diff,
                             model: model,
                             selection: $selectedFileID,
-                            groups: diffGroups
+                            groups: nil
                         )
                         .navigationTitle("Files")
                     }
@@ -301,8 +294,7 @@ struct PullRequestDiffPane: View {
                     model: model,
                     layout: layout,
                     selection: $selectedFileID,
-                    groups: diffGroups,
-                    groupingUnavailable: groupingUnavailableNote
+                    lineJump: $lineJump
                 )
             }
         }
@@ -318,7 +310,7 @@ struct PullRequestDiffPane: View {
     }
 
     /// The summary bar (embedded, it is above the controls instead), the
-    /// review suggestion, `content` (the Guide or the diff), and the submit
+    /// review suggestion, `content` (the diff), and the submit
     /// bar.
     private func reviewColumn(_ diff: PullRequestDiff, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 0) {
@@ -326,7 +318,10 @@ struct PullRequestDiffPane: View {
                 summaryBar(diff)
                 Divider()
             }
-            ReviewSuggestionCard(model: suggestion, composer: composer)
+            ReviewSuggestionCard(model: suggestion, composer: composer) { comment in
+                lineJump = DiffLineJump(path: comment.path, anchor: comment.anchor)
+                selectedFileID = comment.path
+            }
             content()
             Divider()
             ReviewSubmitBar(
@@ -334,6 +329,7 @@ struct PullRequestDiffPane: View {
                 composer: composer,
                 viewerLogin: github?.account?.login,
                 isSample: isSample,
+                suggestedEvent: suggestion.suggestion?.verdict.event,
                 onSubmitted: { await model.load() }
             )
         }

@@ -44,6 +44,47 @@ public enum ReviewConfidence: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public enum ReviewCommentSeverity: String, CaseIterable, Codable, Sendable {
+    case blocking
+    case shouldFix = "should_fix"
+    case question
+    case nit
+    case other
+
+    static let outputValues = allCases.filter { $0 != .other }.map(\.rawValue)
+
+    public var startsExpanded: Bool {
+        self != .nit && self != .other
+    }
+}
+
+public struct ReviewSuggestionSection: Equatable, Identifiable, Sendable {
+    public var id: ReviewCommentSeverity {
+        severity
+    }
+
+    public let severity: ReviewCommentSeverity
+    public let comments: [SuggestedReviewComment]
+
+    public static func grouped(
+        _ comments: [SuggestedReviewComment],
+        fileOrder: [String]
+    ) -> [Self] {
+        let rank = Dictionary(
+            fileOrder.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: min
+        )
+        let groups = Dictionary(grouping: comments, by: \.severity)
+        return ReviewCommentSeverity.allCases.compactMap { severity in
+            guard let comments = groups[severity] else { return nil }
+            let sorted = comments.sorted {
+                (rank[$0.path] ?? Int.max, $0.line, $0.id) < (rank[$1.path] ?? Int.max, $1.line, $1.id)
+            }
+            return Self(severity: severity, comments: sorted)
+        }
+    }
+}
+
 /// An inline comment the agent suggests, on a line that exists in the diff
 /// it was checked against (`ReviewSuggestionValidator`).
 public struct SuggestedReviewComment: Codable, Equatable, Hashable, Sendable, Identifiable {
@@ -54,12 +95,40 @@ public struct SuggestedReviewComment: Codable, Equatable, Hashable, Sendable, Id
     public var line: Int
     public var body: String
 
-    public init(id: Int, path: String, anchor: PatchAnchor, body: String) {
+    private var severityValue: String?
+    public var summary: String?
+
+    public var severity: ReviewCommentSeverity {
+        severityValue.flatMap(ReviewCommentSeverity.init(rawValue:)) ?? .other
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, path, side, line, body, summary
+        case severityValue = "severity"
+    }
+
+    public init(
+        id: Int,
+        path: String,
+        anchor: PatchAnchor,
+        body: String,
+        severity: ReviewCommentSeverity = .other,
+        summary: String? = nil
+    ) {
         self.id = id
         self.path = path
         side = anchor.side
         line = anchor.line
         self.body = body
+        severityValue = severity.rawValue
+        self.summary = summary
+    }
+
+    public var displaySummary: String {
+        let line = (summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = (line.isEmpty ? body : line).prefix { !$0.isNewline }
+        let limit = ReviewSuggestionSchema.maxSummaryLength
+        return first.count > limit ? String(first.prefix(limit - 1)) + "…" : String(first)
     }
 
     public var anchor: PatchAnchor {
@@ -76,13 +145,8 @@ public struct SuggestedReviewComment: Codable, Equatable, Hashable, Sendable, Id
 /// A suggested review for one pull request head: a verdict with its
 /// confidence and one-line rationale, a review body in the user's voice,
 /// and inline comments.
-///
-/// `verdict` is nil when the agent had nothing useful to suggest. That is
-/// still a valid, cached answer, so the agent isn't asked again for the same
-/// commit, but it shows no icon and fills nothing in.
 public struct ReviewSuggestion: Codable, Equatable, Sendable {
     public var schemaVersion: Int
-    public var verdict: ReviewVerdict?
     public var confidence: ReviewConfidence
     public var rationale: String
     public var body: String
@@ -93,7 +157,6 @@ public struct ReviewSuggestion: Codable, Equatable, Sendable {
 
     public init(
         schemaVersion: Int = ReviewSuggestionSchema.version,
-        verdict: ReviewVerdict?,
         confidence: ReviewConfidence,
         rationale: String,
         body: String,
@@ -101,7 +164,6 @@ public struct ReviewSuggestion: Codable, Equatable, Sendable {
         droppedComments: Int = 0
     ) {
         self.schemaVersion = schemaVersion
-        self.verdict = verdict
         self.confidence = confidence
         self.rationale = rationale
         self.body = body
@@ -109,14 +171,15 @@ public struct ReviewSuggestion: Codable, Equatable, Sendable {
         self.droppedComments = droppedComments
     }
 
-    /// False when the agent had nothing useful to say.
-    public var isUseful: Bool {
-        verdict != nil
+    public var verdict: ReviewVerdict {
+        if comments.contains(where: { $0.severity == .blocking }) {
+            return .requestChanges
+        }
+        return comments.isEmpty ? .approve : .comment
     }
 
-    /// What an inbox or menu bar row shows, or nil when there's nothing to show.
-    public var badge: ReviewSuggestionBadge? {
-        verdict.map { ReviewSuggestionBadge(verdict: $0, rationale: rationale) }
+    public var badge: ReviewSuggestionBadge {
+        ReviewSuggestionBadge(verdict: verdict, rationale: rationale)
     }
 }
 

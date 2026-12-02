@@ -4,7 +4,7 @@
   "rationale": "maxRetries changes without a word in the description.",
   "body": "Please call out the maxRetries change in the description, or drop it from this PR.",
   "comments": [
-    { "path": "Sources/Sync/ConflictResolver.swift", "line": 97, "body": "Why 5?" },
+    { "path": "Sources/Sync/ConflictResolver.swift", "line": 97, "severity": "blocking", "body": "Why 5?" },
     { "path": "Sources/Sync/ConflictResolver.swift", "line": 42, "side": "LEFT", "body": "Good riddance." },
     { "path": "Sources/Sync/ConflictResolver.swift", "hunk": 1, "body": "This hunk changes retries." },
     { "path": "Sources/Sync/ConflictResolver.swift", "line": 200, "body": "Not in the diff." },

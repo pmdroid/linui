@@ -44,9 +44,7 @@ extension ReviewSuggestionValidationError: LocalizedError {
 
 /// Turns the agent's JSON into a `ReviewSuggestion`, or rejects it.
 ///
-/// A reply that doesn't match the schema (a missing verdict, a comment
-/// without a body, a line that isn't a number) is rejected whole, and the
-/// generator asks once for a corrected one. Never a partial suggestion.
+/// Missing or unrecognized comment severities are kept as Other.
 ///
 /// Inline comments are then anchored to the diff they were made for. A
 /// comment on a path that isn't a changed file, on a line the diff doesn't
@@ -72,6 +70,40 @@ public enum ReviewSuggestionValidator {
                 problems: reader.problems.isEmpty ? [.notAnObject] : reader.problems
             )
         }
+        return suggestion
+    }
+
+    static func recover(_ reply: String, files: [PullRequestFileDiff]) -> ReviewSuggestion? {
+        // ACP can return Markdown findings with path:line instead of JSON.
+        let location =
+            #/(?m)^[\t >*#0-9.\-]*(.*?)(?:^|[ (]`?|`)([^\s`()]+?):([LR]?)([0-9]+)(?:-[0-9]+)?[`)*\t :–—-]*/#
+        let matches = reply.matches(of: location)
+        let paths = Dictionary(grouping: files) { $0.id.split(separator: "/").last.map(String.init) ?? $0.id }
+        var comments: [JSONValue] = []
+        for (index, match) in matches.enumerated() {
+            let path = String(match.2)
+            let file = files.first { $0.id == path } ?? paths[path].flatMap { $0.count == 1 ? $0.first : nil }
+            guard let file, let line = Int(match.4), line > 0 else { continue }
+            let end = index + 1 < matches.count ? matches[index + 1].range.lowerBound : reply.endIndex
+            let title = match.1
+                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "–—-")))
+            let detail = reply[match.range.upperBound ..< end].trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = [title, detail].filter { !$0.isEmpty }.joined(separator: "\n")
+            guard !body.isEmpty else { continue }
+            comments.append([
+                "path": .string(file.id),
+                "line": .number(Double(line)),
+                "side": .string(match.3 == "L" ? "LEFT" : "RIGHT"),
+                "body": .string(body),
+            ])
+        }
+        let suggestion = try? validate([
+            "confidence": "low",
+            "rationale": "Recovered inline comments from an unstructured reply.",
+            "body": "",
+            "comments": .array(comments),
+        ], files: files)
+        guard let suggestion, !suggestion.comments.isEmpty else { return nil }
         return suggestion
     }
 
@@ -108,25 +140,22 @@ private struct SuggestionReader {
             problems.append(.notAnObject)
             return nil
         }
-        let verdictValue = choice(root["verdict"], field: "verdict", allowed: ReviewSuggestionSchema.verdicts)
         let confidenceValue = choice(
             root["confidence"],
             field: "confidence",
             allowed: ReviewConfidence.allCases.map(\.rawValue)
         )
-        let verdict = verdictValue.flatMap(ReviewVerdict.init(rawValue:))
-        let hasVerdict = verdictValue != nil && verdictValue != ReviewSuggestionSchema.noVerdict
         let rationale = text(
             root["rationale"],
             field: "rationale",
             limit: ReviewSuggestionSchema.maxRationaleLength,
-            required: hasVerdict
+            required: true
         )
         let body = text(
             root["body"],
             field: "body",
             limit: ReviewSuggestionSchema.maxBodyLength,
-            required: hasVerdict
+            required: false
         )
         let read = comments(root["comments"])
         guard problems.isEmpty, let confidenceValue,
@@ -134,17 +163,7 @@ private struct SuggestionReader {
         else {
             return nil
         }
-        guard let verdict else {
-            // Nothing useful to suggest: no body or comments to fill in.
-            return ReviewSuggestion(
-                verdict: nil,
-                confidence: confidence,
-                rationale: rationale ?? "",
-                body: ""
-            )
-        }
         return ReviewSuggestion(
-            verdict: verdict,
             confidence: confidence,
             rationale: rationale ?? "",
             body: body ?? "",
@@ -177,7 +196,9 @@ private struct SuggestionReader {
                 id: offset,
                 path: draft.path,
                 anchor: anchor,
-                body: draft.body
+                body: draft.body,
+                severity: draft.severity,
+                summary: draft.summary
             ))
         }
         return (kept, dropped)
@@ -216,13 +237,23 @@ private struct SuggestionReader {
         let anchor = files[path].flatMap {
             ReviewSuggestionValidator.anchor(in: $0, line: line, side: side, hunk: hunk)
         }
-        return ReadComment(path: path, body: body, anchor: anchor)
+        let severity = fields["severity"]?.stringValue?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ReadComment(
+            path: path,
+            body: body,
+            anchor: anchor,
+            severity: severity.flatMap(ReviewCommentSeverity.init(rawValue:)) ?? .other,
+            summary: fields["summary"]?.stringValue
+        )
     }
 
     private struct ReadComment {
         var path: String
         var body: String
         var anchor: PatchAnchor?
+        var severity: ReviewCommentSeverity
+        var summary: String?
     }
 
     // MARK: Values
