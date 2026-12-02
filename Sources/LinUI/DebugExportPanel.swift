@@ -30,8 +30,12 @@
                     return
                 }
                 do {
+                    let liveReport = LiveInputProbeReport.rows.isEmpty ? nil : try LiveInputProbeReport.data()
                     let (name, data) = try await Task.detached(priority: .userInitiated) {
-                        let bundle = try InboxDebugExporter.bundle(input)
+                        var bundle = try InboxDebugExporter.bundle(input)
+                        if let liveReport {
+                            bundle.files.append(.init(path: "live-input-report.json", data: liveReport))
+                        }
                         return (bundle.suggestedFilename, bundle.zipData())
                     }.value
                     Self.save(data, suggestedName: name, rows: input.items.count)

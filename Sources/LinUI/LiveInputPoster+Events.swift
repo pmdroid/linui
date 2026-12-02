@@ -4,15 +4,23 @@
     import LinUICore
 
     extension LiveInputPoster {
-        func makeEvent(_ event: LiveInputEvent, pointerLocation: CGPoint? = nil) -> CGEvent? {
+        func makeEvent(
+            _ event: LiveInputEvent,
+            pointerLocation: CGPoint? = nil,
+            source: CGEventSource? = nil
+        ) -> CGEvent? {
             let flags = CGEventFlags(rawValue: event.flags)
             switch event.kind {
             case let .keyDown(key):
-                return keyEvent(key, down: true, flags: flags)
+                return keyEvent(key, down: true, flags: flags, source: source)
             case let .keyUp(key):
-                return keyEvent(key, down: false, flags: flags)
+                return keyEvent(key, down: false, flags: flags, source: source)
             case let .flagsChanged(keyCode):
-                let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true)
+                let cgEvent = CGEvent(
+                    keyboardEventSource: source,
+                    virtualKey: CGKeyCode(keyCode),
+                    keyDown: true
+                )
                 cgEvent?.type = .flagsChanged
                 cgEvent?.flags = flags
                 return cgEvent
@@ -23,16 +31,25 @@
                 return nil
             }
             let cgEvent: CGEvent? = if case let .scroll(scroll) = event.kind {
-                scrollEvent(scroll, at: location)
+                scrollEvent(scroll, at: location, source: source)
             } else {
-                mouseEvent(event.kind, at: location, clickCount: event.clickCount)
+                mouseEvent(event.kind, at: location, clickCount: event.clickCount, source: source)
             }
             cgEvent?.flags = flags
             return cgEvent
         }
 
-        private func keyEvent(_ key: LiveKey, down: Bool, flags: CGEventFlags) -> CGEvent? {
-            let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key.keyCode), keyDown: down)
+        private func keyEvent(
+            _ key: LiveKey,
+            down: Bool,
+            flags: CGEventFlags,
+            source: CGEventSource?
+        ) -> CGEvent? {
+            let cgEvent = CGEvent(
+                keyboardEventSource: source,
+                virtualKey: CGKeyCode(key.keyCode),
+                keyDown: down
+            )
             cgEvent?.flags = flags
             let text = Array(key.characters.utf16)
             if !text.isEmpty {
@@ -47,7 +64,8 @@
         private func mouseEvent(
             _ kind: LiveInputEvent.Kind,
             at location: CGPoint,
-            clickCount: Int
+            clickCount: Int,
+            source: CGEventSource?
         ) -> CGEvent? {
             let type: CGEventType
             let button: CGMouseButton
@@ -69,7 +87,7 @@
                 return nil
             }
             let cgEvent = CGEvent(
-                mouseEventSource: nil,
+                mouseEventSource: source,
                 mouseType: type,
                 mouseCursorPosition: location,
                 mouseButton: button
@@ -83,9 +101,13 @@
             return cgEvent
         }
 
-        private func scrollEvent(_ scroll: LiveScroll, at location: CGPoint) -> CGEvent? {
+        private func scrollEvent(
+            _ scroll: LiveScroll,
+            at location: CGPoint,
+            source: CGEventSource?
+        ) -> CGEvent? {
             let cgEvent = CGEvent(
-                scrollWheelEvent2Source: nil,
+                scrollWheelEvent2Source: source,
                 units: scroll.isPrecise ? .pixel : .line,
                 wheelCount: 2,
                 wheel1: Int32(scroll.deltaY.rounded()),

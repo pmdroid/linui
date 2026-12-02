@@ -128,6 +128,7 @@ struct LinUIApp: App {
             InboxActionCommands()
             AgentSessionsCommands(center: agentSessions)
             CommandGroup(after: .help) {
+                LiveInputProbeCommand()
                 Button("Export Debug Bundle…") {
                     DebugExportPanel.export(inbox: inbox, itemIDs: nil)
                 }
@@ -187,6 +188,10 @@ struct LinUIApp: App {
                 MenuBarLabel(inbox: inbox)
             }
             .menuBarExtraStyle(.window)
+
+            Window("Live Input Diagnostics", id: LiveInputProbePanel.windowID) {
+                LiveInputProbePanel()
+            }
 
             Settings {
                 SettingsView(session: inbox.session)

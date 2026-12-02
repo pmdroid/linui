@@ -161,7 +161,9 @@
                 true,
                 onScreenWindowsOnly: false
             )
-            guard let window = content.windows.first(where: { $0.windowID == request.windowID }) else {
+            guard let window = content.windows.first(where: {
+                $0.windowID == request.windowID && $0.owningApplication?.processID == request.pid
+            }) else {
                 throw LiveCaptureError.windowGone
             }
             framesPerSecond = request.framesPerSecond
