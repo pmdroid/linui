@@ -67,15 +67,17 @@ public struct PullRequestDiffClient: Sendable {
         self.now = now
     }
 
+    public func summary(_ ref: PullRequestRef) async throws(PullRequestLoadError)
+        -> (metadata: PullRequestMetadata, checks: PullRequestChecks?)
+    {
+        let context = RequestContext(base: base, transport: transport, now: now)
+        let metadata = try await context.metadata(ref)
+        return await (metadata, context.checks(ref, sha: metadata.headSHA))
+    }
+
     public func load(_ ref: PullRequestRef) async throws(PullRequestLoadError) -> PullRequestSnapshot {
         let context = RequestContext(base: base, transport: transport, now: now)
-        let pull = try await context.get(ref.pullsPath)
-        let metadata: PullRequestMetadata
-        do {
-            metadata = try PullRequestDetailsDecoder.metadata(pull)
-        } catch {
-            throw .decoding("GitHub's pull request response was not readable.")
-        }
+        let metadata = try await context.metadata(ref)
         async let files = context.pages("\(ref.pullsPath)/files", decode: PullRequestFilesDecoder.decode)
         async let comments = context.pages(
             "\(ref.pullsPath)/comments",
@@ -130,6 +132,15 @@ private struct RequestContext: Sendable {
     var base: URL
     var transport: any HTTPTransport
     var now: @Sendable () -> Date
+
+    func metadata(_ ref: PullRequestRef) async throws(PullRequestLoadError) -> PullRequestMetadata {
+        let pull = try await get(ref.pullsPath)
+        do {
+            return try PullRequestDetailsDecoder.metadata(pull)
+        } catch {
+            throw .decoding("GitHub's pull request response was not readable.")
+        }
+    }
 
     func get(_ path: String) async throws(PullRequestLoadError) -> Data {
         try await fetch(url(path, query: [])).0

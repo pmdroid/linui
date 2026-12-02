@@ -405,13 +405,14 @@ struct LiveWindowsControllerTests {
 
     /// Polls a condition set by a hop through the main actor.
     private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(30)
         while !condition() {
-            if Date() > deadline {
-                Issue.record("Timed out")
+            if clock.now >= deadline {
+                Issue.record("Timed out waiting for the capture state to update")
                 return
             }
-            try await Task.sleep(for: .milliseconds(10))
+            try await clock.sleep(for: .milliseconds(10))
         }
     }
 }

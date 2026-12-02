@@ -5,13 +5,20 @@ import LinUICore
 enum LinearAgentSessionDecoder {
     /// The newest sessions from the `head` and `tail` pages, at most `limit`.
     static func sessions(from data: Data, limit: Int) throws -> [LinearAgentSession] {
+        let pages = try pages(from: data)
+        return LinearAgentSessionList.merged(
+            fresh: (pages.head?.sessions ?? []) + (pages.tail?.sessions ?? []),
+            limit: limit
+        )
+    }
+
+    static func pages(from data: Data) throws -> SessionsData {
         let envelope = try decode(SessionsEnvelope.self, from: data, what: "agentSessions")
-        guard let payload = envelope.data, let head = payload.head else {
+        guard let payload = envelope.data, payload.head != nil else {
             throw LinearDecodingError(message: envelope
                 .firstError ?? "Response did not include agentSessions.")
         }
-        let nodes = head.nodes + (payload.tail?.nodes ?? [])
-        return LinearAgentSessionList.merged(fresh: nodes.map(\.model), limit: limit)
+        return payload
     }
 
     static func session(from data: Data) throws -> LinearAgentSessionDetail {
@@ -54,13 +61,25 @@ private struct SessionsEnvelope: Decodable {
     }
 }
 
-private struct SessionsData: Decodable {
+struct SessionsData: Decodable {
     var head: SessionConnection?
     var tail: SessionConnection?
 }
 
-private struct SessionConnection: Decodable {
-    var nodes: [WireAgentSession]
+struct SessionConnection: Decodable {
+    fileprivate var nodes: [WireAgentSession]
+    var pageInfo: SessionPageInfo?
+
+    var sessions: [LinearAgentSession] {
+        nodes.map(\.model)
+    }
+}
+
+struct SessionPageInfo: Decodable {
+    var startCursor: String?
+    var endCursor: String?
+    var hasNextPage: Bool
+    var hasPreviousPage: Bool
 }
 
 private struct SessionEnvelope: Decodable {

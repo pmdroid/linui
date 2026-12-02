@@ -16,7 +16,7 @@ struct AgentStatusPill: View {
             .accessibilityLabel("Status: \(status.title)")
     }
 
-    private var tint: Color {
+    var tint: Color {
         switch status {
         case .active: LinUITheme.tint(.purple)
         case .awaitingInput: LinUITheme.tint(.yellow)
@@ -32,6 +32,7 @@ struct AgentStatusPill: View {
 /// result, responses as Markdown, errors, questions and the person's prompts.
 struct AgentActivityRow: View {
     var activity: LinearAgentActivity
+    var showsThoughts = false
     @State private var expanded = false
 
     var body: some View {
@@ -82,6 +83,7 @@ struct AgentActivityRow: View {
                     .foregroundStyle(LinUITheme.secondaryText)
             }
         }
+        .onChange(of: showsThoughts, initial: true) { expanded = showsThoughts }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(card)

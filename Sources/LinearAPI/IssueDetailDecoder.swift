@@ -72,7 +72,14 @@ public enum IssueDetailDecoder {
             branchName: issue.branchName ?? "",
             updatedAt: issue.updatedAt,
             relations: relations,
-            attachments: (issue.attachments?.nodes ?? []).compactMap(IssueAttachment.init(wire:))
+            attachments: (issue.attachments?.nodes ?? []).compactMap(IssueAttachment.init(wire:)),
+            delegate: issue.delegate.map {
+                Person(
+                    id: $0.id,
+                    displayName: $0.name ?? $0.displayName,
+                    avatarURL: optionalURL(from: $0.avatarUrl)
+                )
+            }
         )
         return IssueDetailResponse(detail: detail, comments: issue.comments?.pageInfo?.model ?? .complete)
     }
@@ -133,6 +140,7 @@ private struct WireIssueDetail: Decodable {
     var updatedAt: Date?
     var state: WireState?
     var assignee: WirePerson?
+    var delegate: WirePerson?
     var labels: WireNodes<WireLabel>?
     var project: WireNamed?
     var cycle: WireCycle?
@@ -155,6 +163,7 @@ private struct WireState: Decodable {
 
 struct WirePerson: Decodable {
     var id: String
+    var name: String?
     var displayName: String
     var avatarUrl: String?
 }

@@ -58,6 +58,7 @@ public enum IssueDetailQuery {
         id identifier title url description priority priorityLabel dueDate branchName updatedAt
         state { name type color }
         assignee { \(personFields) }
+        delegate { id name displayName avatarUrl }
         labels(first: 50) { nodes { name color } }
         project { id name }
         cycle { id number name startsAt endsAt }

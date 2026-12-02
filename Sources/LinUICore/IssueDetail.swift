@@ -177,6 +177,8 @@ public struct IssueDetail: Equatable, Sendable, Identifiable, Codable {
     public var stateType: String
     public var stateColor: String
     public var assignee: Person?
+    public var delegate: Person?
+    public var hasDelegationHistory: Bool?
     public var labels: [IssueLabel]
     public var projectName: String?
     public var cycle: IssueCycle?
@@ -208,7 +210,8 @@ public struct IssueDetail: Equatable, Sendable, Identifiable, Codable {
         branchName: String = "",
         updatedAt: Date? = nil,
         relations: [IssueRelation] = [],
-        attachments: [IssueAttachment] = []
+        attachments: [IssueAttachment] = [],
+        delegate: Person? = nil
     ) {
         self.id = id
         self.identifier = identifier
@@ -222,6 +225,7 @@ public struct IssueDetail: Equatable, Sendable, Identifiable, Codable {
         self.stateType = stateType
         self.stateColor = stateColor
         self.assignee = assignee
+        self.delegate = delegate
         self.labels = labels
         self.projectName = projectName
         self.cycle = cycle

@@ -2,8 +2,9 @@ import LinUICore
 import SwiftUI
 
 /// The issue's properties, shown in the window's inspector column.
-struct IssueInspectorView: View {
+struct IssueInspectorView<AgentContent: View>: View {
     var detail: IssueDetail
+    @ViewBuilder var agentContent: () -> AgentContent
 
     @Environment(\.openURL) private var openURL
 
@@ -35,6 +36,7 @@ struct IssueInspectorView: View {
                         placeholder("Unassigned")
                     }
                 }
+                agentContent()
                 property("Labels") {
                     labelChips
                 }

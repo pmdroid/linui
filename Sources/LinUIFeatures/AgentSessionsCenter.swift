@@ -163,6 +163,21 @@ public final class AgentSessionsCenter {
         }
     }
 
+    var canRemoveDelegate: Bool {
+        if case .workspace = session.inboxScope {
+            return true
+        }
+        return false
+    }
+
+    func removeDelegate(issueID: String) async throws {
+        guard case let .workspace(id) = session.inboxScope,
+              let workspace = session.workspaces.workspace(id)
+        else { return }
+        let transport = AuthorizedTransport(tokenStore: workspace.tokenStore, base: URLSessionTransport())
+        try await LinearAgentSessionClient(transport: transport).removeDelegate(issueID: issueID)
+    }
+
     private func makeStore(for scope: AuthSession.InboxScope) -> LinearAgentSessionsStore? {
         switch scope {
         case .none:

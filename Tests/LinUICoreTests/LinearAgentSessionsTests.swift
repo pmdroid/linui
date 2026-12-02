@@ -147,7 +147,8 @@ struct LinearAgentSessionsTests {
             sessions: [],
             failure: RateLimitedError(retryAfter: 120, snapshot: nil)
         )
-        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, cache: cache)
+        let clock = ManualClock(start: Self.now)
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, cache: cache, clock: clock)
 
         await store.refresh()
         #expect(store.sessions.map(\.id) == ["cached"])
@@ -159,11 +160,14 @@ struct LinearAgentSessionsTests {
         #expect(store.nextDelay(after: nil) == .seconds(5))
 
         await fetcher.setFailure(nil)
-        await fetcher.setSessions([Self.session("fresh", .complete)])
+        await fetcher.setSessions([Self.session("fresh", .complete, minutesAgo: 0)])
+        await store.refresh()
+        #expect(await fetcher.listRequests == 1)
+        clock.advance(by: 120)
         await store.refresh()
         #expect(store.errorMessage == nil)
         #expect(store.sessions.map(\.id) == ["fresh"])
-        #expect(await cache.load()?.map(\.id) == ["fresh"])
+        #expect(await cache.load()?.map(\.id) == ["fresh", "cached"])
     }
 
     @Test func fileCacheKeepsTheListAcrossLaunches() async {

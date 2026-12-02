@@ -15,6 +15,7 @@ struct IssueReviewView: View {
     static let minimumPaneHeight: CGFloat = 380
 
     var detail: IssueDetail
+    var initialPullRequestID: String?
 
     @Environment(\.reviewsUseSampleData) private var usesSampleData
     /// The pull request picked in the switcher. Nil opens the default one.
@@ -22,7 +23,7 @@ struct IssueReviewView: View {
 
     var body: some View {
         let choices = LinkedReviewChoices(detail.linkedPullRequests)
-        let selected = choices.selected(pickedID)
+        let selected = choices.selected(pickedID ?? initialPullRequestID)
         VStack(alignment: .leading, spacing: 10) {
             if choices.hasSeveral {
                 switcher(choices, selectedID: selected?.id)

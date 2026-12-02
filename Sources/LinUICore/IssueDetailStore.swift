@@ -72,14 +72,21 @@ public final class IssueDetailStore: @unchecked Sendable {
     public func refresh(id: String) async throws -> IssueDetail {
         let task = loadTask(id: id)
         do {
-            let detail = try await task.value
-            lock.withLock {
+            let fetched = try await task.value
+            let detail = lock.withLock {
                 if inFlight[id] == task {
                     inFlight[id] = nil
                 }
                 // Keyed by the requested id, so a lookup by that id hits even if
                 // the request used an identifier like `ARC-482`.
+                var detail = fetched
+                if detail.delegate != nil || cache[id]?.delegate != nil || cache[id]?
+                    .hasDelegationHistory == true
+                {
+                    detail.hasDelegationHistory = true
+                }
                 insert(detail, key: id)
+                return detail
             }
             await persistence?.recordIssue(detail)
             return detail

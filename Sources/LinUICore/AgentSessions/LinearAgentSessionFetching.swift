@@ -5,8 +5,15 @@ import Foundation
 public protocol LinearAgentSessionFetching: Sendable {
     /// The workspace's most recently updated sessions, at most `limit`.
     func fetchSessions(limit: Int) async throws -> [LinearAgentSession]
+    func fetchSessionHistory() async throws -> [LinearAgentSession]
     /// One session with its newest activities.
     func fetchSession(id: String) async throws -> LinearAgentSessionDetail
+}
+
+public extension LinearAgentSessionFetching {
+    func fetchSessionHistory() async throws -> [LinearAgentSession] {
+        try await fetchSessions(limit: 200)
+    }
 }
 
 /// Keeps the last session list so the panel isn't empty while the first
