@@ -87,7 +87,7 @@ struct InlinePullRequestReview: View {
 /// Live Guides are read from and saved to `AppInbox.guideStore`, where the
 /// inbox's Guide summaries keep theirs, so both show one Guide per push and
 /// it survives a restart. They run on the agent backend `AppInbox` already
-/// runs for triage, when there is one for the current settings.
+/// runs for inbox Guide summaries, when there is one for the current settings.
 ///
 /// The review suggestion (PAS-3082) is stored next to the Guide in the same
 /// store and made on the same backend. It fills in `composer` only; the

@@ -43,7 +43,7 @@ struct PullRequestNotificationViewTests {
     @Test func aReviewRequestRowOpensTheSamplePullRequest() async throws {
         let row = try #require(rows["n-review-1287"])
         #expect(row.opensPullRequest)
-        let view = try PullRequestNotificationView(item: row, store: sampleStore(), triage: nil)
+        let view = try PullRequestNotificationView(item: row, store: sampleStore())
         let ref = try #require(view.target.ref)
         #expect(ref == SamplePullRequest.ref)
 
@@ -58,13 +58,13 @@ struct PullRequestNotificationViewTests {
     @Test func anIssueReviewRequestOpensTheIssuesPullRequest() throws {
         let row = try #require(rows["n-arc-482-review"])
         #expect(row.opensPullRequest)
-        let view = try PullRequestNotificationView(item: row, store: sampleStore(), triage: nil)
+        let view = try PullRequestNotificationView(item: row, store: sampleStore())
         #expect(view.target.ref?.key == SamplePullRequest.ref.key)
     }
 
     @Test func linearsOpaquePullRequestShowsTheEmptyState() throws {
         let row = try #require(rows["n-review-442"])
-        let view = try PullRequestNotificationView(item: row, store: sampleStore(), triage: nil)
+        let view = try PullRequestNotificationView(item: row, store: sampleStore())
         #expect(view.target == .unresolved)
     }
 

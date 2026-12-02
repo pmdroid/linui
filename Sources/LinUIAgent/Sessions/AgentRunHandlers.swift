@@ -32,18 +32,3 @@ extension ReviewSuggestionModel: AgentRunHandling {
         regenerate(steering: note)
     }
 }
-
-/// Triage: Retry triages again now, ignoring the failure backoff. It takes
-/// no steering notes; Settings › Agent's "What I care about right now" does
-/// that for every pass.
-extension TriageCoordinator: AgentRunHandling {
-    public func retryAgentRun() {
-        retry()
-    }
-
-    public var acceptsAgentSteering: Bool {
-        false
-    }
-
-    public func steerAgentRun(_: String) {}
-}

@@ -24,16 +24,6 @@ public enum AgentBackendKind: String, CaseIterable, Codable, Sendable, Identifia
         }
     }
 
-    /// The agent's short name for triage labels, such as "Codex · 4 suggestions".
-    public var agentName: String {
-        switch self {
-        case .codexACP: "Codex"
-        case .claudeCodeACP: "Claude Code"
-        case .openAICompatible: "Agent"
-        case .onDevice: "On-device model"
-        }
-    }
-
     public var summary: String {
         switch self {
         case .codexACP:
@@ -79,7 +69,7 @@ public enum AgentBackendKind: String, CaseIterable, Codable, Sendable, Identifia
     }
 
     /// Variables added to the agent's environment unless already set.
-    /// Codex starts in read-only mode: triage only reads.
+    /// Codex starts in read-only mode.
     public var processEnvironment: [String: String] {
         switch self {
         case .codexACP: ["INITIAL_AGENT_MODE": "read-only"]
@@ -98,8 +88,7 @@ public enum AgentPrivacyNote {
     public static let version = 3
 
     public static let text = """
-    When the agent is on, triage sends notification text, issue titles, descriptions and comments, \
-    and linked pull request metadata to the selected agent. Guided review sends the pull request's \
+    To write a Guide, the selected agent receives the pull request's \
     title, description, commit messages and diff (the changed code), and the linked issue's title and \
     description. Review suggestions send the same, plus the pull request's existing reviews and \
     review comments and its CI check results. The agent never gets your Linear or GitHub tokens, and \
@@ -111,8 +100,8 @@ public enum AgentPrivacyNote {
     /// The short form Settings › Agent shows above the full `text`. It
     /// isn't what users acknowledge, so changing it doesn't bump `version`.
     public static let summary = """
-    The selected agent gets notification and issue text and, for guided review and review suggestions, \
-    pull request diffs, reviews and CI results. It never gets your tokens and can't change anything. \
+    Guides and review suggestions send pull request diffs and linked issue details to the selected agent. \
+    Review suggestions also send reviews and CI results. It never gets your tokens and can't change anything. \
     Codex usually sends that text on to OpenAI.
     """
 }

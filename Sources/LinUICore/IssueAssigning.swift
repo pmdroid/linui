@@ -1,7 +1,6 @@
 import Foundation
 
-/// Assigns a Linear issue. Only a confirmed triage suggestion ("Assign to
-/// me") calls it; nothing in LinUI assigns issues on its own.
+/// Assigns a Linear issue to a user.
 public protocol IssueAssigning: Sendable {
     func assign(issueID: String, toUserID userID: String) async throws
 }

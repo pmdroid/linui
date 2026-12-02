@@ -138,8 +138,7 @@ public struct InboxRuleOutcome: Equatable, Sendable {
     /// Row id → id of the archive rule that matched it.
     public var archived: [String: String]
     /// Row id → id of the `.silence` rule that mutes it. These rows stay
-    /// listed, but don't count as unread, alert, reach the menu bar or get
-    /// triaged.
+    /// listed, but don't count as unread, alert or reach the menu bar.
     public var silenced: [String: String]
 
     public init(
@@ -163,7 +162,7 @@ public struct InboxRuleOutcome: Equatable, Sendable {
         muted[id] != nil || archived[id] != nil
     }
 
-    /// Rows that must not count, alert, reach the menu bar or be triaged:
+    /// Rows that must not count, alert, reach the menu bar:
     /// hidden ones and silenced ones.
     public var quietIDs: Set<String> {
         hiddenIDs.union(silenced.keys)

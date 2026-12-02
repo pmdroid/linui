@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Whatever owns an agent job and can run it again: the Review tab's Guide,
-/// the review suggestion, triage. The Agent sessions panel's Retry and
+/// the review suggestion. The Agent sessions panel's Retry and
 /// steering field go to it.
 @MainActor
 public protocol AgentRunHandling: AnyObject {

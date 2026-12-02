@@ -5,19 +5,13 @@
     import SwiftUI
 
     extension AgentRunLog {
-        /// The runs of the Local agent mock: a Guide still writing, a done
-        /// suggestion and a done triage pass. For previews and snapshots.
+        /// The runs of the Local agent mock: a Guide still writing, a completed review suggestion. For
+        /// previews and snapshots.
         static func sample(now: Date = Date()) -> AgentRunLog {
             let pullRequest = PullRequestKey(owner: "northwind", repo: "atlas-sync", number: 1287)
             let clock = SampleClock(now.addingTimeInterval(-60))
             let log = AgentRunLog(now: { clock.date })
             log.configure(isRecording: true, keepsDiffs: false)
-            if let triage = log.begin(.triage(notifications: 8), backend: .codexACP) {
-                log.record(.message("8 notifications triaged."), in: triage.id)
-                clock.date += 6
-                log.finish(triage.id, status: .done)
-            }
-            clock.date += 4
             if let suggestion = log.begin(.suggestion(pullRequest), backend: .codexACP) {
                 log.record(
                     .message("Approve: the vector clock change is covered by tests."),

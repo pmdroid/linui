@@ -41,23 +41,17 @@ public final class AppInbox {
     /// controller (lists, counts, menu bar), the Reviews bucket (through the
     /// controller) and local notifications at once.
     public let rules: InboxRules
-    /// The account's triage agent settings (Settings › Agent). Scoped to the
+    /// The account's agent settings (Settings › Agent). Scoped to the
     /// signed-in user like `rules`, and off until the user turns it on.
     public let agent: AgentPreferences
-    /// Offers mute rules learned from what the user archives or ignores.
+    /// Offers mute rules learned from what the user archives.
     /// Only its offer's Hide button adds a rule.
     public let ruleSuggestions: MuteRuleSuggester
-    /// Agent triage suggestions for `controller`'s rows. Nil exactly when
-    /// `controller` is. Signed in, it uses the backend Settings › Agent
-    /// selects (none while the agent is off); the sample workspace always
-    /// uses `SampleTriageBackend`, which runs offline.
-    public private(set) var triage: TriageCoordinator?
     /// One line from each pull request's Guide on the rows about it, while
-    /// the agent is on. Signed in only: nil in the sample workspace and
-    /// exactly when `triage` is.
+    /// the agent is on. Available in signed-in workspaces.
     public private(set) var guides: GuideSummaryCoordinator?
     public let debugCapture: InboxResponseCapture
-    /// Local agent runs (triage, Guides, suggestions) for the Agent sessions
+    /// Local agent runs (Guides and review suggestions) for the Agent sessions
     /// panel. Records only while the agent is active; scoped to the user.
     public let agentRuns: AgentRunLog
 
@@ -78,10 +72,7 @@ public final class AppInbox {
     @ObservationIgnored private var configuration: PollConfiguration
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
-    /// The agent settings the live triage backend was built from.
-    @ObservationIgnored private(set) var triageSettings: AgentSettings?
-    /// The backend built from `triageSettings`, shared by triage, Guide
-    /// summaries and Review tab Guides.
+    @ObservationIgnored private(set) var backendSettings: AgentSettings?
     @ObservationIgnored private(set) var agentBackend: (any AgentBackend)?
 
     /// - Parameters:
@@ -227,13 +218,10 @@ public final class AppInbox {
             agent.claim(userID: userID)
             agentRuns.claim(userID: userID)
             ruleSuggestions.claim(userID: userID)
-            if session.state == .signedIn {
-                triage?.claim(viewerID: userID)
-            }
         }
     }
 
-    /// Rebuilds the live triage backend when Settings › Agent changes it.
+    /// Rebuilds the shared backend when Settings › Agent changes it.
     private func followAgent() {
         let settings = withObservationTracking {
             agent.settings
@@ -249,20 +237,19 @@ public final class AppInbox {
         applyAgentSettings(settings)
     }
 
-    /// Only a backend change restarts the agent; the preferences text is
-    /// read for every prompt (`TriageCoordinator.triagePreferences`).
     func applyAgentSettings(_ settings: AgentSettings) {
         let backend = settings.backendConfiguration
-        guard let triage, session.state == .signedIn, backend != triageSettings else {
+        guard let guides, session.state == .signedIn, backend != backendSettings else {
             return
         }
-        triageSettings = backend
-        // Triage, Guide summaries and Review tab Guides share one backend, so
-        // one agent process runs.
+        backendSettings = backend
+        let previous = agentBackend
         let made = AgentBackends.make(for: settings)
         agentBackend = made
-        triage.setBackend(made, agentName: settings.backend.agentName)
-        guides?.setGenerator(GuideGenerator(settings: settings, backend: made, runs: agentRuns))
+        guides.setGenerator(GuideGenerator(settings: settings, backend: made, runs: agentRuns))
+        if let previous {
+            Task { await previous.shutdown() }
+        }
     }
 
     /// Hands edited rules and shown-anyway exceptions to the controller as
@@ -279,7 +266,6 @@ public final class AppInbox {
             }
         }
         controller?.setRules(current.0, exceptions: current.1)
-        triage?.inboxDidChange()
     }
 
     private func follow(_ state: AuthSession.State, scope: AuthSession.InboxScope) {
@@ -301,11 +287,12 @@ public final class AppInbox {
         sync?.stop()
         sync = nil
         workspace = nil
-        triage?.shutdown()
-        triage = nil
         guides?.shutdown()
         guides = nil
-        triageSettings = nil
+        backendSettings = nil
+        if let agentBackend {
+            Task { await agentBackend.shutdown() }
+        }
         agentBackend = nil
         controller = nil
         snapshot = nil
@@ -352,19 +339,16 @@ public final class AppInbox {
             exceptions: rules.exceptions,
             onConfirmed: { [weak sync] in sync?.refreshNow() }
         )
-        let triage = workspace.map { liveTriage(for: controller, tokenStore: $0.tokenStore) }
-            ?? Self.sampleTriage(for: controller)
-        let guides = sample ? nil : liveGuides(for: controller, triage: triage)
+        let guides = sample ? nil : liveGuides(for: controller)
         let notifier = notifier
         let rules = rules
-        sync.onSynced = { [weak controller, weak triage, weak guides, weak rules] items, diff in
+        sync.onSynced = { [weak controller, weak guides, weak rules] items, diff in
             guard let controller else {
                 return
             }
             // A Mac that slept through a project mute's end unmutes it here.
             rules?.pruneExpired()
             controller.applyPoll(items)
-            triage?.inboxDidChange()
             guides?.inboxDidChange()
             // Muted projects stay listed but don't alert either.
             let quiet = InboxRuleEngine.evaluate(
@@ -375,24 +359,18 @@ public final class AppInbox {
             notifier?.didPoll(items: items, diff: diff, hiddenIDs: quiet)
         }
         notifier?.connect(controller: controller, actions: sync.actions)
-        learn(from: controller, triage: triage)
+        learn(from: controller)
         self.sync = sync
         self.workspace = workspace
         self.controller = controller
-        self.triage = triage
         self.guides = guides
         if !sample {
             applyAgentSettings(agent.settings)
-            if let userID = session.account?.userID {
-                triage.claim(viewerID: userID)
-            }
         }
         sync.start(configuration: configuration, activity: activity)
     }
 
-    /// Archives and confirmed Ignore suggestions feed the rule suggester,
-    /// and every triage prompt carries the saved preferences.
-    private func learn(from controller: InboxController, triage: TriageCoordinator) {
+    private func learn(from controller: InboxController) {
         let suggestions = ruleSuggestions
         controller.onUserArchive = { [weak suggestions] items in
             suggestions?.record(items, as: .archived)
@@ -400,28 +378,6 @@ public final class AppInbox {
         controller.onArchiveReverted = { [weak suggestions] ids in
             suggestions?.forget(itemIDs: ids)
         }
-        triage.ruleSuggestions = suggestions
-        let agent = agent
-        triage.triagePreferences = { [weak agent] in
-            agent?.settings.triagePreferences ?? ""
-        }
-    }
-
-    /// Triage for the signed-in inbox. The backend comes from the agent
-    /// settings (`applyAgentSettings`); it starts once the account loads.
-    private func liveTriage(for controller: InboxController, tokenStore: TokenStore) -> TriageCoordinator {
-        let authorized = AuthorizedTransport(tokenStore: tokenStore, base: URLSessionTransport())
-        let triage = TriageCoordinator(
-            inbox: controller,
-            backend: nil,
-            agentName: agent.settings.backend.agentName,
-            assigner: LinearIssueAssigner(transport: authorized),
-            memory: TriageMemory(defaults: defaults)
-        )
-        let cached = snapshot?.issues ?? [:]
-        triage.issueDetails = { cached[$0] }
-        triage.runs = agentRuns
-        return triage
     }
 
     private func applySettings() {

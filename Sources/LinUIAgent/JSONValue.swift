@@ -66,7 +66,7 @@ public enum JSONValue: Equatable, Hashable, Sendable {
     }
 
     /// Decodes the value into a `Decodable` type, for callers that own a
-    /// schema (such as triage suggestions).
+    /// schema (such as review suggestions).
     public func decode<T: Decodable>(_ type: T.Type) throws -> T {
         try JSONDecoder().decode(type, from: encoded())
     }

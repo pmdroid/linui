@@ -1,6 +1,6 @@
 # Guided review: the Guide
 
-PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent the user already set up for triage. This page documents the Guide's JSON, the prompt, the checks, and the Review tab's Guide tab (PAS-3076), with stored, regenerated and chunked Guides (PAS-3077).
+PAS-3074. Linear's guided review has no API LinUI can call ([guided-review-spike.md](guided-review-spike.md)), so LinUI makes its own Guide with the agent configured in Settings › Agent. This page documents the Guide's JSON, the prompt, the checks, and the Review tab's Guide tab (PAS-3076), with stored, regenerated and chunked Guides (PAS-3077).
 
 A Guide groups a pull request's changed files into ordered sections, so a reviewer reads the change by what it does instead of file by file:
 
@@ -124,7 +124,7 @@ Nothing else goes out: no tokens, no review comments, reviews or reviewers, no a
 
 It reports `GuideProgress` along the way: `.startingAgent`, `.splitting(files:parts:)`, `.waitingForAgent(part:of:attempt:)`, `.writing(part:of:section:)`, `.validating` and `.merging(parts:)`. `.writing` comes from the agent's reply as it streams: `AgentSession.prompt(_:onText:)` passes each ACP `agent_message_chunk` on, and `GuideReplyWatcher` reports the kind of the last `"kind": "…"` it has seen, only when it changes. Sessions that can't stream (the default implementation) skip `.writing`. The Guide schema is unchanged.
 
-The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for triage and Guides until they accept the new note. Version 3 came with review suggestions ([review-suggestions.md](review-suggestions.md)), which also send existing reviews, review comments and CI check results.
+The privacy note went to version 2 for guided review, because it now says that diffs and commit messages are sent. Users who acknowledged version 1 see "The privacy note changed" in Settings › Agent, and the agent stays off for Guides until they accept the new note. Version 3 came with review suggestions ([review-suggestions.md](review-suggestions.md)), which also send existing reviews, review comments and CI check results.
 
 ## The Guide tab
 
@@ -151,7 +151,7 @@ All logic is in LinUIAgent and tested on Linux; the views are in LinUIFeatures.
 | `GuideOutline` | A Guide laid over the loaded diff: sections with their files' parsed diffs and inline hunks, risks placed on the section they concern, `diffGroups` for the Diff tab, and what a focus highlights and scrolls to. |
 | `GuideExpansion`, `GuideFocus` | Which groups are open (from `collapsedByDefault`), and the section or hunk clicked last. |
 | `ReviewGuideModel` | The tab's state: `.waitingForDiff`, `.lookingUp`, `.agentOff(reason)`, `.idle`, `.generating(progress)`, `.ready`, `.failed`, plus `isStale` when the Guide shown is for another head. The pane calls `update(diff:settings:autoStart:)` when the diff loads or Settings › Agent changes. |
-| `GuideEngine` | `.agent(sharedBackend:)` runs `GuideGenerator` on the backend `AppInbox` already runs for triage and Guide summaries (`AppInbox.sharedAgentBackend(for:)`), and leaves it running. Without one for the current settings it makes one with `AgentBackends.make` and shuts it down after. `.sample()` returns `SampleGuide`. |
+| `GuideEngine` | `.agent(sharedBackend:)` runs `GuideGenerator` on the backend `AppInbox` already runs for inbox Guide summaries (`AppInbox.sharedAgentBackend(for:)`), and leaves it running. Without one for the current settings it makes one with `AgentBackends.make` and shuts it down after. `.sample()` returns `SampleGuide`. |
 | `GuideStore` | `AppInbox.guideStore`, the same `FileGuideStore` as the inbox's one-line summaries, keyed by `GuideCacheKey` (pull request, head SHA, schema version), with `latest(for:)` for the newest Guide at any head. `PullRequestReviewSession` hands it to `ReviewGuideModel`. |
 | `SampleGuide` | The sample workspace's Guide for `SamplePullRequest`, the same JSON as `guide-sample-pr.json`, checked by `GuideValidator`. |
 
@@ -168,7 +168,7 @@ All logic is in LinUIAgent and tested on Linux; the views are in LinUIFeatures.
 
 ## One line on inbox rows
 
-PAS-3078. An inbox row about a pull request shows one line from that pull request's Guide under its title: `Guide.oneLineSummary`, the overview's first sentence on one line, clipped at a word to 160 characters. It never shows the sections, risks or hunks, and it doesn't change the triage suggestion or its actions.
+PAS-3078. An inbox row about a pull request shows one line from that pull request's Guide under its title: `Guide.oneLineSummary`, the overview's first sentence on one line, clipped at a word to 160 characters. It never shows the sections, risks or hunks.
 
 | File | What it is |
 | --- | --- |
@@ -177,17 +177,17 @@ PAS-3078. An inbox row about a pull request shows one line from that pull reques
 | `PullRequestGuideSource.swift` | `GitHubGuideSource` (head commit and Guide input from GitHub) and `PullRequestRef(inboxItem:issue:)`. |
 | `GuideSummaryCoordinator.swift` | Runs after every poll and keeps the line per row. |
 
-Which rows: a row whose URL is a GitHub pull request, or whose issue's cached detail links one (the first, as for triage's Open PR). Linear's `PullRequestNotification` only has an opaque `pullRequestId` ([api-findings.md](api-findings.md)), so a review-request row without an issue gets no line.
+Which rows: a row whose URL is a GitHub pull request, or whose issue's cached detail links one (the first linked pull request). Linear's `PullRequestNotification` only has an opaque `pullRequestId` ([api-findings.md](api-findings.md)), so a review-request row without an issue gets no line.
 
 After every poll, `GuideSummaryCoordinator`:
 
-1. Does nothing, and shows no line, unless `GuideGenerator.isAgentOn`: the same opt-in and privacy note as triage. It needs a GitHub account too. Without one the head check throws and rows stay as they are.
+1. Does nothing, and shows no line, unless `GuideGenerator.isAgentOn`: the opt-in and privacy note in Settings › Agent. It needs a GitHub account too. Without one the head check throws and rows stay as they are.
 2. Asks GitHub for each pull request's head (`GET /pulls/{n}`), at most once per 10 minutes per pull request.
 3. Reads the Guide stored for that head. If one is stored, it shows the line and makes no agent call.
 4. On a miss, for an unread row only and at most two per poll (newest rows first), it loads the diff and commits, runs `GuideGenerator` once for that head and stores a valid Guide under it. A failed generation isn't retried for the same head until LinUI restarts. Read rows only show stored Guides.
 5. When the head has no Guide yet (a new push, a failure), the row shows nothing. It never shows an old head's Guide as current. If GitHub can't be reached, the row keeps its line.
 
-Failures are quiet: no banner, no per-row error. Settings › Agent changes reach it through `AppInbox`, which gives triage, Guide summaries and the Review tab's Guide the same backend. `FileGuideStore` writes one JSON file per Guide to `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the account's local data. The Review tab reads and writes the same store (PAS-3079), so a Guide made there gives the row its line at the next poll, and one made for a row shows in the Review tab. The sample workspace has no Guide summaries.
+Failures are quiet: no banner, no per-row error. Settings › Agent changes reach it through `AppInbox`, which gives Guide summaries and the Review tab's Guide the same backend. `FileGuideStore` writes one JSON file per Guide to `Caches/<bundle id>/Guides`, which sign-out deletes with the rest of the account's local data. The Review tab reads and writes the same store (PAS-3079), so a Guide made there gives the row its line at the next poll, and one made for a row shows in the Review tab. The sample workspace has no Guide summaries.
 
 Tests: `GuideSummaryTests.swift`, with the pmdroid/linui#7 fixtures and `inbox-pr7.json` (an issue row on PAS-3036, which links #7, a `PullRequestNotification` and a plain issue row).
 

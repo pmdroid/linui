@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Multi-select and "Mark all as read" in the main window.
 ///
-/// `itemID` stays the open row, which the detail pane, the triage controls
+/// `itemID` stays the open row, which the detail pane
 /// and auto-mark-read follow. `picks` adds the other selected rows. Code that
 /// opens a row directly (a deep link, the next row after an archive) sets
 /// only `itemID`, which selects that row alone.

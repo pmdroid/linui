@@ -11,9 +11,6 @@ public struct AgentSettings: Equatable, Sendable, Codable {
     public var acknowledgedPrivacyNote: Int?
     /// Binary path and extra arguments per ACP backend, keyed by raw value.
     public var commands: [String: AgentCommand]
-    /// "What I care about right now": the user's own words, sent with every
-    /// triage prompt (`TriagePrompt.preferencesLimit` characters at most).
-    public var triagePreferences: String
     /// Whether saved agent session logs keep pull request diffs and code.
     /// Off: `AgentLogRedaction` takes them out before saving.
     public var keepsSessionDiffs: Bool
@@ -23,22 +20,18 @@ public struct AgentSettings: Equatable, Sendable, Codable {
         isEnabled: Bool = false,
         acknowledgedPrivacyNote: Int? = nil,
         commands: [String: AgentCommand] = [:],
-        triagePreferences: String = "",
         keepsSessionDiffs: Bool = false
     ) {
         self.backend = backend
         self.isEnabled = isEnabled
         self.acknowledgedPrivacyNote = acknowledgedPrivacyNote
         self.commands = commands
-        self.triagePreferences = triagePreferences
         self.keepsSessionDiffs = keepsSessionDiffs
     }
 
-    /// Everything that decides which backend runs. Editing the preferences
-    /// text or the log setting doesn't change it, so neither restarts the agent.
+    /// Changing log retention does not restart the backend.
     public var backendConfiguration: AgentSettings {
         var copy = self
-        copy.triagePreferences = ""
         copy.keepsSessionDiffs = false
         return copy
     }
@@ -47,7 +40,7 @@ public struct AgentSettings: Equatable, Sendable, Codable {
         acknowledgedPrivacyNote == AgentPrivacyNote.version
     }
 
-    /// Whether triage may use the agent: switched on, current privacy note
+    /// Whether the agent may run: switched on, current privacy note
     /// acknowledged, and a backend this build can run.
     public var isActive: Bool {
         isEnabled && hasAcknowledgedPrivacyNote && backend.isAvailable
@@ -70,7 +63,6 @@ public struct AgentSettings: Equatable, Sendable, Codable {
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
         acknowledgedPrivacyNote = try container.decodeIfPresent(Int.self, forKey: .acknowledgedPrivacyNote)
         commands = try container.decodeIfPresent([String: AgentCommand].self, forKey: .commands) ?? [:]
-        triagePreferences = try container.decodeIfPresent(String.self, forKey: .triagePreferences) ?? ""
         keepsSessionDiffs = try container.decodeIfPresent(Bool.self, forKey: .keepsSessionDiffs) ?? false
     }
 }
@@ -172,6 +164,31 @@ public struct AgentSettingsStore {
         self.defaults = defaults
     }
 
+    func removeRetiredTriageData() {
+        let retiredKey = LocalAccountData.accountKeyPrefix + "triage"
+        for key in defaults.dictionaryRepresentation().keys {
+            if key == retiredKey || key.hasPrefix(retiredKey + ".") {
+                defaults.removeObject(forKey: key)
+            } else if key == Self.key || key.hasPrefix(Self.key + ".") {
+                removeRetiredPreferences(forKey: key)
+            }
+        }
+    }
+
+    private func removeRetiredPreferences(forKey key: String) {
+        guard let data = defaults.data(forKey: key),
+              var snapshot = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var settings = snapshot["settings"] as? [String: Any],
+              settings.removeValue(forKey: "triagePreferences") != nil
+        else {
+            return
+        }
+        snapshot["settings"] = settings
+        if let updated = try? JSONSerialization.data(withJSONObject: snapshot) {
+            defaults.set(updated, forKey: key)
+        }
+    }
+
     public func load() -> Snapshot? {
         guard let data = defaults.data(forKey: Self.key) else {
             return nil
@@ -205,6 +222,7 @@ public final class AgentPreferences {
 
     public init(store: AgentSettingsStore = AgentSettingsStore()) {
         self.store = store
+        store.removeRetiredTriageData()
         let saved = store.load()
         settings = saved?.settings ?? AgentSettings()
         userID = saved?.userID
@@ -249,12 +267,6 @@ public final class AgentPreferences {
             command.extraArguments = arguments
             settings.commands[backend.rawValue] = command
         }
-    }
-
-    /// Saves the "What I care about right now" text. The next triage prompt
-    /// carries it; suggestions already made stay as they are.
-    public func setTriagePreferences(_ text: String) {
-        update { $0.triagePreferences = text }
     }
 
     /// Settings › Agent's "Keep diffs in saved agent logs".

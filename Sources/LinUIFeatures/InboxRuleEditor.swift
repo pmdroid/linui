@@ -109,7 +109,7 @@ struct InboxRuleEditor: View {
             "Matching notifications are hidden on this device. Turn the rule off to bring them back."
         case .silence:
             "Matching notifications stay listed in All and in their project, but don't count as "
-                + "unread, don't alert, and stay out of the menu bar and triage. Muting a project "
+                + "unread, don't alert, and stay out of the menu bar. Muting a project "
                 + "from the sidebar makes one of these."
         case .archive:
             "Matching notifications are archived in Linear once. Undo brings them back, and so does "

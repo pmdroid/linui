@@ -158,7 +158,7 @@ struct ReviewGuideModelTests {
         #expect(!model.canRegenerate)
     }
 
-    /// With a backend the app already runs (triage's), the Guide uses it
+    /// With a backend the app already runs, the Guide uses it
     /// and leaves it running, instead of starting an agent of its own.
     @Test func aSharedBackendIsUsedAndLeftRunning() async {
         let factory = BackendFactory()

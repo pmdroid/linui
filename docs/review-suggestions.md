@@ -61,7 +61,7 @@ Inline comments are then anchored: the path must be a changed file, and the line
 
 Instructions, then: the pull request (as for a Guide, plus author and state), the linked Linear issue, commits, **CI checks** (passed, failed and running counts from `diff.checks`), the **Guide** for this head if there is one (overview, sections, risks), **existing reviews** (author, verdict, first 600 characters, up to 20) and **existing review comments** (file, line, author, first 400 characters, up to 40 threads), then every changed file with its patch numbered by line (`R47 +added`, `L42 -removed`, `R48  context`), up to 12,000 characters per file and 120,000 per prompt. Low-signal files go without their patch. The instructions ask for a concise first-person body with no greeting, praise padding, emojis or headings.
 
-No tokens are sent. The agent can't write to Linear or GitHub. `AgentPrivacyNote` went to version 3 because existing reviews, review comments and CI results weren't covered before. Until the new note is accepted, the agent stays off for triage, Guides and suggestions.
+No tokens are sent. The agent can't write to Linear or GitHub. `AgentPrivacyNote` went to version 3 because existing reviews, review comments and CI results weren't covered before. Until the new note is accepted, the agent stays off for Guides and review suggestions.
 
 ## When a suggestion is made
 

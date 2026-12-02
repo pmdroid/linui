@@ -9,15 +9,14 @@ import Observation
 /// After every poll it asks the source for each pull request's head commit
 /// (at most once per `headCheckInterval`) and reads the Guide stored for
 /// that commit. Only when none is stored, and the row is unread, does it
-/// make one through `GuideGenerator`, with the same opt-in and privacy note
-/// as triage, and store it under the head. Each head gets one try per
+/// make one through `GuideGenerator` and store it under the head. Each head gets one try per
 /// launch, so a poll never prompts the agent again for a commit it already
 /// has a Guide for (or already failed on).
 ///
 /// It is quiet: while the agent is off, or without a Guide, a row has no
 /// line and nothing is reported. A new head hides the old line until its own
 /// Guide exists. The line is `Guide.oneLineSummary`, never the sections. It
-/// only reads; triage actions stay as they are.
+/// only reads.
 ///
 /// The same pass reads the review suggestion stored for that head
 /// (PAS-3082) and gives the rows a verdict badge. It never asks for a
@@ -35,6 +34,7 @@ public final class GuideSummaryCoordinator {
 
     /// Cached issue detail, to find the pull requests linked to a row's
     /// issue. Nothing is fetched just for this.
+    @ObservationIgnored public var windowIssueDetails: (@MainActor (String) -> IssueDetail?)?
     @ObservationIgnored public var issueDetails: @MainActor (String) -> IssueDetail? = { _ in nil }
 
     @ObservationIgnored private let inbox: InboxController
@@ -278,7 +278,7 @@ public final class GuideSummaryCoordinator {
         var order: [PullRequestKey] = []
         var orphaned: [InboxItem.ID] = []
         for item in inbox.visibleItems.sorted(by: { $0.createdAt > $1.createdAt }) {
-            let issue = item.issueID.flatMap(issueDetails)
+            let issue = item.issueID.flatMap { windowIssueDetails?($0) ?? issueDetails($0) }
             guard let ref = PullRequestRef(inboxItem: item, issue: issue) else {
                 orphaned.append(item.id)
                 continue

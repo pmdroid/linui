@@ -6,7 +6,7 @@ import Observation
 
 /// The Agent sessions panel's tabs. One panel serves both: Linear agents
 /// (sessions of agents delegated in Linear, such as Paws) and Local agent
-/// (Codex runs LinUI starts for triage, Guides and review suggestions).
+/// (Codex runs LinUI starts for Guides and review suggestions).
 public enum AgentSessionsTab: String, CaseIterable, Identifiable, Sendable {
     case linear
     case local
