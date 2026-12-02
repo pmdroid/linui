@@ -59,11 +59,15 @@
                 defer { notifications.removeObserver(activation) }
 
                 let opened = await liveWindows.showOpenedLink {
-                    let app = await Self.openInChrome(url, at: chrome, bundleID: chromeID)
+                    let opened: Bool = if UserDefaults.standard.bool(forKey: LiveCDPInput.enabledKey) {
+                        Self.openInCDPChrome(url, at: chrome)
+                    } else {
+                        await Self.openInChrome(url, at: chrome, bundleID: chromeID) != nil
+                    }
                     if restoreFocus, latestLink == link {
                         Self.restoreFocus(from: chromeID)
                     }
-                    return app != nil
+                    return opened
                 }
                 if !opened {
                     let app = try? await workspace.open(url, configuration: Self.backgroundConfiguration())
@@ -112,6 +116,34 @@
             configuration.activates = false
             configuration.addsToRecentItems = false
             return configuration
+        }
+
+        private static func openInCDPChrome(_ url: URL, at chrome: URL) -> Bool {
+            guard let executable = Bundle(url: chrome)?.executableURL,
+                  let support = FileManager.default.urls(
+                      for: .applicationSupportDirectory,
+                      in: .userDomainMask
+                  ).first
+            else { return false }
+            let profile = support.appendingPathComponent("LinUI/Live Chrome", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+                let process = Process()
+                process.executableURL = executable
+                process.arguments = [
+                    "--user-data-dir=\(profile.path)",
+                    "--remote-debugging-address=127.0.0.1",
+                    "--remote-debugging-port=\(LiveCDPInput.chromePort)",
+                    "--new-window",
+                    url.absoluteString,
+                ]
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+                return true
+            } catch {
+                return false
+            }
         }
 
         private static func openInChrome(

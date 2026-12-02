@@ -9,6 +9,7 @@
     final class LiveInputPoster: LiveInputBackend {
         /// Windows already made their app's main window for this interaction.
         private var preparedWindows: Set<UInt32> = []
+        private let cdp = LiveCDPDelivery()
         private var cursorRestorePending = false
         private var didWarpCursor = false
 
@@ -49,6 +50,15 @@
         }
 
         func post(_ event: LiveInputEvent, to target: LiveInputTarget) {
+            if cdp.enqueueKey(for: target.windowID, post: { [weak self] in
+                self?.postKey(event, to: target)
+            }) {
+                return
+            }
+            postKey(event, to: target)
+        }
+
+        private func postKey(_ event: LiveInputEvent, to target: LiveInputTarget) {
             prepareWindow(target)
             defer { Self.restoreFocus() }
             if let cgEvent = makeEvent(event) {
@@ -67,8 +77,27 @@
             let before = diagnosticState()
             let selection = UserDefaults.standard.string(forKey: LiveInputTier.defaultsKey)
                 .flatMap(LiveInputTier.init(rawValue:)) ?? .auto
+            let enabled = UserDefaults.standard.bool(forKey: LiveCDPInput.enabledKey)
+            let endpoint = enabled ? LiveCDPPointer.endpoint(for: target.pid) : nil
             var globalPoint: CGPoint?
             let decision = LiveInputRouter.route(selection, through: [
+                .init(
+                    id: .cdp,
+                    canHandle: {
+                        LiveCDPInput.rejection(
+                            enabled: enabled, hasEndpoint: endpoint != nil,
+                            selection: selection, delivery: target.delivery
+                        )
+                    },
+                    post: {
+                        guard let endpoint else { return .skipped("cdp-unsupported-app") }
+                        self.cdp.enqueue(
+                            event, to: target, context: context, endpoint: endpoint,
+                            diagnosticState: self.diagnosticState
+                        )
+                        return .ok
+                    }
+                ),
                 .init(
                     id: .hid,
                     canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
@@ -79,6 +108,8 @@
                     }
                 ),
             ])
+            // The CDP queue records the result after the browser replies.
+            guard decision.tier != .cdp else { return }
             let record: @MainActor @Sendable () -> Void = { [globalPoint] in
                 LiveInputTrace.shared.record(
                     event, context: context, globalPoint: globalPoint, tier: decision.tier,
@@ -106,6 +137,7 @@
         }
 
         func endDelivery(to target: LiveInputTarget) {
+            cdp.end(windowID: target.windowID)
             preparedWindows.remove(target.windowID)
         }
 

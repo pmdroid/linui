@@ -216,6 +216,7 @@
         let liveWindows: LiveWindowsController
         @Environment(\.openURL) private var openURL
 
+        @AppStorage(LiveCDPInput.enabledKey) private var exactBrowserInput = false
         @AppStorage(LiveInputTrace.showDiagnosticsKey) private var showInputDiagnostics = false
 
         var body: some View {
@@ -230,6 +231,13 @@
                 )) {
                     Text("In the background").tag(LiveInputDelivery.background)
                     Text("Raise the window briefly").tag(LiveInputDelivery.raiseWindow)
+                }
+                Toggle("Exact browser input (CDP)", isOn: $exactBrowserInput)
+                if exactBrowserInput {
+                    Text("Links opened in Live windows use a separate Chrome profile with its own sign-ins. "
+                        + "Electron apps need to be relaunched with local remote debugging enabled.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Toggle("Show input diagnostics", isOn: $showInputDiagnostics)
                 Button("Open Accessibility Settings") {

@@ -47,6 +47,38 @@ struct LiveInputRouterTests {
         #expect(LiveInputRouter.route(.hid, through: tiers).result == .ok)
     }
 
+    @Test(arguments: [
+        CDPRouteCase(enabled: false, endpoint: true, delivery: .background, skip: "cdp-disabled"),
+        CDPRouteCase(enabled: true, endpoint: false, delivery: .background, skip: "cdp-unsupported-app"),
+        CDPRouteCase(enabled: true, endpoint: true, delivery: .raiseWindow, skip: "cdp-foreground-requested"),
+        CDPRouteCase(enabled: true, endpoint: true, delivery: .background, skip: nil),
+    ])
+    func cdpEligibilityControlsAutomaticRouting(_ scenario: CDPRouteCase) {
+        let tiers: [LiveInputRouter.Tier] = [
+            .init(
+                id: .cdp,
+                canHandle: {
+                    LiveCDPInput.rejection(
+                        enabled: scenario.enabled, hasEndpoint: scenario.endpoint,
+                        selection: .auto, delivery: scenario.delivery
+                    )
+                },
+                post: { .ok }
+            ),
+            .init(id: .hid, canHandle: { nil }, post: { .ok }),
+        ]
+        let decision = LiveInputRouter.route(.auto, through: tiers)
+        #expect(decision.tier == (scenario.skip == nil ? .cdp : .hid))
+        #expect(decision.skips == (scenario.skip.map { ["cdp:\($0)"] } ?? []))
+    }
+
+    struct CDPRouteCase: Sendable {
+        let enabled: Bool
+        let endpoint: Bool
+        let delivery: LiveInputDelivery
+        let skip: String?
+    }
+
     @Test
     func traceExportsTheLatestTwoHundredEvents() {
         let trace = LiveInputTrace()
