@@ -17,16 +17,14 @@ struct ReviewSuggestionTests {
 
     // MARK: Schema
 
-    @Test func theSchemaIsVersionedAndNamesEveryVerdict() {
-        #expect(ReviewSuggestionSchema.version == 1)
+    @Test func schemaVersionTwoRequiresSeverityAndAllowsAnOmittedSummary() {
+        #expect(ReviewSuggestionSchema.version == 2)
         let schema = ReviewSuggestionSchema.outputSchema
-        #expect(schema["required"] == ["verdict", "confidence", "rationale", "body", "comments"])
-        #expect(schema["properties"]?["verdict"]?["enum"] == [
-            "approve",
-            "comment",
-            "request_changes",
-            "none",
-        ])
+        #expect(schema["required"] == ["confidence", "rationale", "body", "comments"])
+        let comment = schema["properties"]?["comments"]?["items"]
+        #expect(comment?["required"] == ["path", "body", "severity"])
+        #expect(comment?["properties"]?["severity"]?["enum"] == ["blocking", "should_fix", "question", "nit"])
+        #expect(comment?["properties"]?["summary"]?["type"] == "string")
         #expect(schema["properties"]?["confidence"]?["enum"] == ["low", "medium", "high"])
         #expect(schema["additionalProperties"] == false)
     }
@@ -46,16 +44,16 @@ struct ReviewSuggestionTests {
             diff: diff
         )
 
-        #expect(suggestion.verdict == .approve)
+        #expect(suggestion.verdict == .comment)
         #expect(suggestion.confidence == .high)
-        #expect(suggestion.rationale.hasPrefix("Clean swap to clock ordering"))
+        #expect(suggestion.rationale.hasPrefix("The concurrent path merges both edits"))
         #expect(suggestion.body.hasPrefix("Looks right."))
         #expect(suggestion.comments.map(\.anchor) == [
             PatchAnchor(side: .right, line: 47),
             PatchAnchor(side: .right, line: 97),
         ])
         #expect(suggestion.droppedComments == 0)
-        #expect(suggestion.badge == ReviewSuggestionBadge(verdict: .approve, rationale: suggestion.rationale))
+        #expect(suggestion.badge == ReviewSuggestionBadge(verdict: .comment, rationale: suggestion.rationale))
         #expect(suggestion.comments.first?.caption == "ConflictResolver.swift:47")
         // The sample workspace's built-in suggestion is the same JSON.
         #expect(SampleReviewSuggestion.suggestion(for: diff) == suggestion)
@@ -68,11 +66,6 @@ struct ReviewSuggestionTests {
             Issue.record("Expected the reply to be rejected")
         } catch {
             let problems = error.problems
-            #expect(problems.contains(.unknownValue(
-                field: "verdict",
-                value: "merge it",
-                allowed: ReviewSuggestionSchema.verdicts
-            )))
             #expect(problems.contains(.wrongType(
                 field: "comments[0].line",
                 expected: "a whole number from 1"
@@ -85,20 +78,105 @@ struct ReviewSuggestionTests {
         }
     }
 
-    @Test func noneIsAValidEmptySuggestion() throws {
+    @Test func unclassifiedCommentsSurviveALegacyVerdict() throws {
+        let long = String(repeating: "x", count: 160)
         let suggestion = try ReviewSuggestionValidator.validate([
             "verdict": "none",
             "confidence": "low",
-            "rationale": "The patches were left out.",
+            "rationale": "Two notes on the merge.",
             "body": "",
-            "comments": [["path": .string(resolver), "line": 47, "body": "ignored"]],
+            "comments": [
+                ["path": .string(resolver), "line": 47, "body": "First line.\nMore detail."],
+                ["path": .string(resolver), "line": 97, "severity": "urgent", "body": .string(long)],
+            ],
         ], diff: diff)
 
-        #expect(suggestion.verdict == nil)
-        #expect(!suggestion.isUseful)
-        #expect(suggestion.badge == nil)
-        #expect(suggestion.body.isEmpty)
-        #expect(suggestion.comments.isEmpty)
+        #expect(suggestion.verdict == .comment)
+        #expect(suggestion.badge.verdict == .comment)
+        #expect(suggestion.comments.map(\.severity) == [.other, .other])
+        #expect(suggestion.comments.first?.displaySummary == "First line.")
+        #expect(suggestion.comments.last?.displaySummary.count == ReviewSuggestionSchema.maxSummaryLength)
+        #expect(suggestion.comments.last?.body == long)
+    }
+
+    @Test func sectionsFollowSeverityThenDiffOrderAndLine() {
+        let path = "A.swift"
+        let comments = [
+            comment(0, path: path, line: 7, severity: .blocking),
+            comment(1, path: resolver, line: 97, severity: .blocking),
+            comment(2, path: resolver, line: 47, severity: .blocking),
+            comment(3, path: path, line: 1, severity: .other),
+            comment(4, path: path, line: 2, severity: .question),
+            comment(5, path: path, line: 3, severity: .nit),
+        ]
+        let sections = ReviewSuggestionSection.grouped(comments, fileOrder: [resolver, path])
+        #expect(sections.map(\.severity) == [.blocking, .question, .nit, .other])
+        #expect(sections.map { $0.comments.map(\.id) } == [[2, 1, 0], [4], [5], [3]])
+        #expect(sections.map(\.severity.startsExpanded) == [true, true, false, false])
+    }
+
+    @Test(arguments: ReviewCommentSeverity.allCases)
+    func verdictComesFromSeverity(_ severity: ReviewCommentSeverity) {
+        let note = comment(0, path: resolver, line: 47, severity: severity)
+        let suggestion = ReviewSuggestion(
+            confidence: .high,
+            rationale: "One finding.",
+            body: "",
+            comments: [note]
+        )
+        #expect(suggestion.verdict == (severity == .blocking ? .requestChanges : .comment))
+    }
+
+    private func comment(
+        _ id: Int,
+        path: String,
+        line: Int,
+        severity: ReviewCommentSeverity
+    ) -> SuggestedReviewComment {
+        SuggestedReviewComment(
+            id: id,
+            path: path,
+            anchor: PatchAnchor(side: .right, line: line),
+            body: "A finding",
+            severity: severity
+        )
+    }
+
+    @Test func aStoredVersionOneSuggestionDerivesItsVerdictWhenDecoded() throws {
+        let data = Data("""
+        {
+          "schemaVersion": 1,
+          "verdict": "request_changes",
+          "confidence": "high",
+          "rationale": "One note.",
+          "body": "Check retries.",
+          "droppedComments": 0,
+          "comments": [{"id": 0, "path": "\(resolver)", "side": "RIGHT", "line": 97, "body": "Why five?"}]
+        }
+        """.utf8)
+        let suggestion = try JSONDecoder().decode(ReviewSuggestion.self, from: data)
+        #expect(suggestion.schemaVersion == 1)
+        #expect(suggestion.verdict == .comment)
+        #expect(suggestion.comments.first?.severity == .other)
+    }
+
+    @Test func diffJumpResolvesBothSidesInUnifiedAndSplitLayout() throws {
+        let file = try #require(diff.files.first { $0.id == resolver })
+        for layout in DiffLayout.allCases {
+            for anchor in [PatchAnchor(side: .left, line: 42), PatchAnchor(side: .right, line: 47)] {
+                let rowID = try #require(file.rowID(for: anchor, layout: layout))
+                let row = try #require(file.rows(for: layout).first { $0.id == rowID })
+                switch row.content {
+                case let .line(line):
+                    #expect(line.anchors.contains(anchor))
+                case let .pair(left, right):
+                    let line = anchor.side == .left ? left : right
+                    #expect(line?.anchors.contains(anchor) == true)
+                default:
+                    Issue.record("Expected a patch line")
+                }
+            }
+        }
     }
 
     @Test func textIsTrimmedAndClipped() throws {
@@ -111,7 +189,7 @@ struct ReviewSuggestionTests {
             "comments": [],
         ], diff: diff)
 
-        #expect(suggestion.verdict == .comment)
+        #expect(suggestion.verdict == .approve)
         #expect(suggestion.rationale.count == ReviewSuggestionSchema.maxRationaleLength)
         #expect(suggestion.body == "Question below.")
     }
@@ -168,8 +246,7 @@ struct ReviewSuggestionTests {
 
     // MARK: Prompt
 
-    @Test func thePromptCarriesTheGuideChecksReviewsAndANumberedPatch() throws {
-        let guide = try #require(SampleGuide.guide(for: diff))
+    @Test func thePromptCarriesChecksReviewsAndANumberedPatch() throws {
         var diff = diff
         diff.checks = PullRequestChecks(total: 3, passed: 1, failed: 1)
         let input = ReviewSuggestionInput(
@@ -182,16 +259,15 @@ struct ReviewSuggestionTests {
                 identifier: "ARC-482",
                 title: "Sync conflicts drop offline edits",
                 description: ""
-            ),
-            guide: guide
+            )
         )
 
         let prompt = ReviewSuggestionPrompt.prompt(for: input)
 
         #expect(prompt.outputSchema == ReviewSuggestionSchema.outputSchema)
         let titles = prompt.context.map(\.title)
-        #expect(titles.prefix(7) == [
-            "Pull request", "Linked Linear issue", "Commits", "CI checks", "Guide",
+        #expect(titles.prefix(6) == [
+            "Pull request", "Linked Linear issue", "Commits", "CI checks",
             "Existing reviews", "Existing review comments",
         ])
         let byTitle = Dictionary(
@@ -200,7 +276,7 @@ struct ReviewSuggestionTests {
         )
         #expect(byTitle["CI checks"] == "Checks 1/3 · 1 failing: 1 passed, 1 failed, 1 still running, "
             + "of 3 check runs on the head commit.")
-        #expect(byTitle["Guide"]?.contains(guide.sections[0].title) == true)
+        #expect(byTitle["Guide"] == nil)
         #expect(byTitle["Existing review comments"]?
             .contains("Does `.concurrent` also cover equal clocks from two devices?") == true)
         let file = try #require(byTitle["File \(resolver)"])
@@ -227,14 +303,14 @@ struct ReviewSuggestionTests {
             Issue.record("Expected a suggestion, got \(result)")
             return
         }
-        #expect(suggestion.verdict == .approve)
+        #expect(suggestion.verdict == .comment)
         let prompts = await backend.prompts
         #expect(prompts.count == 2)
         #expect(await backend.sessionCount == 1)
         let correction = try #require(prompts.last)
         #expect(correction.context.isEmpty)
         #expect(correction.outputSchema == ReviewSuggestionSchema.outputSchema)
-        #expect(correction.instructions.contains("verdict is \"merge it\""))
+        #expect(correction.instructions.contains("comments[0].line"))
     }
 
     @Test func repliesThatStayInvalidFailWithNoPartialSuggestion() async throws {
@@ -249,6 +325,30 @@ struct ReviewSuggestionTests {
         }
         #expect(!error.problems.isEmpty)
         #expect(await backend.prompts.count == 2)
+    }
+
+    @Test func markdownLocationsAreRecoveredAsOther() async {
+        let backend = backend(["""
+        Findings:
+        - `ConflictResolver.swift:97`: Why five?
+          Does this change the retry budget?
+        - What replaces this? (`\(resolver):L42`)
+        """])
+        let generator = ReviewSuggestionGenerator(settings: GuideFixtures.activeSettings, backend: backend)
+        let result = await generator.generate(ReviewSuggestionInput(diff: diff))
+
+        guard case let .ready(suggestion) = result else {
+            Issue.record("Expected recovered comments, got \(result)")
+            return
+        }
+        #expect(suggestion.verdict == .comment)
+        #expect(suggestion.comments.map(\.severity) == [.other, .other])
+        #expect(suggestion.comments.map(\.caption) == [
+            "ConflictResolver.swift:97",
+            "ConflictResolver.swift:L42",
+        ])
+        #expect(suggestion.comments.first?.body.contains("Does this change the retry budget?") == true)
+        #expect(await backend.prompts.count == 1)
     }
 
     @Test func aReplyThatIsntJSONGetsTheSameOneRetry() async {

@@ -145,6 +145,7 @@ struct GuideSummaryHarness {
     init(
         settings: AgentSettings = GuideFixtures.activeSettings,
         store: any GuideStore = InMemoryGuideStore(),
+        suggestionStore: (any ReviewSuggestionStore)? = nil,
         items: [InboxItem]? = nil,
         headCheckInterval: TimeInterval = 600
     ) throws {
@@ -159,6 +160,7 @@ struct GuideSummaryHarness {
         let guides = GuideSummaryCoordinator(
             inbox: inbox,
             store: store,
+            suggestionStore: suggestionStore,
             source: source,
             generator: GuideGenerator(settings: settings, backend: backend),
             headCheckInterval: headCheckInterval,

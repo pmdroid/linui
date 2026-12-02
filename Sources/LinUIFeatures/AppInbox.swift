@@ -59,6 +59,7 @@ public final class AppInbox {
     /// The GitHub account pull request heads and diffs are read with.
     @ObservationIgnored let githubTokens: GitHubTokenStore?
     /// Where Guides are kept by pull request head.
+    @ObservationIgnored let reviewSuggestionStore: any ReviewSuggestionStore
     @ObservationIgnored let guideStore: any GuideStore
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var followedState: AuthSession.State?
@@ -95,6 +96,8 @@ public final class AppInbox {
         self.session = session
         self.notifier = notifier
         self.githubTokens = githubTokens
+        let fileSuggestionStore: (any ReviewSuggestionStore)? = FileReviewSuggestionStore.standard()
+        reviewSuggestionStore = fileSuggestionStore ?? InMemoryReviewSuggestionStore()
         self.guideStore = guideStore ?? FileGuideStore.standard() ?? InMemoryGuideStore()
         self.defaults = defaults
         rules = InboxRules(store: InboxRuleStore(defaults: defaults))

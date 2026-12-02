@@ -42,12 +42,13 @@ struct ReviewSuggestionViewTests {
         let (session, diff) = try await sampleSession()
 
         session.suggestion.update(diff: diff, settings: AgentSettings())
+        session.suggestion.regenerate()
         await session.suggestion.waitUntilSettled()
 
         #expect(session.suggestion.phase == .ready)
         let suggestion = try #require(session.suggestion.suggestion)
-        #expect(suggestion.verdict == .approve)
-        #expect(session.composer.preferredEvent == .approve)
+        #expect(suggestion.verdict == .comment)
+        #expect(session.composer.preferredEvent == .comment)
         #expect(session.composer.summary == suggestion.body)
         #expect(session.composer.phase == .idle)
         session.composer.discardAll()
@@ -115,15 +116,17 @@ struct ReviewSuggestionViewTests {
     func suggestionCardSnapshot(appearance: ThemeAppearance) async throws {
         let (session, diff) = try await sampleSession()
         session.suggestion.update(diff: diff, settings: AgentSettings())
+        session.suggestion.regenerate()
         await session.suggestion.waitUntilSettled()
         let view = VStack(spacing: 0) {
-            ReviewSuggestionCard(model: session.suggestion, composer: session.composer)
+            ReviewSuggestionCard(model: session.suggestion, composer: session.composer, showInDiff: { _ in })
             Spacer(minLength: 0)
             ReviewSubmitBar(
                 diff: diff,
                 composer: session.composer,
                 viewerLogin: nil,
                 isSample: true,
+                suggestedEvent: session.suggestion.suggestion?.verdict.event,
                 onSubmitted: {}
             )
         }

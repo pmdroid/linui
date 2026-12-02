@@ -33,10 +33,6 @@ struct PullRequestNotificationViewTests {
         let session = PullRequestReviewSession(request: request, github: nil)
         await session.model.load()
         let diff = try #require(session.model.diff)
-        session.guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
-        for _ in 0 ..< 300 where session.guide.isGenerating {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
         return (session, diff)
     }
 
@@ -48,10 +44,9 @@ struct PullRequestNotificationViewTests {
         #expect(ref == SamplePullRequest.ref)
 
         let (session, diff) = try await loadedSession(for: ref)
-        // The header's CI badge, the Guide and the submit bar's composer.
+        // The header's CI badge and the submit bar's composer.
         #expect(diff.checks?.label == "Checks 14/14")
-        #expect(session.guide.phase == .ready)
-        #expect(session.guide.outline?.sections.isEmpty == false)
+        #expect(session.suggestion.suggestion == nil)
         #expect(session.composer.ref == ref)
     }
 
@@ -93,7 +88,6 @@ struct PullRequestNotificationViewTests {
         let pane = PullRequestDiffPane(
             model: session.model,
             composer: session.composer,
-            guide: session.guide,
             suggestion: session.suggestion,
             isSample: false,
             issueURL: request.issueURL,
@@ -124,7 +118,6 @@ struct PullRequestNotificationViewTests {
             PullRequestDiffPane(
                 model: session.model,
                 composer: session.composer,
-                guide: session.guide,
                 suggestion: session.suggestion,
                 isSample: true,
                 isEmbedded: true

@@ -39,6 +39,7 @@ public final class GuideSummaryCoordinator {
 
     @ObservationIgnored private let inbox: InboxController
     @ObservationIgnored private let store: any GuideStore
+    @ObservationIgnored private let suggestionStore: (any ReviewSuggestionStore)?
     @ObservationIgnored private var source: (any PullRequestGuideSource)?
     @ObservationIgnored private var generator: GuideGenerator?
     @ObservationIgnored private let headCheckInterval: TimeInterval
@@ -59,6 +60,7 @@ public final class GuideSummaryCoordinator {
     public init(
         inbox: InboxController,
         store: any GuideStore,
+        suggestionStore: (any ReviewSuggestionStore)? = nil,
         source: (any PullRequestGuideSource)? = nil,
         generator: GuideGenerator? = nil,
         headCheckInterval: TimeInterval = 600,
@@ -67,6 +69,7 @@ public final class GuideSummaryCoordinator {
     ) {
         self.inbox = inbox
         self.store = store
+        self.suggestionStore = suggestionStore
         self.source = source
         self.generator = generator
         self.headCheckInterval = headCheckInterval
@@ -124,7 +127,7 @@ public final class GuideSummaryCoordinator {
     /// After the Review pane stored a review suggestion under `key`. The
     /// pane just loaded that head, so it counts as the current one, and the
     /// rows about the pull request get the suggestion's badge.
-    public func suggestionSaved(for key: GuideCacheKey) {
+    public func suggestionSaved(for key: ReviewSuggestionCacheKey) {
         heads[key.pullRequest] = HeadCheck(sha: key.headSHA, checkedAt: now())
         inboxDidChange()
     }
@@ -230,7 +233,10 @@ public final class GuideSummaryCoordinator {
             return .unchanged
         }
         let key = GuideCacheKey(pullRequest: target.ref.key, headSHA: head)
-        let badge = await store.suggestion(for: .suggestion(pullRequest: target.ref.key, headSHA: head))?
+        let badge = await suggestionStore?.suggestion(for: ReviewSuggestionCacheKey(
+            pullRequest: target.ref.key,
+            headSHA: head
+        ))?
             .suggestion.badge
         if let guide = await store.guide(for: key) {
             return .found(line: guide.oneLineSummary, badge: badge)

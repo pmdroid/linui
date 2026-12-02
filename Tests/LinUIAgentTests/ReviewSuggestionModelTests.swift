@@ -59,14 +59,14 @@ struct SuggestionHarness {
     let diff: PullRequestDiff
     let backend: FakeBackend
     let reply: GuideReply
-    let store: any GuideStore
+    let store: any ReviewSuggestionStore
     let submitter: RecordingSubmitter
     let composer: PullRequestReviewComposer
     let model: ReviewSuggestionModel
     let saved: SavedKeys
 
     init(
-        store: any GuideStore = InMemoryGuideStore(),
+        store: any ReviewSuggestionStore = InMemoryReviewSuggestionStore(),
         reply text: String? = nil,
         defaults: UserDefaults = SuggestionHarness.freshDefaults()
     ) throws {
@@ -105,15 +105,18 @@ struct SuggestionHarness {
     func open(
         _ diff: PullRequestDiff? = nil,
         settings: AgentSettings = GuideFixtures.activeSettings,
-        guide: Guide? = nil,
-        waitForGuide: Bool = false
+        ask: Bool = true
     ) async {
-        model.update(diff: diff ?? self.diff, settings: settings, guide: guide, waitForGuide: waitForGuide)
+        model.update(diff: diff ?? self.diff, settings: settings)
+        await model.waitUntilSettled()
+        if ask, model.phase == .idle {
+            model.regenerate()
+        }
         await model.waitUntilSettled()
     }
 
-    var key: GuideCacheKey {
-        GuideCacheKey.suggestion(pullRequest: diff.ref.key, headSHA: diff.metadata.headSHA ?? "")
+    var key: ReviewSuggestionCacheKey {
+        ReviewSuggestionCacheKey(pullRequest: diff.ref.key, headSHA: diff.metadata.headSHA ?? "")
     }
 
     func diff(head: String) -> PullRequestDiff {
@@ -125,7 +128,7 @@ struct SuggestionHarness {
 
 @MainActor
 final class SavedKeys {
-    var keys: [GuideCacheKey] = []
+    var keys: [ReviewSuggestionCacheKey] = []
 }
 
 @MainActor
@@ -139,15 +142,15 @@ struct ReviewSuggestionModelTests {
 
         #expect(harness.model.phase == .ready)
         let suggestion = try #require(harness.model.suggestion)
-        #expect(suggestion.verdict == .approve)
+        #expect(suggestion.verdict == .comment)
         #expect(!harness.model.isCached)
         #expect(harness.model.suggestionHead == harness.diff.metadata.headSHA)
         // Stored next to the Guide, under the same pull request and head.
         #expect(await harness.store.suggestion(for: harness.key)?.suggestion == suggestion)
         #expect(harness.saved.keys == [harness.key])
-        // The untouched composer is filled in: the body, and Approve highlighted.
+        // The untouched composer is filled in: the body, and Comment highlighted.
         #expect(harness.composer.summary == suggestion.body)
-        #expect(harness.composer.preferredEvent == .approve)
+        #expect(harness.composer.preferredEvent == .comment)
         // Inline comments wait to be accepted.
         #expect(harness.composer.draft.comments.isEmpty)
         // The prompt carried the commits and the diff's CI checks, and
@@ -162,12 +165,12 @@ struct ReviewSuggestionModelTests {
     }
 
     @Test func theNextOpenReusesTheStoredSuggestion() async throws {
-        let store = InMemoryGuideStore()
+        let store = InMemoryReviewSuggestionStore()
         let first = try SuggestionHarness(store: store)
         await first.open()
 
         let second = try SuggestionHarness(store: store)
-        await second.open()
+        await second.open(ask: false)
 
         #expect(second.model.phase == .ready)
         #expect(second.model.isCached)
@@ -176,18 +179,21 @@ struct ReviewSuggestionModelTests {
         #expect(await store.suggestionSaveCount == 1)
     }
 
-    @Test func aNewPushHidesTheOldSuggestionAndMakesOneForTheNewHead() async throws {
+    @Test func aNewPushHidesTheOldSuggestionUntilAskedAgain() async throws {
         let harness = try SuggestionHarness()
         await harness.open()
         #expect(await harness.backend.prompts.count == 1)
 
         let pushed = harness.diff(head: "b0b0b0b")
+        await harness.open(pushed, ask: false)
+        #expect(harness.model.suggestion == nil)
+        #expect(await harness.backend.prompts.count == 1)
         await harness.open(pushed)
 
         #expect(harness.model.suggestionHead == "b0b0b0b")
         #expect(!harness.model.isCached)
         #expect(await harness.backend.prompts.count == 2)
-        let newKey = GuideCacheKey.suggestion(pullRequest: pushed.ref.key, headSHA: "b0b0b0b")
+        let newKey = ReviewSuggestionCacheKey(pullRequest: pushed.ref.key, headSHA: "b0b0b0b")
         #expect(await harness.store.suggestion(for: newKey) != nil)
         // The old head's suggestion stays stored for its own head.
         #expect(await harness.store.suggestion(for: harness.key) != nil)
@@ -198,14 +204,17 @@ struct ReviewSuggestionModelTests {
         await harness.open()
         harness.reply.current = """
         {"verdict": "comment", "confidence": "medium", "rationale": "One question on retries.",
-         "body": "Why does maxRetries change here?", "comments": []}
+         "body": "Why does maxRetries change here?", "comments": [
+           {"path": "Sources/Sync/ConflictResolver.swift", "line": 97, "severity": "blocking", "body": "Why five?"}
+         ]}
         """
 
         harness.model.regenerate()
         await harness.model.waitUntilSettled()
 
-        #expect(harness.model.suggestion?.verdict == .comment)
-        #expect(await harness.store.suggestion(for: harness.key)?.suggestion.verdict == .comment)
+        #expect(harness.model.suggestion?.verdict == .requestChanges)
+        #expect(await harness.store.suggestion(for: harness.key)?.suggestion.verdict == .requestChanges)
+        #expect(harness.composer.preferredEvent == .requestChanges)
         #expect(await harness.backend.prompts.count == 2)
         #expect(await harness.submitter.submissions.isEmpty)
     }
@@ -213,7 +222,7 @@ struct ReviewSuggestionModelTests {
     // MARK: Agent off, failures, nothing to say
 
     @Test func withTheAgentOffNothingIsReadSentOrShown() async throws {
-        let store = InMemoryGuideStore()
+        let store = InMemoryReviewSuggestionStore()
         let first = try SuggestionHarness(store: store)
         await first.open()
 
@@ -263,7 +272,7 @@ struct ReviewSuggestionModelTests {
         #expect(await harness.backend.prompts.count == 2)
     }
 
-    @Test func nothingUsefulToSayFillsNothingIn() async throws {
+    @Test func anEmptyLegacyReplyHighlightsApprove() async throws {
         let harness = try SuggestionHarness(reply: """
         {"verdict": "none", "confidence": "low", "rationale": "Patches were left out.", "body": "", "comments": []}
         """)
@@ -271,23 +280,25 @@ struct ReviewSuggestionModelTests {
         await harness.open()
 
         #expect(harness.model.phase == .ready)
-        #expect(harness.model.suggestion?.isUseful == false)
-        #expect(harness.model.suggestion?.badge == nil)
-        #expect(harness.composer.draft.isEmpty)
-        #expect(harness.composer.preferredEvent == nil)
+        #expect(harness.model.suggestion?.verdict == .approve)
+        #expect(harness.model.suggestion?.badge.verdict == .approve)
+        #expect(harness.composer.summary.isEmpty)
+        #expect(harness.composer.preferredEvent == .approve)
     }
 
-    @Test func itWaitsForAGuideOnItsWayAndSendsIt() async throws {
+    @Test func aCacheMissWaitsForAskCodex() async throws {
         let harness = try SuggestionHarness()
-        await harness.open(waitForGuide: true)
+        await harness.open(ask: false)
         #expect(harness.model.phase == .idle)
+        #expect(harness.model.suggestion == nil)
         #expect(await harness.backend.sessionCount == 0)
 
-        let guide = try #require(SampleGuide.guide(for: harness.diff))
-        await harness.open(guide: guide)
-
-        let prompt = try #require(await harness.backend.prompts.first)
-        #expect(prompt.context.contains { $0.title == "Guide" && $0.body.contains(guide.sections[0].title) })
+        harness.model.regenerate()
+        #expect(harness.model.phase == .generating)
+        #expect(harness.model.suggestion == nil)
+        await harness.model.waitUntilSettled()
+        #expect(harness.model.phase == .ready)
+        #expect(await harness.backend.sessionCount == 1)
     }
 
     // MARK: Filling in the composer
@@ -305,13 +316,13 @@ struct ReviewSuggestionModelTests {
 
         let body = try #require(harness.model.suggestion?.body)
         #expect(harness.composer.summary == "My own notes.\n\n\(body)")
-        #expect(harness.composer.preferredEvent == .approve)
+        #expect(harness.composer.preferredEvent == .comment)
         #expect(await harness.submitter.submissions.isEmpty)
     }
 
     @Test func itFillsInOncePerHeadNotOnEveryOpen() async throws {
         let defaults = SuggestionHarness.freshDefaults()
-        let store = InMemoryGuideStore()
+        let store = InMemoryReviewSuggestionStore()
         let first = try SuggestionHarness(store: store, defaults: defaults)
         await first.open()
         // Pascal clears it and closes the review.
@@ -376,59 +387,5 @@ struct ReviewSuggestionModelTests {
         #expect(submissions.first?.body == harness.model.suggestion?.body)
         #expect(submissions.first?.comments.map(\.anchor) == [comment.anchor])
         #expect(harness.composer.preferredEvent == nil)
-    }
-}
-
-/// Suggestions are stored next to Guides with the same key shape.
-struct ReviewSuggestionCacheTests {
-    private let pullRequest = PullRequestKey(owner: "Northwind", repo: "atlas-sync", number: 1287)
-    private let suggestion = ReviewSuggestion(
-        verdict: .requestChanges,
-        confidence: .medium,
-        rationale: "maxRetries changes silently.",
-        body: "Please call out the maxRetries change.",
-        comments: [SuggestedReviewComment(
-            id: 0,
-            path: "Sources/Sync/ConflictResolver.swift",
-            anchor: PatchAnchor(side: .right, line: 97),
-            body: "Why 5?"
-        )]
-    )
-
-    @Test func theKeyIsTheGuidesWithTheSuggestionSchemaVersion() {
-        let key = GuideCacheKey.suggestion(pullRequest: pullRequest, headSHA: "4ACE5FE")
-        #expect(key.pullRequest == pullRequest)
-        #expect(key.schemaVersion == ReviewSuggestionSchema.version)
-        #expect(key.suggestionFileName == "northwind~atlas-sync~1287~4ace5fe~v1.suggestion.json")
-        #expect(key.fileName == "northwind~atlas-sync~1287~4ace5fe~v1.json")
-    }
-
-    @Test func theSameHeadHitsAndANewHeadMisses() async {
-        let store = InMemoryGuideStore()
-        let key = GuideCacheKey.suggestion(pullRequest: pullRequest, headSHA: "4ace5fe")
-        await store.saveSuggestion(suggestion, for: key)
-
-        #expect(await store.suggestion(for: key)?.suggestion == suggestion)
-        #expect(await store.suggestion(for: .suggestion(pullRequest: pullRequest, headSHA: "b0b0b0b")) == nil)
-        let otherVersion = GuideCacheKey(pullRequest: pullRequest, headSHA: "4ace5fe", schemaVersion: 99)
-        #expect(await store.suggestion(for: otherVersion) == nil)
-    }
-
-    @Test func aFileStoreKeepsSuggestionsBesideGuidesAcrossLaunches() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("suggestions-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let key = GuideCacheKey.suggestion(pullRequest: pullRequest, headSHA: "4ace5fe")
-
-        await FileGuideStore(directory: directory).saveSuggestion(suggestion, for: key)
-        let relaunched = FileGuideStore(directory: directory)
-
-        #expect(await relaunched.suggestion(for: key)?.suggestion == suggestion)
-        #expect(await relaunched
-            .suggestion(for: .suggestion(pullRequest: pullRequest, headSHA: "b0b0b0b")) == nil)
-        // A suggestion file is never read as a Guide.
-        #expect(await relaunched.latest(for: pullRequest) == nil)
-        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        #expect(names == [key.suggestionFileName])
     }
 }

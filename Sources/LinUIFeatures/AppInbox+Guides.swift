@@ -9,6 +9,7 @@ extension AppInbox {
         let guides = GuideSummaryCoordinator(
             inbox: controller,
             store: guideStore,
+            suggestionStore: reviewSuggestionStore,
             source: githubTokens.map(Self.guideSource)
         )
         let cachedIssues = snapshot?.issues ?? [:]

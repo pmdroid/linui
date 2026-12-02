@@ -39,14 +39,15 @@ struct GuideTabTests {
     }
 
     @Test func theSampleReviewTabShowsTheFixtureGuideOffline() async throws {
-        let (session, diff) = try await sampleSession()
+        let (_, diff) = try await sampleSession()
 
         // The agent is off, but the sample workspace never needs it.
-        session.guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
-        await settle(session.guide)
+        let guide = ReviewGuideModel(engine: .sample())
+        guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
+        await settle(guide)
 
-        #expect(session.guide.phase == .ready)
-        let outline = try #require(session.guide.outline)
+        #expect(guide.phase == .ready)
+        let outline = try #require(guide.outline)
         #expect(outline.sections.first?.kind == .core)
         var expansion = GuideExpansion(outline: outline)
         #expect(outline.visibleHunks(in: "clock-tests", expansion: expansion).isEmpty)
@@ -59,19 +60,12 @@ struct GuideTabTests {
 
     @Test func aLiveReviewWithTheAgentOffAsksToOptInAndSendsNothing() {
         let diff = PullRequestDiff(SamplePullRequest.snapshot())
-        let request = PullRequestWindowRequest(
-            ref: SamplePullRequest.ref,
-            issueURL: nil,
-            issueIdentifier: "ARC-482",
-            usesSampleData: false
-        )
-        let session = PullRequestReviewSession(request: request, github: nil)
+        let guide = ReviewGuideModel(engine: .agent())
+        guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
 
-        session.guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
-
-        #expect(session.guide.phase == .agentOff(.disabled))
-        #expect(!session.guide.isGenerating)
-        #expect(session.guide.outline == nil)
+        #expect(guide.phase == .agentOff(.disabled))
+        #expect(!guide.isGenerating)
+        #expect(guide.outline == nil)
     }
 
     // MARK: Snapshots
@@ -79,10 +73,11 @@ struct GuideTabTests {
     @Test(arguments: ThemeAppearance.allCases)
     func guideTabSnapshot(appearance: ThemeAppearance) async throws {
         let (session, diff) = try await sampleSession()
-        session.guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
-        await settle(session.guide)
+        let guide = ReviewGuideModel(engine: .sample())
+        guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
+        await settle(guide)
         let view = GuideTabView(
-            guide: session.guide,
+            guide: guide,
             diff: diff,
             layout: .split,
             agent: nil,
@@ -122,9 +117,10 @@ struct GuideTabTests {
     @Test(arguments: ThemeAppearance.allCases)
     func groupedFileListSnapshot(appearance: ThemeAppearance) async throws {
         let (session, diff) = try await sampleSession()
-        session.guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
-        await settle(session.guide)
-        let groups = try #require(session.guide.outline?.diffGroups)
+        let guide = ReviewGuideModel(engine: .sample())
+        guide.update(diff: diff, settings: AgentSettings(), autoStart: true)
+        await settle(guide)
+        let groups = try #require(guide.outline?.diffGroups)
         let view = PullRequestFileList(
             diff: diff,
             model: session.model,
