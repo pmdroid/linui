@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A7ACFA"/>
+      <stop offset="42%" stop-color="#6E74E8"/>
+      <stop offset="100%" stop-color="#3F38B6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="38%" cy="22%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#2A2478" stop-opacity="0.18"/>
+    </radialGradient>
+    <linearGradient id="cardFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E8E6FA"/>
+    </linearGradient>
+    <linearGradient id="cardBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D9D5F6"/>
+      <stop offset="100%" stop-color="#B7B2E8"/>
+    </linearGradient>
+    <linearGradient id="trayBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7F5FF"/>
+      <stop offset="45%" stop-color="#E4E0FA"/>
+      <stop offset="100%" stop-color="#B8B3E6"/>
+    </linearGradient>
+    <linearGradient id="trayWell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3A3498"/>
+      <stop offset="100%" stop-color="#2A2678"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-20%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#1A1450" flood-opacity="0.38"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <g filter="url(#shadow)">
+    <g transform="rotate(-8 512 430)">
+      <rect x="268" y="250" width="468" height="360" rx="48" fill="url(#cardBack)"/>
+    </g>
+    <g transform="rotate(3.5 530 450)">
+      <rect x="290" y="282" width="468" height="360" rx="48" fill="url(#cardFront)"/>
+      <rect x="348" y="354" width="268" height="32" rx="16" fill="#8B88C8" opacity="0.45"/>
+      <rect x="348" y="410" width="200" height="32" rx="16" fill="#8B88C8" opacity="0.28"/>
+      <circle cx="700" cy="342" r="28" fill="#FF6B57"/>
+    </g>
+    <path d="M168 560
+             C168 522 198 498 236 498
+             H788
+             C826 498 856 522 856 560
+             V760
+             C856 814 812 856 758 856
+             H266
+             C212 856 168 814 168 760
+             Z" fill="url(#trayBody)"/>
+    <path d="M224 526
+             C224 510 238 498 254 498
+             H770
+             C786 498 800 510 800 526
+             V656
+             C800 682 778 700 752 700
+             H272
+             C246 700 224 682 224 656
+             Z" fill="url(#trayWell)"/>
+    <path d="M244 538 H780" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="8" stroke-linecap="round"/>
+    <path d="M224 700
+             C250 700 270 714 292 718
+             H732
+             C754 714 774 700 800 700"
+          fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>
+  </g>
+</svg>
