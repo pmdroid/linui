@@ -110,10 +110,8 @@
             }
         }
 
-        /// Another window or app took the keyboard. The raise fallback
-        /// activates the source app itself, so it keeps interacting.
         @objc private func windowDidResignKey(_: Notification) {
-            if isInteracting, liveWindows?.inputDelivery == .background {
+            if isInteracting, !LiveInputPoster.isReturningFocus {
                 liveWindows?.endInteraction(tileID: tileID)
             }
         }
@@ -173,7 +171,7 @@
         /// (or explains Accessibility, or brings the app forward), and is
         /// sent on when interacting started.
         private func press(_ event: NSEvent, button: LiveMouseButton) {
-            guard let liveWindows else {
+            guard !LiveInputPoster.isForwardedPointer(event), let liveWindows else {
                 return
             }
             if !isInteracting {
@@ -188,7 +186,9 @@
         }
 
         private func send(_ kind: LiveInputEvent.Kind, _ event: NSEvent) {
-            guard isInteracting, let liveWindows, let geometry else {
+            guard isInteracting, !LiveInputPoster.isForwardedPointer(event), let liveWindows,
+                  let geometry
+            else {
                 return
             }
             liveWindows.send(
@@ -205,7 +205,7 @@
 
         /// Interacting: scrolls the window. Otherwise: pans a zoomed picture.
         override func scrollWheel(with event: NSEvent) {
-            guard let liveWindows else {
+            guard !LiveInputPoster.isForwardedPointer(event), let liveWindows else {
                 return
             }
             if isInteracting, let geometry {

@@ -4,22 +4,35 @@
     import CoreGraphics
     import LinUICore
 
-    /// Sends clicks, scrolls and keys from a live picture to the source
-    /// window with `CGEvent`s posted to its process (`CGEventPostToPid`), so
-    /// LinUI stays in front and keeps focus. Needs Accessibility; the
-    /// controller asks for it only when the user first interacts.
-    ///
-    /// Coordinates: `CGEvent` locations, `SCWindow.frame` and
-    /// `CGWindowListCopyWindowInfo` bounds all use the CoreGraphics global
-    /// space (origin at the top left of the main display, y down), so a
-    /// window point plus the window's current origin is the event's
-    /// location. AppKit's bottom-left space isn't involved.
+    /// Sends live-window keys to the target process and pointer events through WindowServer.
     @MainActor
     final class LiveInputPoster: LiveInputBackend {
         /// Windows already made their app's main window for this interaction.
         private var preparedWindows: Set<UInt32> = []
-        /// The raise fallback gives focus back to LinUI once input pauses.
-        private var restoreTask: Task<Void, Never>?
+        private struct FocusReturn {
+            let sourcePID: pid_t
+            let deadline: ContinuousClock.Instant
+        }
+
+        private static var focusReturn: FocusReturn?
+        private static let pointerEventTag: Int64 = 0x4C49_4E55_494C_4956
+
+        static func isForwardedPointer(_ event: NSEvent) -> Bool {
+            event.cgEvent?.getIntegerValueField(.eventSourceUserData) == pointerEventTag
+        }
+
+        static var isReturningFocus: Bool {
+            guard let focusReturn, ContinuousClock.now < focusReturn.deadline else {
+                return false
+            }
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier == focusReturn.sourcePID
+        }
+
+        static func restoreFocus() {
+            if isReturningFocus, !NSApp.isActive {
+                NSApp.activate()
+            }
+        }
 
         func accessibilityTrusted() -> Bool {
             AXIsProcessTrusted()
@@ -41,19 +54,73 @@
                     setMain(window)
                 }
             }
-            if target.delivery == .raiseWindow {
-                raise(target, for: event)
-            }
             guard let cgEvent = makeEvent(event, for: target) else {
                 return
             }
-            cgEvent.postToPid(target.pid)
+            defer { Self.restoreFocus() }
+            if target.delivery == .raiseWindow {
+                raise(target, for: event)
+            }
+            if event.isMouse {
+                postPointer(cgEvent, to: target)
+            } else {
+                cgEvent.postToPid(target.pid)
+            }
         }
 
         func endDelivery(to target: LiveInputTarget) {
             preparedWindows.remove(target.windowID)
-            if target.delivery == .raiseWindow {
-                restoreFocus(after: .zero)
+        }
+
+        private func postPointer(_ event: CGEvent, to target: LiveInputTarget) {
+            guard let cursor = CGEvent(source: nil)?.location,
+                  pointerHitsTarget(at: event.location, target: target)
+            else {
+                return
+            }
+            let windows = NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents }
+            for window in windows {
+                window.ignoresMouseEvents = true
+            }
+            defer {
+                for window in windows {
+                    window.ignoresMouseEvents = false
+                }
+            }
+            guard CGWarpMouseCursorPosition(event.location) == .success else {
+                return
+            }
+            defer { CGWarpMouseCursorPosition(cursor) }
+            Self.expectFocusReturn(from: target)
+            event.setIntegerValueField(.eventSourceUserData, value: Self.pointerEventTag)
+            event.post(tap: .cghidEventTap)
+        }
+
+        /// HID posting hit-tests the desktop. Skip covered, minimized and off-Space targets.
+        private func pointerHitsTarget(at location: CGPoint, target: LiveInputTarget) -> Bool {
+            let windows = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements],
+                kCGNullWindowID
+            )
+                as? [[String: Any]]
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let hit = windows?.first { window in
+                guard window["kCGWindowOwnerPID"] as? pid_t != ownPID,
+                      let bounds = window["kCGWindowBounds"] as? NSDictionary,
+                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+                else {
+                    return false
+                }
+                return rect.contains(location)
+            }
+            return hit?["kCGWindowNumber"] as? UInt32 == target.windowID
+        }
+
+        private static func expectFocusReturn(from target: LiveInputTarget) {
+            // WindowServer can activate the source after the HID post returns.
+            // AppActivityObserver handles that notification as soon as it arrives.
+            if NSApp.isActive {
+                focusReturn = FocusReturn(sourcePID: target.pid, deadline: .now + .milliseconds(250))
             }
         }
 
@@ -85,13 +152,6 @@
                 mouseEvent(event.kind, at: location, clickCount: event.clickCount)
             }
             cgEvent?.flags = flags
-            // Tells AppKit in the target which of its windows is under the
-            // pointer: LinUI is in front of it at that spot.
-            cgEvent?.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.windowID))
-            cgEvent?.setIntegerValueField(
-                .mouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-                value: Int64(target.windowID)
-            )
             return cgEvent
         }
 
@@ -234,17 +294,14 @@
 
         // MARK: Raise fallback
 
-        /// For apps that ignore events in the background: raises the window
-        /// and activates its app before a press or key, and gives focus back
-        /// to LinUI once input pauses.
         private func raise(_ target: LiveInputTarget, for event: LiveInputEvent) {
             switch event.kind {
-            case .mouseDown, .keyDown:
+            case .mouseDown, .scroll, .keyDown:
                 break
             default:
-                restoreFocus(after: .milliseconds(600))
                 return
             }
+            Self.expectFocusReturn(from: target)
             if let window = axWindow(for: target) {
                 _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
                 setMain(window)
@@ -252,18 +309,6 @@
             if let app = NSRunningApplication(processIdentifier: target.pid), !app.isActive {
                 NSApp.yieldActivation(to: app)
                 _ = app.activate(from: .current, options: [])
-            }
-            restoreFocus(after: .milliseconds(600))
-        }
-
-        private func restoreFocus(after delay: Duration) {
-            restoreTask?.cancel()
-            restoreTask = Task { @MainActor in
-                try? await Task.sleep(for: delay)
-                guard !Task.isCancelled else {
-                    return
-                }
-                NSApp.activate()
             }
         }
 

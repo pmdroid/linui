@@ -43,6 +43,19 @@ final class FakeLiveInputBackend: LiveInputBackend {
 
 @MainActor
 struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
+    @Test
+    func pointerEventsUseHIDWhileKeysUseTheProcessQueue() {
+        let pointerEvents: [LiveInputEvent.Kind] = [
+            .mouseDown(.left), .mouseUp(.left), .mouseDragged(.left), .mouseMoved,
+            .scroll(LiveScroll(deltaX: 0, deltaY: 3, isPrecise: false)),
+            .scroll(LiveScroll(deltaX: 0, deltaY: 3, isPrecise: true)),
+        ]
+        let key = LiveKey(keyCode: 0, characters: "a")
+        let keyboardEvents: [LiveInputEvent.Kind] = [.keyDown(key), .keyUp(key), .flagsChanged(keyCode: 56)]
+        #expect(pointerEvents.allSatisfy { LiveInputEvent(kind: $0).isMouse })
+        #expect(keyboardEvents.allSatisfy { !LiveInputEvent(kind: $0).isMouse })
+    }
+
     // MARK: Permission
 
     @Test
@@ -252,7 +265,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
     }
 
     @Test
-    func theRaiseFallbackKeepsInteractingWhileTheSourceAppIsActive() async throws {
+    func theRaiseFallbackStillReleasesInteractionOnAnOrdinaryAppSwitch() async throws {
         let backend = makeBackend()
         let input = FakeLiveInputBackend()
         input.trusted = true
@@ -266,9 +279,8 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
             tileID: chromeID
         ))
         #expect(input.targets.last?.delivery == .raiseWindow)
-        // The fallback activated Chrome: LinUI went inactive on purpose.
         controller.setAppActive(false)
-        #expect(controller.interactingTileID == chromeID)
+        #expect(controller.interactingTileID == nil)
     }
 
     // MARK: Frame rate

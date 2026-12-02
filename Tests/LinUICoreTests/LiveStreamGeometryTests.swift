@@ -43,7 +43,7 @@ struct LiveStreamGeometryTests {
     }
 
     @Test
-    func retinaScaleOfTheStreamDoesNotMoveTheClick() {
+    func retinaScaleOfTheStreamDoesNotMoveTheClick() throws {
         let view = CGSize(width: 360, height: 400)
         let point = CGPoint(x: 90, y: 140)
         let oneX = LiveStreamGeometry(
@@ -62,8 +62,15 @@ struct LiveStreamGeometryTests {
             imageSize: CGSize(width: 720, height: 480)
         )
         let expected = CGPoint(x: 300, y: 200)
-        #expect(close(oneX.windowPoint(at: point), expected))
-        #expect(close(twoX.windowPoint(at: point), expected))
+        let origin = CGPoint(x: -1440, y: 120)
+        for geometry in [oneX, twoX] {
+            let windowPoint = try #require(geometry.windowPoint(at: point))
+            #expect(close(windowPoint, expected))
+            #expect(close(
+                LiveStreamGeometry.screenPoint(windowPoint, windowOrigin: origin),
+                CGPoint(x: -1140, y: 320)
+            ))
+        }
         #expect(close(panelSized.windowPoint(at: point), expected))
         // The frame is drawn exactly over the window's content.
         #expect(twoX.imageRect == twoX.contentRect)

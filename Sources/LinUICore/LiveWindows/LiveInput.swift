@@ -90,12 +90,11 @@ public struct LiveInputEvent: Equatable, Sendable {
 
 /// How events reach the source window.
 public enum LiveInputDelivery: String, Hashable, Sendable, Codable, CaseIterable {
-    /// Posted to the app's process (`CGEventPostToPid`). LinUI stays in
-    /// front and keeps focus.
+    /// Keyboard events go to the target process and pointer events go through the window server.
     case background
     /// Fallback for apps that ignore events while in the background: the
     /// window is raised and its app activated, the event posted, and LinUI
-    /// takes focus back once input pauses.
+    /// immediately requests focus back.
     case raiseWindow
 }
 
@@ -130,7 +129,7 @@ public protocol LiveInputBackend: AnyObject {
     func requestAccessibility() -> Bool
     /// Delivers the event. `windowPoint` is in the target window's points.
     func post(_ event: LiveInputEvent, to target: LiveInputTarget)
-    /// Interaction with the target ended: give focus back if it was taken.
+    /// Interaction with the target ended.
     func endDelivery(to target: LiveInputTarget)
 }
 
