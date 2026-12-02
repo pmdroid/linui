@@ -70,8 +70,11 @@ struct IssueDetailContent: View {
     let replies: ReplyComposer
     @Binding var openThreads: Set<String>
 
-    @State private var snapshot: IssueDetailSnapshot?
-    @State private var tab: IssueDetailTab
+    @State var snapshot: IssueDetailSnapshot?
+    @State var tab: IssueDetailTab
+    @State var agentSessionID: String?
+    @State var agentPullRequest: IssueAttachment?
+    @Environment(AgentSessionsCenter.self) var agents: AgentSessionsCenter?
     /// Nil until the Properties button is used: shown beside the issue in
     /// regular width, hidden on iPhone, where the inspector is a sheet.
     @State private var showsInspector: Bool?
@@ -129,6 +132,11 @@ struct IssueDetailContent: View {
                     }
                     .help(isInspectorShown ? "Hide properties" : "Show properties")
                 }
+            }
+        }
+        .task(id: agents?.linear.map(ObjectIdentifier.init)) {
+            if item.issueID != nil {
+                await agents?.linear?.loadHistory()
             }
         }
         .task(id: item.issueID) {
@@ -196,7 +204,6 @@ struct IssueDetailContent: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                AgentWorkingChip(issueID: detail?.id ?? item.issueID)
                 if snapshot?.isRefreshing == true, detail != nil {
                     ProgressView()
                         .controlSize(.mini)
@@ -239,18 +246,24 @@ struct IssueDetailContent: View {
     // MARK: Tabs
 
     private func selectedTab(for detail: IssueDetail) -> IssueDetailTab {
-        tab == .review && detail.linkedPullRequests.isEmpty ? .overview : tab
+        if tab == .review, reviewDetail(detail).linkedPullRequests.isEmpty {
+            return .overview
+        }
+        if tab == .agent, !hasAgent(detail) {
+            return .overview
+        }
+        return tab
     }
 
     private func tabBar(for detail: IssueDetail) -> some View {
         let selected = selectedTab(for: detail)
         return HStack(spacing: 4) {
-            ForEach(IssueDetailTab.allCases) { candidate in
-                let isEnabled = candidate != .review || !detail.linkedPullRequests.isEmpty
+            ForEach(IssueDetailTab.allCases.filter { $0 != .agent || hasAgent(detail) }) { candidate in
+                let isEnabled = candidate != .review || !reviewDetail(detail).linkedPullRequests.isEmpty
                 Button {
                     tab = candidate
                 } label: {
-                    Text(title(of: candidate, in: detail))
+                    tabLabel(candidate, detail: detail)
                         .font(.callout.weight(selected == candidate ? .semibold : .regular))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -268,14 +281,15 @@ struct IssueDetailContent: View {
         .padding(.top, 4)
     }
 
-    private func title(of tab: IssueDetailTab, in detail: IssueDetail) -> String {
+    func title(of tab: IssueDetailTab, in detail: IssueDetail) -> String {
         switch tab {
-        case .overview:
-            tab.title
+        case .overview, .agent:
+            return tab.title
         case .review:
-            detail.linkedPullRequests.isEmpty ? tab.title : "\(tab.title) · \(detail.linkedPullRequests.count)"
+            let count = reviewDetail(detail).linkedPullRequests.count
+            return count == 0 ? tab.title : "\(tab.title) · \(count)"
         case .activity:
-            comments(of: detail).isEmpty ? tab.title : "\(tab.title) · \(comments(of: detail).count)"
+            return comments(of: detail).isEmpty ? tab.title : "\(tab.title) · \(comments(of: detail).count)"
         }
     }
 
@@ -283,9 +297,28 @@ struct IssueDetailContent: View {
     private func tabContent(for detail: IssueDetail) -> some View {
         switch selectedTab(for: detail) {
         case .overview:
+            if hasAgent(detail) {
+                IssueAgentOverview(
+                    session: IssueAgentSessions.selected(from: sessions(for: detail)),
+                    delegate: detail.delegate,
+                    open: { tab = .agent }
+                )
+            }
             IssueOverviewView(detail: detail)
+        case .agent:
+            IssueAgentTab(
+                issue: detail,
+                delegate: detail.delegate,
+                sessions: sessions(for: detail),
+                store: agents?.linear,
+                selectedID: $agentSessionID,
+                openReview: {
+                    agentPullRequest = $0
+                    tab = .review
+                }
+            )
         case .review:
-            IssueReviewView(detail: detail)
+            IssueReviewView(detail: reviewDetail(detail), initialPullRequestID: agentPullRequest?.id)
         case .activity:
             activity(detail)
         }
@@ -388,7 +421,9 @@ struct IssueDetailContent: View {
     @ViewBuilder
     private var inspector: some View {
         if let detail {
-            IssueInspectorView(detail: detail)
+            IssueInspectorView(detail: detail) {
+                agentInspector(for: detail)
+            }
         } else {
             ProgressView()
                 .controlSize(.small)

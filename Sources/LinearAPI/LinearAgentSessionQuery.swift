@@ -57,11 +57,13 @@ public enum LinearAgentSessionQuery {
     public static let sessionsDocument = """
     query LinUIAgentSessions {
       head: agentSessions(first: \(sessionPageSize), orderBy: updatedAt) {
+        pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         nodes {
           \(sessionFields)
         }
       }
       tail: agentSessions(last: \(sessionPageSize), orderBy: updatedAt) {
+        pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         nodes {
           \(sessionFields)
         }
@@ -89,6 +91,23 @@ public enum LinearAgentSessionQuery {
 
     public static func sessions() -> LinearGraphQLOperation {
         LinearGraphQLOperation(operationName: "LinUIAgentSessions", query: sessionsDocument, variables: [:])
+    }
+
+    static func history(cursor: String, backward: Bool) -> LinearGraphQLOperation {
+        let arguments = backward ? "last: \(sessionPageSize), before: $cursor" : "first: \(sessionPageSize), after: $cursor"
+        let query = """
+        query LinUIAgentSessionHistory($cursor: String!) {
+          head: agentSessions(\(arguments), orderBy: updatedAt) {
+            pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
+            nodes { \(sessionFields) }
+          }
+        }
+        """
+        return LinearGraphQLOperation(
+            operationName: "LinUIAgentSessionHistory",
+            query: query,
+            variables: ["cursor": cursor]
+        )
     }
 
     public static func session(id: String) -> LinearGraphQLOperation {

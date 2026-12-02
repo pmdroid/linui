@@ -4,6 +4,7 @@ import SwiftUI
 
 enum IssueDetailTab: String, CaseIterable, Identifiable {
     case overview
+    case agent
     case review
     case activity
 
@@ -15,6 +16,8 @@ enum IssueDetailTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview:
             "Overview"
+        case .agent:
+            "Agent"
         case .review:
             "Review"
         case .activity:
