@@ -147,6 +147,7 @@ public extension LiveWindowsController {
                 return traceDropped(event, context: context, reason: "letterbox")
             }
             event.windowPoint = mapped
+            event.isClamped = geometry.windowPoint(at: viewPoint) == nil
             if case var .scroll(scroll) = kind, scroll.isPrecise {
                 scroll.deltaX /= geometry.scale
                 scroll.deltaY /= geometry.scale

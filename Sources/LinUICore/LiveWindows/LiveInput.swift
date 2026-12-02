@@ -66,6 +66,7 @@ public struct LiveInputEvent: Equatable, Sendable {
     public var kind: Kind
     /// In the source window's points from its top-left corner. Nil for keys.
     public var windowPoint: CGPoint?
+    public var isClamped = false
     public var clickCount: Int
     /// Modifier flags, with the bit layout `NSEvent.ModifierFlags` and
     /// `CGEventFlags` share (shift 1 << 17, control 1 << 18, …).
