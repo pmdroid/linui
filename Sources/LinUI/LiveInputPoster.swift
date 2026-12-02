@@ -12,6 +12,10 @@
         private let cdp = LiveCDPDelivery()
         private var cursorRestorePending = false
         private var didWarpCursor = false
+        var chromiumAXRequests: [pid_t: Date] = [:]
+        private var axGesture = LiveAXGesture<AXUIElement>(sameElement: { CFEqual($0, $1) })
+        private var gestureWindow: UInt32?
+        private var gesturePID: pid_t?
 
         private struct FocusReturn {
             let sourcePID: pid_t
@@ -75,45 +79,64 @@
             context: LiveInputTrace.Context
         ) {
             let before = diagnosticState()
-            let selection = UserDefaults.standard.string(forKey: LiveInputTier.defaultsKey)
+            let preferred = UserDefaults.standard.string(forKey: LiveInputTier.defaultsKey)
                 .flatMap(LiveInputTier.init(rawValue:)) ?? .auto
             let enabled = UserDefaults.standard.bool(forKey: LiveCDPInput.enabledKey)
             let endpoint = enabled ? LiveCDPPointer.endpoint(for: target.pid) : nil
+            let cdpRejection = LiveCDPInput.rejection(
+                enabled: enabled, hasEndpoint: endpoint != nil,
+                selection: preferred, delivery: target.delivery
+            )
+            let selection = Self.gestureSelection(
+                preferred,
+                cdpRejection: cdpRejection,
+                delivery: target.delivery
+            )
+            if gestureWindow != target.windowID || gesturePID != target.pid {
+                axGesture.reset()
+                gestureWindow = target.windowID
+                gesturePID = target.pid
+            }
+
             var globalPoint: CGPoint?
-            let decision = LiveInputRouter.route(selection, through: [
-                .init(
-                    id: .cdp,
-                    canHandle: {
-                        LiveCDPInput.rejection(
-                            enabled: enabled, hasEndpoint: endpoint != nil,
-                            selection: selection, delivery: target.delivery
-                        )
-                    },
-                    post: {
-                        guard let endpoint else { return .skipped("cdp-unsupported-app") }
-                        self.cdp.enqueue(
-                            event, to: target, context: context, endpoint: endpoint,
-                            diagnosticState: self.diagnosticState
-                        )
-                        return .ok
-                    }
-                ),
-                .init(
-                    id: .hid,
-                    canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
-                    post: {
-                        self.prepareWindow(target)
-                        defer { Self.restoreFocus() }
-                        return self.postHID(event, to: target, globalPoint: &globalPoint)
-                    }
-                ),
-            ])
+            let decision = axGesture.route(event, selection: selection, match: {
+                self.accessibilityMatch(event, target: target, globalPoint: &globalPoint)
+            }, press: { element in
+                let result = AXUIElementPerformAction(element, "AXPress" as CFString)
+                return result == .success ? .ok : .failed("ax-press-\(result.rawValue)")
+            }, pointer: { input, route in
+                if input == event {
+                    return self.routePointer(
+                        input, to: target, selection: route, context: context,
+                        endpoint: endpoint, cdpRejection: cdpRejection, globalPoint: &globalPoint
+                    )
+                }
+                var replayPoint: CGPoint?
+                let replay = self.routePointer(
+                    input, to: target, selection: route, context: context,
+                    endpoint: endpoint, cdpRejection: cdpRejection, globalPoint: &replayPoint
+                )
+                LiveInputTrace.shared.record(
+                    input, context: context, globalPoint: replayPoint, tier: replay.tier,
+                    result: replay.result, skips: replay.skips, before: before, after: self.diagnosticState()
+                )
+                return replay
+            })
             // The CDP queue records the result after the browser replies.
-            guard decision.tier != .cdp else { return }
-            let record: @MainActor @Sendable () -> Void = { [globalPoint] in
+            if decision.tier == .cdp, decision.result == .ok {
+                return
+            }
+            var skips = decision.skips
+            if preferred == .auto, let cdpRejection {
+                let reason = "cdp:\(cdpRejection)"
+                if !skips.contains(reason) {
+                    skips.insert(reason, at: 0)
+                }
+            }
+            let record: @MainActor @Sendable () -> Void = { [globalPoint, skips] in
                 LiveInputTrace.shared.record(
                     event, context: context, globalPoint: globalPoint, tier: decision.tier,
-                    result: decision.result, skips: decision.skips, before: before,
+                    result: decision.result, skips: skips, before: before,
                     after: self.diagnosticState()
                 )
             }
@@ -122,6 +145,55 @@
             } else {
                 record()
             }
+        }
+
+        private static func gestureSelection(
+            _ preferred: LiveInputTier,
+            cdpRejection: String?,
+            delivery: LiveInputDelivery
+        ) -> LiveInputTier {
+            guard preferred == .auto else { return preferred }
+            if cdpRejection == nil {
+                return .cdp
+            }
+            return delivery == .raiseWindow ? .hid : .auto
+        }
+
+        private func routePointer(
+            _ event: LiveInputEvent,
+            to target: LiveInputTarget,
+            selection: LiveInputTier,
+            context: LiveInputTrace.Context,
+            endpoint: LiveCDPPointer.Endpoint?,
+            cdpRejection: String?,
+            globalPoint: inout CGPoint?
+        ) -> LiveInputRouter.Decision {
+            if selection == .cdp {
+                return LiveInputRouter.route(selection, through: [
+                    .init(id: .cdp, canHandle: { cdpRejection }, post: {
+                        guard let endpoint else { return .skipped("cdp-unsupported-app") }
+                        self.cdp.enqueue(
+                            event, to: target, context: context, endpoint: endpoint,
+                            diagnosticState: self.diagnosticState
+                        )
+                        return .ok
+                    }),
+                ])
+            }
+            var point: CGPoint?
+            let decision = LiveInputRouter.route(selection, through: [
+                .init(
+                    id: .hid,
+                    canHandle: { event.windowPoint == nil ? "missing-window-point" : nil },
+                    post: {
+                        self.prepareWindow(target)
+                        defer { Self.restoreFocus() }
+                        return self.postHID(event, to: target, globalPoint: &point)
+                    }
+                ),
+            ])
+            globalPoint = point ?? globalPoint
+            return decision
         }
 
         func diagnosticState() -> String {
@@ -139,6 +211,11 @@
         func endDelivery(to target: LiveInputTarget) {
             cdp.end(windowID: target.windowID)
             preparedWindows.remove(target.windowID)
+            if gestureWindow == target.windowID, gesturePID == target.pid {
+                axGesture.reset()
+                gestureWindow = nil
+                gesturePID = nil
+            }
         }
 
         private func postHID(
@@ -246,7 +323,7 @@
             return (location, hit?["kCGWindowNumber"] as? UInt32 == target.windowID ? "" : "target-covered")
         }
 
-        private static func windowBounds(_ window: [String: Any]) -> CGRect? {
+        static func windowBounds(_ window: [String: Any]) -> CGRect? {
             guard let bounds = window["kCGWindowBounds"] as? NSDictionary else {
                 return nil
             }
@@ -263,14 +340,9 @@
 
         /// The window's top-left corner right now, in case it moved since
         /// the last listing.
-        private func currentOrigin(of windowID: UInt32) -> CGPoint? {
-            guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(windowID))
-                as? [[String: Any]],
-                let window = list.first
-            else {
-                return nil
-            }
-            return Self.windowBounds(window)?.origin
+        static func currentWindow(_ windowID: UInt32) -> [String: Any]? {
+            let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]]
+            return list?.first { $0["kCGWindowNumber"] as? UInt32 == windowID }
         }
 
         // MARK: Raise fallback
@@ -318,21 +390,16 @@
                 return nil
             }
             let frame = CGRect(
-                origin: currentOrigin(of: target.windowID) ?? target.frame.origin,
+                origin: Self.currentWindow(target.windowID).flatMap(Self.windowBounds)?.origin ?? target.frame
+                    .origin,
                 size: target.frame.size
             )
             return windows.first { window in
-                guard let position = Self.point(window, "AXPosition"),
-                      let size = Self.size(window, "AXSize")
-                else {
-                    return false
-                }
-                return abs(position.x - frame.minX) < 2 && abs(position.y - frame.minY) < 2
-                    && abs(size.width - frame.width) < 2 && abs(size.height - frame.height) < 2
+                Self.axFrame(window).map { Self.matchesWindowFrame($0, frame) } ?? false
             } ?? windows.first
         }
 
-        private static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
+        static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
                   let value, CFGetTypeID(value) == AXValueGetTypeID()
@@ -344,7 +411,7 @@
             return AXValueGetValue(value as! AXValue, .cgPoint, &point) ? point : nil
         }
 
-        private static func size(_ element: AXUIElement, _ attribute: String) -> CGSize? {
+        static func size(_ element: AXUIElement, _ attribute: String) -> CGSize? {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
                   let value, CFGetTypeID(value) == AXValueGetTypeID()
