@@ -21,7 +21,13 @@
 
         let make: @MainActor @Sendable (Context) -> AnyView
 
-        public init(_ make: @escaping @MainActor @Sendable (Context) -> AnyView) {
+        let copyDiagnostics: (@MainActor @Sendable (String) -> Void)?
+
+        public init(
+            copyDiagnostics: (@MainActor @Sendable (String) -> Void)? = nil,
+            _ make: @escaping @MainActor @Sendable (Context) -> AnyView
+        ) {
+            self.copyDiagnostics = copyDiagnostics
             self.make = make
         }
     }
@@ -142,14 +148,20 @@
         let liveWindows: LiveWindowsController
         @Environment(\.liveInputLayer) private var inputLayer
 
+        @AppStorage(LiveInputTrace.showDiagnosticsKey) private var showDiagnostics = false
+
         var body: some View {
             HStack(spacing: 4) {
                 if liveWindows.interactingTileID == tile.id {
                     Text("Interacting")
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.accentColor)
-                    Text("· typing goes to \(tile.app.title) · Esc to release")
-                        .foregroundStyle(.secondary)
+                    if showDiagnostics {
+                        diagnostics
+                    } else {
+                        Text("· typing goes to \(tile.app.title) · Esc to release")
+                            .foregroundStyle(.secondary)
+                    }
                 } else if inputLayer == nil {
                     Text("Click to bring \(tile.app.title) to the front")
                         .foregroundStyle(.secondary)
@@ -171,6 +183,27 @@
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(height: LiveWindowsMetrics.footerHeight)
+        }
+
+        @ViewBuilder
+        private var diagnostics: some View {
+            let trace = LiveInputTrace.shared
+            if let entry = trace.entries.last(where: { $0.tileID == tile.id }) {
+                Text(entry.summary)
+                    .padding(.horizontal, 4)
+                    .background(.quaternary, in: Capsule())
+                    .help(entry.line)
+                if let copy = inputLayer?.copyDiagnostics {
+                    Button {
+                        copy(trace.export)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Copy input diagnostics")
+                    .help("Copy the last 200 pointer trace entries")
+                }
+            }
         }
     }
 
