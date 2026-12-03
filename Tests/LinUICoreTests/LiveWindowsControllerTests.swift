@@ -204,13 +204,13 @@ struct LiveWindowsControllerTests {
     }
 
     @Test
-    func streamsChromeAndGrokBotAtFifteenFramesPerSecond() async throws {
+    func streamsChromeAndGrokBotAtTheIdleFrameRate() async throws {
         let backend = makeBackend()
         let controller = try await makeCapturing(backend)
         #expect(controller.shouldCapture)
         #expect(backend.permissionRequests == 0)
         #expect(backend.started.map { $0.windowID } == [1, 2])
-        #expect(backend.started.allSatisfy { $0.framesPerSecond == 15 })
+        #expect(backend.started.allSatisfy { $0.framesPerSecond == LiveWindowsSettings.framesPerSecond })
         #expect(controller.tiles.map { $0.status } == [.live, .live])
         #expect(controller.tiles.map { $0.runningApp?.pid } == [10, 20])
     }
