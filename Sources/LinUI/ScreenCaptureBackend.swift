@@ -48,17 +48,24 @@
             await stopStream(tileID: request.tileID)
             let tileID = request.tileID
             let frames = frames
+            let profile = LiveCaptureProfile.current()
             let capture = WindowCapture(
+                profile: profile,
                 onFrame: { frame in
                     Task { @MainActor in
-                        frames.show(frame.image, metadata: frame.metadata, for: tileID)
+                        switch frame.content {
+                        case let .buffer(buffer):
+                            frames.show(buffer, metadata: frame.metadata, timing: frame.timing, for: tileID)
+                        case let .image(image):
+                            frames.show(image, metadata: frame.metadata, timing: frame.timing, for: tileID)
+                        }
                     }
                 },
                 // The controller marks the tile failed, so its last frame
                 // isn't drawn; the next start for the tile ends it.
                 onStop: onStop
             )
-            frames.begin(tileID)
+            frames.begin(tileID, path: profile.name)
             do {
                 try await capture.start(request)
             } catch {
@@ -102,22 +109,41 @@
         }
     }
 
+    /// A frame's picture, as the capture profile hands it over.
+    private enum LiveCapturedPicture {
+        /// The Metal path: ScreenCaptureKit's buffer as is.
+        case buffer(LiveFrameBuffer)
+        /// The legacy CPU path.
+        case image(CGImage)
+    }
+
     /// One window's stream. All ScreenCaptureKit objects stay in here, off
     /// the main actor; the backend serializes start, resize and stop.
     private final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
         struct Frame: @unchecked Sendable {
-            let image: CGImage
+            let content: LiveCapturedPicture
             let metadata: LiveFrameMetadata
+            let timing: LiveFrameTiming
         }
 
+        private let profile: LiveCaptureProfile
         private let onFrame: @Sendable (Frame) -> Void
         private let onStop: @Sendable (String?) -> Void
         private let queue = DispatchQueue(label: "com.pmdroid.linui.live-window", qos: .userInitiated)
-        private let context = CIContext(options: [.cacheIntermediates: false])
+        private lazy var context = CIContext(options: [.cacheIntermediates: false])
         private var scStream: SCStream?
         private var framesPerSecond = LiveWindowsSettings.framesPerSecond
+        /// The window in points and its backing scale, which cap the
+        /// capture size when the profile asks for native resolution.
+        private var windowSize = CGSize.zero
+        private var pointPixelScale = 0.0
 
-        init(onFrame: @escaping @Sendable (Frame) -> Void, onStop: @escaping @Sendable (String?) -> Void) {
+        init(
+            profile: LiveCaptureProfile,
+            onFrame: @escaping @Sendable (Frame) -> Void,
+            onStop: @escaping @Sendable (String?) -> Void
+        ) {
+            self.profile = profile
             self.onFrame = onFrame
             self.onStop = onStop
             super.init()
@@ -169,7 +195,9 @@
             }
             framesPerSecond = request.framesPerSecond
             let filter = SCContentFilter(desktopIndependentWindow: window)
-            let configuration = Self.configuration(request.size, framesPerSecond: framesPerSecond)
+            windowSize = window.frame.size
+            pointPixelScale = Double(filter.pointPixelScale)
+            let configuration = makeConfiguration(request.size, framesPerSecond: framesPerSecond)
             let newStream = SCStream(filter: filter, configuration: configuration, delegate: self)
             try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             try await newStream.startCapture()
@@ -181,7 +209,7 @@
                 return
             }
             self.framesPerSecond = framesPerSecond
-            let configuration = Self.configuration(size, framesPerSecond: framesPerSecond)
+            let configuration = makeConfiguration(size, framesPerSecond: framesPerSecond)
             try? await running.updateConfiguration(configuration)
         }
 
@@ -199,11 +227,27 @@
         /// to fit keeping its aspect ratio, so after it is resized it sits
         /// letterboxed in the frame until the next resize, and
         /// `LiveStreamGeometry` lines the picture up with it.
-        private static func configuration(
-            _ size: LivePixelSize,
+        ///
+        /// With the standard profile the window is sampled at its full
+        /// Retina resolution (`.best`) and scaled down on the GPU, but never
+        /// captured larger than its own pixels; sRGB matches the Metal layer.
+        private func makeConfiguration(
+            _ requested: LivePixelSize,
             framesPerSecond: Int
         ) -> SCStreamConfiguration {
             let configuration = SCStreamConfiguration()
+            var size = requested
+            if profile.nativeResolution {
+                size = requested.clamped(
+                    toWindowWidth: Double(windowSize.width),
+                    height: Double(windowSize.height),
+                    pointPixelScale: pointPixelScale
+                )
+                configuration.captureResolution = .best
+            }
+            if profile.gpuFrames {
+                configuration.colorSpaceName = CGColorSpace.sRGB
+            }
             configuration.width = size.width
             configuration.height = size.height
             configuration.scalesToFit = true
@@ -212,7 +256,7 @@
                 value: 1,
                 timescale: CMTimeScale(max(framesPerSecond, 1))
             )
-            configuration.queueDepth = 3
+            configuration.queueDepth = profile.queueDepth
             configuration.showsCursor = false
             configuration.pixelFormat = kCVPixelFormatType_32BGRA
             return configuration
@@ -225,17 +269,29 @@
             didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
             of type: SCStreamOutputType
         ) {
+            let started = DispatchTime.now().uptimeNanoseconds
             let info = Self.frameInfo(sampleBuffer)
             guard type == .screen, sampleBuffer.isValid, Self.isComplete(info),
                   let pixelBuffer = sampleBuffer.imageBuffer
             else {
                 return
             }
-            let image = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let cgImage = context.createCGImage(image, from: image.extent) else {
-                return
+            let content: LiveCapturedPicture
+            if profile.gpuFrames {
+                content = .buffer(LiveFrameBuffer(pixelBuffer))
+            } else {
+                let image = CIImage(cvPixelBuffer: pixelBuffer)
+                guard let cgImage = context.createCGImage(image, from: image.extent) else {
+                    return
+                }
+                content = .image(cgImage)
             }
-            onFrame(Frame(image: cgImage, metadata: Self.metadata(info)))
+            let presented = sampleBuffer.presentationTimeStamp
+            let timing = LiveFrameTiming(
+                presentedAt: presented.isValid ? presented.seconds : nil,
+                handlerSeconds: Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+            )
+            onFrame(Frame(content: content, metadata: Self.metadata(info), timing: timing))
         }
 
         private static func frameInfo(_ sampleBuffer: CMSampleBuffer) -> [SCStreamFrameInfo: Any]? {

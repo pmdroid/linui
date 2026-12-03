@@ -124,8 +124,6 @@ extension LiveWindowsController {
 
     /// Higher while the tile is interacted with and input keeps coming.
     func framesPerSecond(for tileID: String) -> Int {
-        interactingTileID == tileID && isInputBoosted
-            ? LiveWindowsSettings.interactiveFramesPerSecond
-            : LiveWindowsSettings.framesPerSecond
+        settings.captureProfile.framesPerSecond(interacting: interactingTileID == tileID && isInputBoosted)
     }
 }

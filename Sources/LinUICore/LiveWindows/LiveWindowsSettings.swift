@@ -26,11 +26,18 @@ public struct LiveWindowsSettings {
     public static let inputDeliveryKey = "experimental.liveWindows.inputDelivery"
 
     /// Frames per second a stream delivers at most while nobody interacts.
-    public static let framesPerSecond = 15
+    /// 15 before the Metal frame path (PAS-3223), when every frame cost a
+    /// CPU copy; ScreenCaptureKit sends nothing while the window is still.
+    public static let framesPerSecond = 30
     /// Frames per second while you click or type in a picture.
     public static let interactiveFramesPerSecond = 60
 
     private let defaults: UserDefaults
+
+    /// See `LiveCaptureProfile.current(in:)`.
+    public var captureProfile: LiveCaptureProfile {
+        LiveCaptureProfile.current(in: defaults)
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

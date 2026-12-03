@@ -290,18 +290,19 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
     @Test
     func frameRateRisesWhileInteractingAndDropsWhenIdle() async throws {
         let backend = makeBackend()
+        let idle = LiveWindowsSettings.framesPerSecond
         let input = FakeLiveInputBackend()
         input.trusted = true
         let controller = try await makeCapturing(backend, input: input, idleDelay: .milliseconds(300))
-        #expect(backend.rateHistory[chromeID] == [15])
+        #expect(backend.rateHistory[chromeID] == [idle])
 
         controller.beginInteraction(tileID: chromeID)
         await controller.settled()
         #expect(backend.rateHistory[chromeID]?.dropFirst().first == 60)
-        #expect(backend.rateHistory[grokID] == [15])
+        #expect(backend.rateHistory[grokID] == [idle])
 
-        // No input for a while: back to 15 while still interacting.
-        try await waitUntil { backend.rates[chromeID] == 15 }
+        // No input for a while: back to the idle rate while still interacting.
+        try await waitUntil { backend.rates[chromeID] == idle }
         await controller.settled()
         #expect(controller.interactingTileID == chromeID)
 
@@ -311,7 +312,7 @@ struct LiveWindowsInteractionTests: LiveWindowsTestFixture {
         #expect(backend.rateHistory[chromeID]?.dropFirst(changes).first == 60)
         controller.endInteraction(tileID: chromeID)
         await controller.settled()
-        #expect(backend.rates[chromeID] == 15)
+        #expect(backend.rates[chromeID] == idle)
         // The rate changed on the running stream; no restart.
         #expect(backend.started.count == 2)
     }

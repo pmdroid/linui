@@ -26,6 +26,11 @@ public struct LiveInputTuning: Equatable, Sendable {
         /// Let Chromium-family apps use the window-number `postToPid` tier
         /// instead of skipping it as `chromium-pointer-unsupported`.
         case chromiumWindowPID
+        /// Capture as before PAS-3223 (`LiveCaptureProfile.legacy`): CPU
+        /// `CGImage` frames, 15/60 fps, queue depth 3, automatic
+        /// resolution. For measuring before against after; streams pick it
+        /// up when they start, so press Try Again or reopen the tile.
+        case legacyCapture
 
         public var defaultsKey: String {
             "experimental.liveWindows.tuning.\(rawValue)"
@@ -38,6 +43,7 @@ public struct LiveInputTuning: Equatable, Sendable {
             case .skyLightWithoutFocus: "Post SkyLight events without focus record"
             case .hidSystemSource: "HID system event source"
             case .chromiumWindowPID: "Window-number postToPid for Chromium"
+            case .legacyCapture: "Capture as before PAS-3223 (CPU frames, 15 fps)"
             }
         }
     }

@@ -74,6 +74,7 @@
                 LiveWindowOverlayView(tileID: id, liveWindows: liveWindows)
                     .environment(frames)
                     .environment(\.liveInputLayer, .appKit)
+                    .environment(\.livePictureLayer, .metal)
             ))
             panel.delegate = self
             let autosaveName = "LiveWindowOverlay.\(id)"
