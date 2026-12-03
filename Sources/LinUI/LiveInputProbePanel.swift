@@ -8,11 +8,13 @@
     struct LiveInputProbePanel: View {
         static let windowID = "live-input-probe"
 
+        /// The Live windows panel's frames, for their frame statistics.
+        let appFrames: LiveWindowFrames
         @AppStorage(LiveInputTrace.showDiagnosticsKey) private var enabled = false
 
         var body: some View {
             if enabled {
-                LiveInputProbeView()
+                LiveInputProbeView(appFrames: appFrames)
             } else {
                 ContentUnavailableView(
                     "Input Diagnostics Are Off", systemImage: "cursorarrow",
@@ -23,6 +25,7 @@
     }
 
     private struct LiveInputProbeView: View {
+        let appFrames: LiveWindowFrames
         @State private var frames = LiveWindowFrames()
         @State private var capture: ScreenCaptureBackend?
         @State private var content: LiveWindowContent?
@@ -43,8 +46,13 @@
                 .filter { $0.layer == 0 && $0.pid != ProcessInfo.processInfo.processIdentifier } ?? []
         }
 
-        private var image: CGImage? {
-            frames.images[captureID]
+        private var imageSize: CGSize? {
+            frames.frameSizes[captureID]
+        }
+
+        /// The capture's latest frame, for pixel comparisons.
+        private var snapshot: CGImage? {
+            frames.snapshot(for: captureID)
         }
 
         var body: some View {
@@ -60,6 +68,7 @@
                     Button("Accessibility…") { requestAccessibility() }
                 }
                 preview
+                LiveFrameStatsView(probe: frames, probeID: captureID, app: appFrames)
                 HStack {
                     Picker("Action", selection: $action) {
                         ForEach(LiveProbeAction.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -74,7 +83,8 @@
                     .foregroundStyle(.secondary)
                 HStack {
                     Button("Run Trial") { Task { await run() } }
-                        .disabled(image == nil || startPoint == nil || (action == .drag && endPoint == nil))
+                        .disabled(imageSize == nil || startPoint == nil ||
+                            (action == .drag && endPoint == nil))
                         .keyboardShortcut(.return, modifiers: [.control])
                     Button("Export Report…", action: export)
                         .disabled(LiveInputProbeReport.rows.isEmpty)
@@ -103,8 +113,11 @@
             GeometryReader { proxy in
                 ZStack {
                     Rectangle().fill(.quaternary)
-                    if let image {
+                    if let image = frames.images[captureID] {
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    } else if let imageSize {
+                        LiveMetalPicture(tileID: captureID, frames: frames)
+                            .aspectRatio(imageSize, contentMode: .fit)
                     }
                     if let startPoint {
                         Image(systemName: "plus.circle.fill")
@@ -194,7 +207,7 @@
         }
 
         private func run() async {
-            guard let image, let startPoint, let window = windows.first(where: { $0.id == selected }),
+            guard let imageSize, let startPoint, let window = windows.first(where: { $0.id == selected }),
                   let info = LiveInputPoster.currentWindow(window.id),
                   info["kCGWindowOwnerPID"] as? Int32 == window.pid,
                   let frame = LiveInputPoster.windowBounds(info)
@@ -204,7 +217,7 @@
             }
             let geometry = LiveStreamGeometry(
                 viewSize: previewSize, windowSize: frame.size,
-                imageSize: CGSize(width: image.width, height: image.height)
+                imageSize: imageSize
             )
             let viewPoints = [startPoint] + (action == .drag ? [endPoint].compactMap(\.self) : [])
             let points = viewPoints.compactMap { geometry.windowPoint(at: $0) }
@@ -231,7 +244,7 @@
                 viewPoints: viewPoints, windowPoints: points, globalPoints: global,
                 delivery: state.delivery.description, result: state.result, cursorMoved: state.cursorMoved,
                 linUIStayedFrontmost: state.frontmost, baselineChangedPixelFraction: state.baselineDiff,
-                changedPixelFraction: state.diff
+                changedPixelFraction: state.diff, frameStats: frames.stats[captureID]
             ))
             status = "\(state.result) · \(state.delivery.description) · \(LiveInputProbeReport.rows.count) recorded"
         }
@@ -258,9 +271,9 @@
                 state.delivery = .skipped("frontmost-or-coverage-mismatch")
                 return state
             }
-            let baseline = LiveInputProbeReport.pixels(image)
+            let baseline = LiveInputProbeReport.pixels(snapshot)
             try? await Task.sleep(for: .milliseconds(350))
-            let before = LiveInputProbeReport.pixels(image)
+            let before = LiveInputProbeReport.pixels(snapshot)
             state.baselineDiff = LiveInputProbeReport.diff(baseline, before)
             let monitor = Task { @MainActor in
                 var moved = false
@@ -285,7 +298,7 @@
             let (moved, frontmost) = await monitor.value
             state.cursorMoved = moved || NSEvent.mouseLocation != cursor
             state.frontmost = frontmost && NSApp.isActive
-            state.diff = LiveInputProbeReport.diff(before, LiveInputProbeReport.pixels(image))
+            state.diff = LiveInputProbeReport.diff(before, LiveInputProbeReport.pixels(snapshot))
             switch state.delivery {
             case .skipped: state.result = "Skipped"
             case .failed: state.result = "Delivery failed"

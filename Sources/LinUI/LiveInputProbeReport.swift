@@ -23,6 +23,8 @@
             let linUIStayedFrontmost: Bool
             let baselineChangedPixelFraction: Double?
             let changedPixelFraction: Double?
+            /// The capture's frame path and rates at the trial (PAS-3223).
+            let frameStats: LiveFrameStats?
             /// `LiveInputTuning` options on during the trial.
             var tuning = LiveInputTuning.current().names
         }

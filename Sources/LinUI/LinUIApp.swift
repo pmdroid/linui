@@ -106,6 +106,7 @@ struct LinUIApp: App {
                 .environment(liveFrames)
                 .linkOpener(linkOpener)
                 .environment(\.liveInputLayer, .appKit)
+                .environment(\.livePictureLayer, .metal)
                 .onAppear {
                     MainWindowScene.didOpen()
                 }
@@ -190,7 +191,7 @@ struct LinUIApp: App {
             .menuBarExtraStyle(.window)
 
             Window("Live Input Diagnostics", id: LiveInputProbePanel.windowID) {
-                LiveInputProbePanel()
+                LiveInputProbePanel(appFrames: liveFrames)
             }
 
             Settings {

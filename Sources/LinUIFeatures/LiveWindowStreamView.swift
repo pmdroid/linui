@@ -32,8 +32,22 @@
         }
     }
 
+    /// What the app draws Metal-path frames with (a Metal view in
+    /// `Sources/LinUI`, PAS-3223). It is handed the tile and subscribes to
+    /// its frames itself. Without one, the picture is a `CGImage` snapshot.
+    public struct LivePictureLayer: Sendable {
+        let make: @MainActor @Sendable (_ tileID: String, _ frames: LiveWindowFrames) -> AnyView
+
+        public init(_ make: @escaping @MainActor @Sendable (_ tileID: String, _ frames: LiveWindowFrames)
+            -> AnyView)
+        {
+            self.make = make
+        }
+    }
+
     public extension EnvironmentValues {
         @Entry var liveInputLayer: LiveInputLayer?
+        @Entry var livePictureLayer: LivePictureLayer?
     }
 
     /// A watched app's live picture at its zoom, or why there is none. Used
@@ -44,6 +58,7 @@
         let liveWindows: LiveWindowsController
         @Environment(LiveWindowFrames.self) private var frames: LiveWindowFrames?
         @Environment(\.liveInputLayer) private var inputLayer
+        @Environment(\.livePictureLayer) private var pictureLayer
         @Environment(\.displayScale) private var displayScale
 
         var body: some View {
@@ -73,8 +88,8 @@
         @ViewBuilder
         private func content(_ size: CGSize) -> some View {
             if tile.status == .live {
-                if let image = frames?.images[tile.id] {
-                    livePicture(image, size: size)
+                if let frames, let imageSize = frames.frameSizes[tile.id] {
+                    livePicture(frames, imageSize: imageSize, size: size)
                 } else {
                     WaitingForFrame(retry: { liveWindows.retry(tileID: tile.id) })
                         .id(tile.window?.id)
@@ -84,26 +99,28 @@
             }
         }
 
-        private func makeGeometry(_ image: CGImage, size: CGSize) -> LiveStreamGeometry {
+        private func makeGeometry(
+            _ frames: LiveWindowFrames,
+            imageSize: CGSize,
+            size: CGSize
+        ) -> LiveStreamGeometry {
             let windowSize = CGSize(width: tile.window?.width ?? 0, height: tile.window?.height ?? 0)
             return LiveStreamGeometry(
                 viewSize: size,
                 windowSize: windowSize,
-                imageSize: CGSize(width: CGFloat(image.width), height: CGFloat(image.height)),
-                frameContentRect: frames?.contentRect(for: tile.id, windowSize: windowSize),
+                imageSize: imageSize,
+                frameContentRect: frames.contentRect(for: tile.id, windowSize: windowSize),
                 zoom: liveWindows.layout.zoom(for: tile.id),
                 pan: liveWindows.pans[tile.id] ?? .zero
             )
         }
 
-        private func livePicture(_ image: CGImage, size: CGSize) -> some View {
-            let geometry = makeGeometry(image, size: size)
+        private func livePicture(_ frames: LiveWindowFrames, imageSize: CGSize, size: CGSize) -> some View {
+            let geometry = makeGeometry(frames, imageSize: imageSize, size: size)
             let rect = geometry.imageRect
             let interacting = liveWindows.interactingTileID == tile.id
             return ZStack {
-                Image(decorative: image, scale: displayScale)
-                    .resizable()
-                    .interpolation(.high)
+                picture(frames)
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
                     .accessibilityLabel("Live picture of \(tile.app.title)")
@@ -121,6 +138,23 @@
                         .strokeBorder(Color.accentColor, lineWidth: 2)
                         .allowsHitTesting(false)
                 }
+            }
+        }
+
+        /// The legacy CPU path's `CGImage` (observed per frame, as before
+        /// PAS-3223), else the Metal view, else a snapshot.
+        @ViewBuilder
+        private func picture(_ frames: LiveWindowFrames) -> some View {
+            if let image = frames.images[tile.id] {
+                Image(decorative: image, scale: displayScale)
+                    .resizable()
+                    .interpolation(.high)
+            } else if let pictureLayer {
+                pictureLayer.make(tile.id, frames)
+            } else if let image = frames.snapshot(for: tile.id) {
+                Image(decorative: image, scale: displayScale)
+                    .resizable()
+                    .interpolation(.high)
             }
         }
 

@@ -57,8 +57,30 @@ you can compare a cell with and without an option.
 | Post SkyLight events without focus record | Keeps the SkyLight tier when `focus-without-raise-failed` would have skipped it. |
 | HID system event source | Builds routed pointer events from `.hidSystemState` instead of no source. |
 | Window-number postToPid for Chromium | Lets Chrome and Electron use the PID tier instead of skipping it as `chromium-pointer-unsupported`. |
+| Capture as before PAS-3223 (CPU frames, 15 fps) | Captures the way LinUI did before the Metal frame path: each frame becomes a `CGImage` on the CPU and SwiftUI redraws it, 15 fps idle / 60 interacting, queue depth 3, automatic resolution. Streams pick it up when they start: press Try Again on a tile, or reselect the window in this panel. |
 
 Without diagnostics, a click, release or scroll that is not delivered is still
 shown in the picture's footer with the reason, so it never looks like a silent
 no-op. Once the JSON shows that an option helps an app family, make it a
 default for that family and remove the toggle.
+
+## Frame path measurements (PAS-3223)
+
+By default a stream hands ScreenCaptureKit's IOSurface-backed pixel buffer to
+a Metal view (`Sources/LinUI/LiveMetalPicture.swift`), which wraps it as a
+texture through `CVMetalTextureCache` with no CPU copy. New frames no longer
+invalidate SwiftUI; only a size or metadata change does. Streams capture at
+`SCCaptureResolutionType.best`, never larger than the window's own pixels
+(`SCContentFilter.pointPixelScale`), in sRGB, at up to 30 fps idle and 60 while
+interacting, with a queue depth of 5 because the view keeps the latest buffer.
+
+The panel's Frames section shows, once a second, each running stream's path,
+pixel size, arrival rate, capture-queue time per frame (`handler`), time from
+the frame's timestamp to the main actor (`delivery`) and, on the Metal path,
+main-actor time to encode a draw and how many frames were drawn. Each report
+row also records them as `frameStats`.
+
+To measure before and after on one build: animate the watched window (a
+video or a scrolling page), note the Frames line and LinUI's CPU in Activity
+Monitor, switch on "Capture as before PAS-3223", press Try Again, and note them
+again.
