@@ -40,3 +40,25 @@ accumulate in memory until LinUI quits. They contain app names, process and
 window IDs, coordinates and aggregate pixel differences. Before picking a
 production default, record the observed behavior for Chrome's link or button
 and compare repeated trials across the matrix.
+
+## Tuning options (PAS-3182)
+
+The production tiers and defaults are unchanged until this matrix has been
+run. The routing and geometry changes that still need evidence are listed
+under **Show input diagnostics** in **Settings › Experimental**. Each one is
+off by default and only applies while diagnostics are on. The enabled options
+appear as `tuning=` in every trace line and as `tuning` in each report row, so
+you can compare a cell with and without an option.
+
+| Option | Changes |
+| --- | --- |
+| Use frame content rectangle | Draws the picture at ScreenCaptureKit's per-frame `contentRect`, interpreted either as pixels or as points × `scaleFactor`, instead of assuming a centered fit. LinUI ignores metadata outside the frame, with a different shape from the window, or that does not span the frame on either axis. |
+| Map clicks for windows not on screen | Falls back to the window's own listing when it is missing from the on-screen list instead of skipping with `target-not-on-screen`. |
+| Post SkyLight events without focus record | Keeps the SkyLight tier when `focus-without-raise-failed` would have skipped it. |
+| HID system event source | Builds routed pointer events from `.hidSystemState` instead of no source. |
+| Window-number postToPid for Chromium | Lets Chrome and Electron use the PID tier instead of skipping it as `chromium-pointer-unsupported`. |
+
+Without diagnostics, a click, release or scroll that is not delivered is still
+shown in the picture's footer with the reason, so it never looks like a silent
+no-op. Once the JSON shows that an option helps an app family, make it a
+default for that family and remove the toggle.

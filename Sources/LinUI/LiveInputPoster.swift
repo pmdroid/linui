@@ -159,7 +159,10 @@
             if case .mouseDragged = event.kind {
                 hidPress = nil
             }
-            let location = event.windowPoint.map { pointerLocation($0, target: target, allowCovered: true) }
+            let tuning = LiveInputTuning.current()
+            let location = event.windowPoint.map {
+                pointerLocation($0, target: target, allowCovered: true, tuning: tuning)
+            }
             let point = location?.point
             let rejection = location?.reason ?? "missing-window-point"
             let geometryReason = rejection.isEmpty ? nil : rejection
@@ -167,27 +170,19 @@
             globalPoint = point ?? globalPoint
             return LiveInputRouter.route(selection, through: [
                 .init(id: .skylight, canHandle: {
-                    guard self.skyLight.available else { return "private-api-unavailable" }
-                    if let geometryReason {
-                        return geometryReason
-                    }
-                    if self.focusedWindow != target.windowID {
-                        guard self.skyLight.focus(target) else {
-                            return "focus-without-raise-failed"
-                        }
-                        self.focusedWindow = target.windowID
-                        self.primedWindow = nil
-                        // The target handles the focus record on its own event loop.
-                        Thread.sleep(forTimeInterval: 0.05)
-                    }
-                    return nil
+                    self.skyLightRejection(target, geometryReason: geometryReason, tuning: tuning)
                 }, post: {
-                    self.postRouted(event, to: target, at: point, privately: true, chromium: chromium)
+                    self.postRouted(
+                        event, to: target, at: point, privately: true, chromium: chromium, tuning: tuning
+                    )
                 }),
                 .init(id: .pid, canHandle: {
-                    chromium ? "chromium-pointer-unsupported" : geometryReason
+                    chromium && !tuning
+                        .isOn(.chromiumWindowPID) ? "chromium-pointer-unsupported" : geometryReason
                 }, post: {
-                    self.postRouted(event, to: target, at: point, privately: false, chromium: false)
+                    self.postRouted(
+                        event, to: target, at: point, privately: false, chromium: false, tuning: tuning
+                    )
                 }),
                 .init(id: .scrollKeys, canHandle: {
                     event.isScroll ? nil : "scroll-only"
@@ -201,6 +196,28 @@
                     self.scheduleHIDClick(event, to: target, context: context, before: self.diagnosticState())
                 }),
             ])
+        }
+
+        /// Why the SkyLight tier can't take the event, after sending the
+        /// focus-without-raise record once per window. With the
+        /// `skyLightWithoutFocus` tuning a failed record no longer skips it.
+        private func skyLightRejection(
+            _ target: LiveInputTarget, geometryReason: String?, tuning: LiveInputTuning
+        ) -> String? {
+            guard skyLight.available else { return "private-api-unavailable" }
+            if let geometryReason {
+                return geometryReason
+            }
+            if focusedWindow != target.windowID {
+                guard skyLight.focus(target) || tuning.isOn(.skyLightWithoutFocus) else {
+                    return "focus-without-raise-failed"
+                }
+                focusedWindow = target.windowID
+                primedWindow = nil
+                // The target handles the focus record on its own event loop.
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            return nil
         }
 
         static func isChromium(_ app: NSRunningApplication) -> Bool {
@@ -227,10 +244,11 @@
 
         private func postRouted(
             _ input: LiveInputEvent, to target: LiveInputTarget, at global: CGPoint?,
-            privately: Bool, chromium: Bool
+            privately: Bool, chromium: Bool, tuning: LiveInputTuning
         ) -> LiveInputResult {
+            let source = tuning.isOn(.hidSystemSource) ? CGEventSource(stateID: .hidSystemState) : nil
             guard let global, let local = input.windowPoint,
-                  let event = makeEvent(input, pointerLocation: global)
+                  let event = makeEvent(input, pointerLocation: global, source: source)
             else {
                 return .failed("event-creation")
             }
@@ -240,9 +258,15 @@
             if chromium, case .mouseDown = input.kind, primedWindow != target.windowID {
                 let outside = CGPoint(x: -1, y: -1)
                 let outsideGlobal = CGPoint(x: global.x - local.x - 1, y: global.y - local.y - 1)
-                if let hover = makeEvent(.init(kind: .mouseMoved), pointerLocation: global),
-                   let down = makeEvent(.init(kind: .mouseDown(.left)), pointerLocation: outsideGlobal),
-                   let up = makeEvent(.init(kind: .mouseUp(.left)), pointerLocation: outsideGlobal)
+                if let hover = makeEvent(.init(kind: .mouseMoved), pointerLocation: global, source: source),
+                   let down = makeEvent(
+                       .init(kind: .mouseDown(.left)), pointerLocation: outsideGlobal, source: source
+                   ),
+                   let up = makeEvent(
+                       .init(kind: .mouseUp(.left)),
+                       pointerLocation: outsideGlobal,
+                       source: source
+                   )
                 {
                     skyLight.post(hover, to: target, localPoint: local, privately: true)
                     skyLight.post(down, to: target, localPoint: outside, privately: true)
@@ -304,29 +328,35 @@
         func pointerLocation(
             _ windowPoint: CGPoint,
             target: LiveInputTarget,
-            allowCovered: Bool = false
+            allowCovered: Bool = false,
+            tuning: LiveInputTuning = .current()
         ) -> (point: CGPoint?, reason: String) {
-            guard let windows = CGWindowListCopyWindowInfo(
-                      [.optionOnScreenOnly, .excludeDesktopElements],
-                      kCGNullWindowID
-                  ) as? [[String: Any]],
-                  let source = windows.first(where: { $0["kCGWindowNumber"] as? UInt32 == target.windowID }),
-                  source["kCGWindowOwnerPID"] as? pid_t == target.pid
-            else {
-                return (nil, "target-not-on-screen")
-            }
+            let windows = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements],
+                kCGNullWindowID
+            ) as? [[String: Any]] ?? []
+            let source = windows.first { $0["kCGWindowNumber"] as? UInt32 == target.windowID }
+            let onScreen = source.flatMap { $0["kCGWindowOwnerPID"] as? pid_t == target.pid ? $0 : nil }
+            let listed = tuning.isOn(.listedBounds) && onScreen == nil
+                ? Self.currentWindow(target.windowID).flatMap {
+                    $0["kCGWindowOwnerPID"] as? pid_t == target.pid ? Self.windowBounds($0) : nil
+                }
+                : nil
             let mainDisplayHeight = CGDisplayBounds(CGMainDisplayID()).height
             let displays = NSScreen.screens.map {
                 LiveStreamGeometry.flipped($0.frame, mainDisplayHeight: mainDisplayHeight)
             }
-            guard let location = LiveStreamGeometry.pointerLocation(
+            let placement = LiveStreamGeometry.pointerPlacement(
                 windowPoint,
-                onScreenWindowBounds: Self.windowBounds(source),
-                displayBounds: displays
-            ) else {
-                return (nil, "point-outside-window")
+                onScreenWindowBounds: onScreen.flatMap(Self.windowBounds),
+                listedWindowBounds: listed,
+                displayBounds: displays,
+                allowListedBounds: tuning.isOn(.listedBounds)
+            )
+            guard let location = placement.point else {
+                return (nil, placement.reason)
             }
-            if allowCovered {
+            if allowCovered || placement.usedListedBounds {
                 return (location, "")
             }
             let hit = windows.first { window in

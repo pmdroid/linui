@@ -11,6 +11,8 @@
     @Observable
     public final class LiveWindowFrames {
         public private(set) var images: [String: CGImage] = [:]
+        /// ScreenCaptureKit's scaling metadata for each tile's latest frame.
+        public private(set) var metadata: [String: LiveFrameMetadata] = [:]
         /// Streams running now. Frames that arrive after their stream stopped
         /// are dropped.
         @ObservationIgnored private var active: Set<String> = []
@@ -22,17 +24,38 @@
             active.insert(tileID)
         }
 
-        public func show(_ image: CGImage, for tileID: String) {
+        public func show(
+            _ image: CGImage,
+            metadata frameMetadata: LiveFrameMetadata = .init(),
+            for tileID: String
+        ) {
             guard active.contains(tileID) else {
                 return
             }
             images[tileID] = image
+            if metadata[tileID] != frameMetadata {
+                metadata[tileID] = frameMetadata
+            }
+        }
+
+        /// Where the tile's window sits in its latest frame, in pixels, when
+        /// the `frameContentRect` tuning is on and the metadata fits the
+        /// frame. Nil otherwise: the picture assumes a centered fit.
+        public func contentRect(for tileID: String, windowSize: CGSize) -> CGRect? {
+            guard LiveInputTuning.current().isOn(.frameContentRect), let image = images[tileID] else {
+                return nil
+            }
+            return metadata[tileID]?.pixelRect(
+                imageSize: CGSize(width: image.width, height: image.height),
+                windowSize: windowSize
+            )
         }
 
         /// The tile's stream stopped: drops its frame.
         public func end(_ tileID: String) {
             active.remove(tileID)
             images[tileID] = nil
+            metadata[tileID] = nil
         }
     }
 

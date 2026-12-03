@@ -237,6 +237,9 @@
                         .foregroundStyle(.secondary)
                 }
                 Toggle("Show input diagnostics", isOn: $showInputDiagnostics)
+                if showInputDiagnostics {
+                    LiveInputTuningToggles()
+                }
                 Button("Open Accessibility Settings") {
                     openURL(LiveWindowsCopy.accessibilitySettingsURL)
                 }
