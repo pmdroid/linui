@@ -48,6 +48,10 @@ public struct LiveStreamGeometry: Equatable, Sendable {
     /// The current frame's size in pixels. Nil: none yet, or assume it has
     /// the window's shape.
     public var imageSize: CGSize?
+    /// Where the window's content sits in the frame, in image pixels, as
+    /// ScreenCaptureKit reported it for the frame (see `frameContentRect(…)`).
+    /// Nil: assume it is aspect-fitted and centered.
+    public var frameContentRect: CGRect?
     public var zoom: LiveZoom
     /// How far the view is scrolled into a picture larger than the view, in
     /// view points. Clamped when used.
@@ -57,12 +61,14 @@ public struct LiveStreamGeometry: Equatable, Sendable {
         viewSize: CGSize,
         windowSize: CGSize,
         imageSize: CGSize? = nil,
+        frameContentRect: CGRect? = nil,
         zoom: LiveZoom = .fit,
         pan: CGPoint = .zero
     ) {
         self.viewSize = viewSize
         self.windowSize = windowSize
         self.imageSize = imageSize
+        self.frameContentRect = frameContentRect
         self.zoom = zoom
         self.pan = pan
     }
@@ -136,7 +142,11 @@ public struct LiveStreamGeometry: Equatable, Sendable {
         guard let imageSize, Self.isUsable(imageSize) else {
             return content
         }
-        let inImage = Self.aspectFit(window, in: imageSize)
+        let inImage = frameContentRect.flatMap {
+            Self.isUsable($0.size) && CGRect(origin: .zero, size: imageSize).insetBy(dx: -1, dy: -1)
+                .contains($0)
+                ? $0 : nil
+        } ?? Self.aspectFit(window, in: imageSize)
         guard inImage.width > 0 else {
             return content
         }
@@ -205,6 +215,87 @@ public struct LiveStreamGeometry: Equatable, Sendable {
             return nil
         }
         return location
+    }
+
+    /// Where a Quartz pointer location comes from, and why there is none.
+    public struct PointerPlacement: Equatable, Sendable {
+        public var point: CGPoint?
+        /// Empty when `point` is set.
+        public var reason: String
+        /// The bounds came from the window's listing rather than the
+        /// on-screen list.
+        public var usedListedBounds: Bool
+    }
+
+    /// `pointerLocation(…)` with a reason, and optionally falling back to
+    /// the window's own listing (`CGWindowListCopyWindowInfo` with
+    /// `.optionIncludingWindow`) when it is absent from the on-screen list.
+    /// The fallback skips the display check: the window may be on another
+    /// Space or minimized, where no display shows it.
+    public static func pointerPlacement(
+        _ windowPoint: CGPoint,
+        onScreenWindowBounds: CGRect?,
+        listedWindowBounds: CGRect?,
+        displayBounds: [CGRect],
+        allowListedBounds: Bool
+    ) -> PointerPlacement {
+        if let onScreenWindowBounds, !onScreenWindowBounds.isEmpty {
+            let location = pointerLocation(
+                windowPoint, onScreenWindowBounds: onScreenWindowBounds, displayBounds: displayBounds
+            )
+            return PointerPlacement(
+                point: location, reason: location == nil ? "point-outside-window" : "",
+                usedListedBounds: false
+            )
+        }
+        guard allowListedBounds, let bounds = listedWindowBounds, !bounds.isEmpty else {
+            return PointerPlacement(point: nil, reason: "target-not-on-screen", usedListedBounds: false)
+        }
+        let location = screenPoint(windowPoint, windowOrigin: bounds.origin)
+        guard bounds.contains(location) else {
+            return PointerPlacement(point: nil, reason: "point-outside-window", usedListedBounds: true)
+        }
+        return PointerPlacement(point: location, reason: "", usedListedBounds: true)
+    }
+
+    /// The window's content rectangle in image pixels from a frame's
+    /// `SCStreamFrameInfo` attachments, or nil when it can't be trusted.
+    ///
+    /// Apple documents `contentRect` without its unit, so both readings are
+    /// tried: as pixels, and as points times `scaleFactor`. A reading is
+    /// accepted only if it lies in the frame, has the window's shape (2 %),
+    /// and, as `scalesToFit` with `preservesAspectRatio` draws it, spans the
+    /// frame on at least one axis.
+    public static func frameContentRect(
+        contentRect: CGRect?,
+        scaleFactor: Double?,
+        imageSize: CGSize,
+        windowSize: CGSize
+    ) -> CGRect? {
+        guard let contentRect, isUsable(contentRect.size), isUsable(imageSize) else {
+            return nil
+        }
+        var candidates = [contentRect]
+        if let scaleFactor, scaleFactor.isFinite, scaleFactor > 0, scaleFactor != 1 {
+            let factor = CGFloat(scaleFactor)
+            candidates.append(CGRect(
+                x: contentRect.minX * factor, y: contentRect.minY * factor,
+                width: contentRect.width * factor, height: contentRect.height * factor
+            ))
+        }
+        let frame = CGRect(origin: .zero, size: imageSize).insetBy(dx: -1, dy: -1)
+        return candidates.first { rect in
+            guard frame.contains(rect) else {
+                return false
+            }
+            if isUsable(windowSize) {
+                let shape = (rect.width / rect.height) / (windowSize.width / windowSize.height)
+                guard abs(shape - 1) <= 0.02 else {
+                    return false
+                }
+            }
+            return abs(rect.width - imageSize.width) <= 2 || abs(rect.height - imageSize.height) <= 2
+        }
     }
 
     /// Converts a rectangle between AppKit's global space (origin at the

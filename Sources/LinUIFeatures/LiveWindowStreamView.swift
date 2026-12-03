@@ -85,10 +85,12 @@
         }
 
         private func makeGeometry(_ image: CGImage, size: CGSize) -> LiveStreamGeometry {
-            LiveStreamGeometry(
+            let windowSize = CGSize(width: tile.window?.width ?? 0, height: tile.window?.height ?? 0)
+            return LiveStreamGeometry(
                 viewSize: size,
-                windowSize: CGSize(width: tile.window?.width ?? 0, height: tile.window?.height ?? 0),
+                windowSize: windowSize,
                 imageSize: CGSize(width: CGFloat(image.width), height: CGFloat(image.height)),
+                frameContentRect: frames?.contentRect(for: tile.id, windowSize: windowSize),
                 zoom: liveWindows.layout.zoom(for: tile.id),
                 pan: liveWindows.pans[tile.id] ?? .zero
             )
@@ -158,6 +160,11 @@
                         .foregroundStyle(Color.accentColor)
                     if showDiagnostics {
                         diagnostics
+                    } else if let notice = LiveInputTrace.shared.undelivered[tile.id] {
+                        Text("· \(notice)")
+                            .foregroundStyle(.orange)
+                            .help("The click or scroll was not sent. Turn on Show input diagnostics "
+                                + "in Settings › Experimental for the full trace.")
                     } else {
                         Text("· typing goes to \(tile.app.title) · Esc to release")
                             .foregroundStyle(.secondary)

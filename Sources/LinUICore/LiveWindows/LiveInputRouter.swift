@@ -13,6 +13,14 @@ public enum LiveInputResult: Equatable, Sendable, CustomStringConvertible {
     case skipped(String)
     case failed(String)
 
+    /// Whether the event was handed to a tier. Not proof the target reacted.
+    public var isDelivered: Bool {
+        switch self {
+        case .ok, .queued: true
+        case .skipped, .failed: false
+        }
+    }
+
     public var description: String {
         switch self {
         case .ok: "ok"
@@ -65,5 +73,42 @@ public enum LiveInputRouter {
             return Decision(tier: tier.id, result: tier.post(), skips: skips)
         }
         return Decision(tier: nil, result: .skipped("no-eligible-tier"), skips: skips)
+    }
+}
+
+public extension LiveInputRouter {
+    /// A short line for the picture's footer when a click or scroll could
+    /// not be delivered, so it never looks like a silent no-op. Nil when the
+    /// event was handed to a tier.
+    static func undeliveredMessage(_ result: LiveInputResult, skips: [String]) -> String? {
+        let reason: String
+        switch result {
+        case .ok, .queued:
+            return nil
+        case let .skipped(value), let .failed(value):
+            reason = value
+        }
+        // Not an attempt to deliver: the picture wasn't being interacted with.
+        if reason == "tile-not-interacting" || reason == "live-windows-off" {
+            return nil
+        }
+        if reason == "letterbox" {
+            return "Not delivered: outside the captured window"
+        }
+        let reasons = [reason] + skips
+            .map { $0.split(separator: ":", maxSplits: 1).last.map(String.init) ?? $0 }
+        if reasons.contains("accessibility-not-granted") {
+            return "Not delivered: LinUI needs Accessibility"
+        }
+        if reasons.contains("target-not-on-screen") {
+            return "Not delivered: the window isn't on screen"
+        }
+        if reasons.contains("point-outside-window") {
+            return "Not delivered: the point is outside the window"
+        }
+        if reasons.contains("focus-switch-disabled") {
+            return "Not delivered in the background · Allow brief focus switch in Settings"
+        }
+        return "Not delivered (\(reason))"
     }
 }

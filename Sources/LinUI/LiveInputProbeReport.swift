@@ -23,6 +23,8 @@
             let linUIStayedFrontmost: Bool
             let baselineChangedPixelFraction: Double?
             let changedPixelFraction: Double?
+            /// `LiveInputTuning` options on during the trial.
+            var tuning = LiveInputTuning.current().names
         }
 
         static var rows: [Row] = []

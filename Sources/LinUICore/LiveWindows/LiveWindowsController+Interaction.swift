@@ -98,6 +98,7 @@ public extension LiveWindowsController {
         }
         let target = interactionTarget(for: tileID)
         interactingTileID = nil
+        LiveInputTrace.shared.clearUndelivered(tileID: tileID)
         idleTask?.cancel()
         idleTask = nil
         isInputBoosted = false

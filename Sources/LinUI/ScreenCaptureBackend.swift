@@ -51,7 +51,7 @@
             let capture = WindowCapture(
                 onFrame: { frame in
                     Task { @MainActor in
-                        frames.show(frame.image, for: tileID)
+                        frames.show(frame.image, metadata: frame.metadata, for: tileID)
                     }
                 },
                 // The controller marks the tile failed, so its last frame
@@ -107,6 +107,7 @@
     private final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
         struct Frame: @unchecked Sendable {
             let image: CGImage
+            let metadata: LiveFrameMetadata
         }
 
         private let onFrame: @Sendable (Frame) -> Void
@@ -224,7 +225,8 @@
             didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
             of type: SCStreamOutputType
         ) {
-            guard type == .screen, sampleBuffer.isValid, Self.isComplete(sampleBuffer),
+            let info = Self.frameInfo(sampleBuffer)
+            guard type == .screen, sampleBuffer.isValid, Self.isComplete(info),
                   let pixelBuffer = sampleBuffer.imageBuffer
             else {
                 return
@@ -233,21 +235,38 @@
             guard let cgImage = context.createCGImage(image, from: image.extent) else {
                 return
             }
-            onFrame(Frame(image: cgImage))
+            onFrame(Frame(image: cgImage, metadata: Self.metadata(info)))
+        }
+
+        private static func frameInfo(_ sampleBuffer: CMSampleBuffer) -> [SCStreamFrameInfo: Any]? {
+            let attachments = CMSampleBufferGetSampleAttachmentsArray(
+                sampleBuffer,
+                createIfNecessary: false
+            ) as? [[SCStreamFrameInfo: Any]]
+            return attachments?.first
         }
 
         /// Only complete frames carry a new picture; idle frames repeat the last one.
-        private static func isComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {
-            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
-                      sampleBuffer,
-                      createIfNecessary: false
-                  ) as? [[SCStreamFrameInfo: Any]],
-                  let rawStatus = attachments.first?[.status] as? Int,
+        private static func isComplete(_ info: [SCStreamFrameInfo: Any]?) -> Bool {
+            guard let rawStatus = info?[.status] as? Int,
                   let status = SCFrameStatus(rawValue: rawStatus)
             else {
                 return false
             }
             return status == .complete
+        }
+
+        /// The frame's content rectangle and scales. `contentRect` is a
+        /// CGRect dictionary; the scales are CGFloat numbers.
+        private static func metadata(_ info: [SCStreamFrameInfo: Any]?) -> LiveFrameMetadata {
+            let rect = (info?[.contentRect] as? NSDictionary).flatMap {
+                CGRect(dictionaryRepresentation: $0 as CFDictionary)
+            }
+            return LiveFrameMetadata(
+                contentRect: rect,
+                scaleFactor: (info?[.scaleFactor] as? NSNumber)?.doubleValue,
+                contentScale: (info?[.contentScale] as? NSNumber)?.doubleValue
+            )
         }
 
         // MARK: SCStreamDelegate
