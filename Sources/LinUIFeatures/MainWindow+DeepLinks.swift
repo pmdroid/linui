@@ -57,6 +57,7 @@ extension MainWindow {
     private func openIssueLink(_ url: URL) {
         guard let link = IssueDeepLink(url: url) else { return }
         let issue = LinkedIssue(id: link.issueID, identifier: link.issueID, title: "")
+        pendingReveal = nil
         bucketID = .home
         homeSelection.open(.issue(issue), rowID: link.issueID)
         compactColumn = .detail

@@ -43,15 +43,21 @@ struct LinearAgentChatTests {
         #expect(rows.map(\.startsGroup) == [true, false])
     }
 
-    @Test func bothSessionViewsUseTheSharedTranscript() throws {
+    @Test func sessionViewsUseTheSharedTranscript() throws {
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Sources/LinUIFeatures")
-        for file in ["IssueAgentTab.swift", "LinearAgentsTab.swift"] {
+        let transcriptUsers = ["IssueAgentTab.swift", "LinearAgentSessionChat.swift"]
+        for file in transcriptUsers {
             let code = try String(contentsOf: source.appendingPathComponent(file), encoding: .utf8)
             #expect(code.contains("LinearAgentChatTranscript("))
+        }
+        let chatUsers = ["LinearAgentsTab.swift", "AgentSessionOverviewDetail.swift"]
+        for file in chatUsers {
+            let code = try String(contentsOf: source.appendingPathComponent(file), encoding: .utf8)
+            #expect(code.contains("LinearAgentSessionChat("))
         }
     }
 
