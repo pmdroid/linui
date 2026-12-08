@@ -67,6 +67,16 @@ struct CallbackSiteTests {
         }
     }
 
+    @Test func agentsRegistersItsOwnLoopbackForwardingScheme() throws {
+        let agents = try infoPlist("App/LinUIAgents-Info.plist")
+        #expect(agents["CFBundleIdentifier"] as? String == AppIdentity.agentsBundleID)
+        #expect(agents["CFBundleExecutable"] as? String == "LinUIAgents")
+        let urlTypes = try #require(agents["CFBundleURLTypes"] as? [[String: Any]])
+        let schemes = urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        #expect(schemes == [AppIdentity.agentsBundleID])
+        #expect(LinearRedirect.agentsFallback.scheme == AppIdentity.agentsBundleID)
+    }
+
     @Test func associationFileListsTheAppForWebCredentials() throws {
         let data = try Data(contentsOf: siteFile("/.well-known/apple-app-site-association"))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -97,17 +107,22 @@ struct CallbackSiteTests {
     /// The access group the data protection keychain items live in, which
     /// `Scripts/codesign-app.sh` signs with when a profile allows it.
     @Test func entitlementsGrantTheAppsKeychainAccessGroup() throws {
-        let url = repositoryRoot().appendingPathComponent("App/LinUI.entitlements")
-        let plist = try plistDictionary(Data(contentsOf: url))
-        #expect(plist["keychain-access-groups"] as? [String] == [AppIdentity.applicationIdentifier])
-        #expect(plist["com.apple.application-identifier"] as? String == AppIdentity.applicationIdentifier)
-        #expect(plist["com.apple.developer.team-identifier"] as? String == AppIdentity.teamID)
+        for (target, bundleID) in [
+            ("LinUI", AppIdentity.bundleID),
+            ("LinUIAgents", AppIdentity.agentsBundleID),
+        ] {
+            let plist = try infoPlist("App/\(target).entitlements")
+            #expect(plist["keychain-access-groups"] as? [String] == [AppIdentity.applicationIdentifier])
+            #expect(plist["com.apple.application-identifier"] as? String ==
+                "\(AppIdentity.teamID).\(bundleID)")
+            #expect(plist["com.apple.developer.team-identifier"] as? String == AppIdentity.teamID)
+        }
         let script = try String(
             contentsOf: repositoryRoot().appendingPathComponent("Scripts/codesign-app.sh"),
             encoding: .utf8
         )
         #expect(script.contains("team_id=\"\(AppIdentity.teamID)\""))
-        #expect(script.contains("bundle_id=\"\(AppIdentity.bundleID)\""))
+        #expect(script.contains("access_group=\"${team_id}.\(AppIdentity.bundleID)\""))
     }
 }
 

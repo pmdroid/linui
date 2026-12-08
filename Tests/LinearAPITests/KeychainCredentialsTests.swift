@@ -215,6 +215,32 @@ struct KeychainCredentialsTests {
         #expect(keychain.records.current.keys.map { $0.location } == [.dataProtection])
     }
 
+    @Test func appsKeepEachOthersGrantsAndRejectStaleUpdates() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lockURL = directory.appendingPathComponent("sign-ins.lock")
+        let keychain = FakeKeychain()
+        let inbox = KeychainCredentials(backend: keychain, layout: .macOS, coordinationURL: lockURL)
+        let agents = KeychainCredentials(backend: keychain, layout: .macOS, coordinationURL: lockURL)
+        let inboxVault = KeychainTokenVault(credentials: inbox)
+        let agentsVault = KeychainTokenVault(credentials: agents)
+        let inboxGrant = KeychainTokenPersistence(account: "org-1", credentials: inbox)
+        let agentsGrant = KeychainTokenPersistence(account: "org-1", credentials: agents)
+        let original = tokens("org-1")
+        let refreshed = tokens("fresh")
+
+        try inboxGrant.save(original)
+        #expect(try agentsGrant.load() == original)
+        try agentsVault.persistence(account: "org-2").save(tokens("org-2"))
+        #expect(try inboxGrant.update(refreshed, replacing: original) == refreshed)
+        #expect(try agentsVault.storedAccounts() == ["org-1", "org-2"])
+        #expect(try agentsGrant.update(nil, replacing: original) == refreshed)
+
+        try agentsGrant.delete()
+        #expect(try inboxGrant.update(tokens("stale"), replacing: refreshed) == nil)
+        #expect(try inboxVault.storedAccounts() == ["org-2"])
+    }
+
     @Test func aFailedWriteLeavesTheStoredSignInsAsTheyWere() throws {
         let keychain = FakeKeychain()
         let credentials = launch(keychain)

@@ -60,8 +60,11 @@ jobs:
             exit 1
           fi
 
-      - name: Build
-        run: mise run build
+      - name: Build both macOS apps
+        run: |
+          mise run build
+          test -x "build/LinUI.app/Contents/MacOS/LinUI"
+          test -x "build/LinUI Agents.app/Contents/MacOS/LinUIAgents"
 
       # ThemeAppearanceTests and AppAppearanceTests save Light and Dark
       # snapshots here: the menu bar popover, the inbox banners and window,

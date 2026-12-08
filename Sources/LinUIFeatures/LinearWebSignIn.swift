@@ -35,7 +35,7 @@ extension WebAuthenticationSession {
             // https reply reaches it through the callback page's forward.
             let scheme = switch authorization.route {
             case .https:
-                LinearRedirect.appScheme
+                authorization.appCallback.scheme ?? LinearRedirect.appScheme
             case let .customScheme(scheme):
                 scheme
             }

@@ -10,7 +10,7 @@ import PackageDescription
 // deployment targets; they do not stop Linux hosts from building the
 // Foundation-only libraries.
 //
-// The macOS app is the `LinUI` executable below. The iOS app is the Xcode
+// The macOS apps are the `LinUI` and `LinUIAgents` executables below. The iOS app is the Xcode
 // project generated from `iOS/project.yml`: it compiles the same
 // `Sources/LinUI` entry point and links `LinUIFeatures` from this package.
 
@@ -73,6 +73,7 @@ var platformDependencies: [Package.Dependency] = []
         .library(name: "LinUIFeatures", targets: ["LinUIFeatures"]),
         .library(name: "LinearGraphQL", targets: ["LinearGraphQL"]),
         .executable(name: "LinUI", targets: ["LinUI"]),
+        .executable(name: "LinUIAgents", targets: ["LinUIAgents"]),
     ]
     targets += [
         .target(name: "LinUIFeatures", dependencies: ["LinUICore", "LinearAPI", "GitHubAPI", "LinUIAgent"]),
@@ -84,6 +85,7 @@ var platformDependencies: [Package.Dependency] = []
             dependencies: ["LinUIFeatures", "LinUICore", "LinearAPI", "GitHubAPI"],
             linkerSettings: [.linkedFramework("ScreenCaptureKit", .when(platforms: [.macOS]))]
         ),
+        .executableTarget(name: "LinUIAgents", dependencies: ["LinUIFeatures", "LinearAPI"]),
         .testTarget(
             name: "LinUIFeaturesTests",
             dependencies: ["LinUIFeatures", "LinUICore", "GitHubAPI", "LinUIAgent"]

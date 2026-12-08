@@ -17,6 +17,16 @@ public enum LinearOAuthApp {
 }
 
 public struct OAuthClientConfig: Equatable, Sendable, Codable {
+    public static func fromBundle(_ bundle: Bundle = .main) -> Self {
+        guard let url = bundle.url(forResource: "oauth", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let config = try? load(from: data)
+        else {
+            return .bundled
+        }
+        return config
+    }
+
     public var linearClientID: String
     public var linearRedirectURI: String
     public var scopes: [String]

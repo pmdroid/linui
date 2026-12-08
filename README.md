@@ -32,7 +32,7 @@ sudo xcode-select -s /Applications/Xcode.app
 
 The LinUI OAuth app's Linear client ID, `dee6ce5b011df551f3e6fec5a669654c`, is in `LinearOAuthApp.clientID` (`Sources/LinearAPI/OAuth.swift`). Client IDs are public. Sign-in uses PKCE, and Linear exchanges a PKCE code without the client secret, so the secret stays in Linear's settings and is never in the repo or the app. The GitHub client ID is still a placeholder.
 
-Without other configuration the app signs in with `OAuthClientConfig.bundled`: the LinUI client ID and the development redirect `http://localhost:8787/oauth/callback`. To point a local build at your own OAuth apps, copy `Config/oauth.example.json` to `Config/oauth.json`, which git ignores, and fill in your IDs. On macOS, `mise run build` copies it into `LinUI.app`, and it then replaces the bundled config. The example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
+Without other configuration the app signs in with `OAuthClientConfig.bundled`: the LinUI client ID and the development redirect `http://localhost:8787/oauth/callback`. To point a local build at your own OAuth apps, copy `Config/oauth.example.json` to `Config/oauth.json`, which git ignores, and fill in your IDs. On macOS, `mise run build` copies it into both macOS app bundles, where it replaces the bundled config. The example and `OAuthClientConfig.placeholder` use `YOUR_LINEAR_CLIENT_ID` and `YOUR_GITHUB_CLIENT_ID`.
 
 ## Signing in
 
@@ -93,7 +93,7 @@ To change the Apple team or bundle ID, update `AppIdentity` in the same Swift fi
 
 | Task | Command | What it does |
 | --- | --- | --- |
-| Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app`, signed with your Apple Development identity and profile when it finds them, otherwise ad hoc with a warning (see Keychain). |
+| Build | `mise run build` | Builds the Swift package. On macOS, also writes `build/LinUI.app` and `build/LinUI Agents.app`. See Keychain for signing and shared sign-in. |
 | Build iOS | `mise run build-ios` | macOS only. Generates `iOS/LinUI.xcodeproj` and builds the iPhone/iPad app for the simulator. |
 | Test | `mise run test` | Runs the Swift Testing suite. |
 | Lint | `mise run lint` | Runs SwiftLint in strict mode. |
@@ -133,7 +133,7 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 
 ### Keychain
 
-Every sign-in (the Linear tokens of each workspace and the GitHub credential) is in **one** generic-password item, "LinUI sign-ins" (service `com.pmdroid.linui.sign-ins`). `KeychainCredentials` (in `LinearAPI`) reads it once per launch, on the first restore, and keeps it in memory: restoring every workspace and GitHub is one Keychain read, so at most one prompt. Token requests and inbox polls never touch the Keychain. Sign-in, a rotated token and sign-out rewrite the item. `KeychainTokenPersistence` (one entry per workspace id) and `KeychainGitHubCredentialPersistence` are views into it, and the app shares one instance (`KeychainCredentials.system`).
+Every sign-in (the Linear tokens of each workspace and the GitHub credential) is in **one** generic-password item, "LinUI sign-ins" (service `com.pmdroid.linui.sign-ins`). `KeychainCredentials` (in `LinearAPI`) reads it on first restore and caches it. The two macOS apps coordinate writes and reload that cache after the other app changes it. Sign-in, a rotated token and sign-out rewrite the item. `KeychainTokenPersistence` (one entry per workspace id) and `KeychainGitHubCredentialPersistence` are views into it, and the app shares one instance (`KeychainCredentials.system`).
 
 Which keychain it lives in depends on how the build is signed:
 
@@ -142,9 +142,11 @@ Which keychain it lives in depends on how the build is signed:
   - Signed with an Apple Development identity of the team (no profile): every build has the same designated requirement (bundle ID `com.pmdroid.linui` + team `W363QN58YY`). macOS asks once; after **Always Allow** a relaunch or rebuild doesn't ask again.
   - Signed ad hoc (`codesign --sign -`): the only identity is the code hash, which every rebuild changes. The item's partition list ties it to the build that wrote it, so macOS asks again after every `mise run build`. **Always Allow** lasts until the next rebuild.
 
-**Development signing.** `mise run build` calls `Scripts/codesign-app.sh`, which signs `build/LinUI.app` with the best identity it finds:
+**Development signing.** `mise run build` calls `Scripts/codesign-app.sh` for both macOS bundles. Both apps use the same sign-ins when they use the same keychain. For the data protection keychain, the Agents profile must be for `com.pmdroid.linui.agents` and allow `W363QN58YY.com.pmdroid.linui`. Save it as `Config/LinUIAgents.provisionprofile` or set `LINUI_AGENTS_PROVISIONING_PROFILE`. If both apps use the login keychain, macOS can ask you to grant each app access to the item. On activation, the apps pick up workspaces added or removed in the other app.
 
-1. An `Apple Development` identity whose certificate belongs to team `W363QN58YY` (from `security find-identity -v -p codesigning`, checked against the certificate's team, not the ID in its name), plus a macOS App Development provisioning profile for `W363QN58YY.com.pmdroid.linui` that includes that certificate and this Mac. The profile is embedded, and the app is signed with the entitlements from `App/LinUI.entitlements` the profile allows (the associated domain is left out until the App ID has it). Sign-ins use the data protection keychain.
+The signing script uses the best identity it finds:
+
+1. An `Apple Development` identity whose certificate belongs to team `W363QN58YY` (from `security find-identity -v -p codesigning`, checked against the certificate's team, not the ID in its name), plus a macOS App Development provisioning profile for the bundle ID that includes that certificate, this Mac, and the shared Keychain group. The profile is embedded and the app is signed with the entitlements the profile allows (the associated domain is left out until the App ID has it). Sign-ins use the data protection keychain.
 2. The identity without a matching profile: signed without entitlements, since macOS refuses to launch an app whose restricted entitlements no profile allows. Sign-ins use the login keychain, and Always Allow survives rebuilds. The script prints a warning.
 3. No identity: signed ad hoc, with a warning that keychain prompts will return after the next rebuild. Sign-in still works.
 

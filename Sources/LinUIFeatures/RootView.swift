@@ -33,7 +33,7 @@ public struct RootView: View {
                         // A new sign-in, another workspace or the sample
                         // workspace starts a fresh window state.
                         .id(ObjectIdentifier(sync))
-                        .environment(\.workspaceSwitcher, switcher)
+                        .environment(\.workspaceSwitcher, WorkspaceSwitcher(session: inbox.session))
                         .environment(inbox)
                 } else {
                     loading
@@ -63,44 +63,13 @@ public struct RootView: View {
     }
 
     private var welcome: some View {
-        let session = inbox.session
-        return WelcomeView(
-            notice: session.notice,
-            isSigningIn: session.isSigningIn,
-            canSignIn: session.canSignIn,
-            signIn: { authenticate in
-                Task { await session.signIn(authenticate: authenticate) }
-            },
-            browseSampleWorkspace: {
-                session.browseSampleWorkspace()
-            }
-        )
-        // The callback page forwards to com.pmdroid.linui://oauth/callback
-        // when the sign-in window didn't capture the https redirect.
-        .onOpenURL { (url: URL) in
-            _ = session.receiveSignInCallback(url)
-        }
+        SessionWelcomeView(session: inbox.session)
     }
 
     private var loading: some View {
         ProgressView()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(LinUITheme.window)
-    }
-
-    /// The sidebar header's workspace menu.
-    private var switcher: WorkspaceSwitcher {
-        let session = inbox.session
-        return WorkspaceSwitcher(
-            state: session.switcher,
-            canAddWorkspace: session.canSignIn,
-            isAddingWorkspace: session.isSigningIn,
-            select: { session.select(workspaceID: $0) },
-            browseSampleWorkspace: { session.browseSampleWorkspace() },
-            addWorkspace: { authenticate in
-                Task { await session.signIn(authenticate: authenticate) }
-            }
-        )
     }
 
     /// Signed in, everything Linear goes through the token store and cache
@@ -141,10 +110,32 @@ public struct RootView: View {
     }
 }
 
+struct SessionWelcomeView: View {
+    let session: AuthSession
+    var showsAgents = false
+
+    var body: some View {
+        WelcomeView(
+            notice: session.notice,
+            isSigningIn: session.isSigningIn,
+            canSignIn: session.canSignIn,
+            showsAgents: showsAgents,
+            signIn: { authenticate in
+                Task { await session.signIn(authenticate: authenticate) }
+            },
+            browseSampleWorkspace: { session.browseSampleWorkspace() }
+        )
+        .onOpenURL { url in
+            _ = session.receiveSignInCallback(url)
+        }
+    }
+}
+
 struct WelcomeView: View {
     var notice: String?
     var isSigningIn = false
     var canSignIn = true
+    var showsAgents = false
     /// Starts a sign-in that opens Linear through the closure it is given.
     var signIn: @MainActor (@escaping LinearSignInFlow.Authenticate) -> Void
     var browseSampleWorkspace: @MainActor () -> Void
@@ -152,13 +143,15 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "tray.full")
+            Image(systemName: showsAgents ? "bubble.left.and.bubble.right" : "tray.full")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(LinUITheme.accent)
-            Text("Welcome to LinUI")
+            Text(showsAgents ? "Welcome to LinUI Agents" : "Welcome to LinUI")
                 .font(.largeTitle.weight(.semibold))
-            Text("Your Linear inbox, one list per project.")
-                .foregroundStyle(.secondary)
+            if !showsAgents {
+                Text("Your Linear inbox, one list per project.")
+                    .foregroundStyle(.secondary)
+            }
             if let notice {
                 Label(notice, systemImage: "exclamationmark.circle")
                     .font(.callout)
@@ -184,11 +177,13 @@ struct WelcomeView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!canSignIn)
-                Button("Browse the sample workspace") {
-                    browseSampleWorkspace()
+                if !showsAgents {
+                    Button("Browse the sample workspace") {
+                        browseSampleWorkspace()
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isSigningIn)
                 }
-                .buttonStyle(.borderless)
-                .disabled(isSigningIn)
             }
             .padding(.top, 8)
             Text("LinUI opens Linear in your browser to ask for access. It never sees your Linear password.")

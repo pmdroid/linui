@@ -21,12 +21,14 @@ public struct LinearAuthorization: Sendable {
     public let pkce: PKCE
     public let state: String
     public let url: URL
+    public let appCallback: URL
 
     public init(
         config: OAuthClientConfig,
         pkce: PKCE = .generate(),
         state: String = OAuthState.generate(),
-        authorizeEndpoint: URL = LinearEndpoint.authorize
+        authorizeEndpoint: URL = LinearEndpoint.authorize,
+        appCallback: URL = LinearRedirect.appFallback
     ) throws {
         let request = OAuthAuthorizeRequest(config: config, state: state, codeChallenge: pkce.challenge)
         guard let url = request.url(base: authorizeEndpoint) else {
@@ -36,6 +38,7 @@ public struct LinearAuthorization: Sendable {
         self.pkce = pkce
         self.state = state
         self.url = url
+        self.appCallback = appCallback
     }
 
     public var redirectURI: String {
@@ -51,7 +54,7 @@ public struct LinearAuthorization: Sendable {
         {
             return .https(host: host, path: components.path.isEmpty ? "/" : components.path)
         }
-        return .customScheme(LinearRedirect.appScheme)
+        return .customScheme(appCallback.scheme ?? LinearRedirect.appScheme)
     }
 
     /// The local listener to run during sign-in, for a loopback redirect URI.
@@ -62,7 +65,7 @@ public struct LinearAuthorization: Sendable {
     /// Whether `url` is a reply to a sign-in: the redirect URI itself or the
     /// app-scheme URL the callback page and the loopback listener forward to.
     public func isCallback(_ url: URL) -> Bool {
-        LinearRedirect.isAppCallback(url) || Self.sameEndpoint(url, redirectURI)
+        Self.sameEndpoint(url, appCallback.absoluteString) || Self.sameEndpoint(url, redirectURI)
     }
 
     /// The authorization code from Linear's reply, once the reply is shown
@@ -140,11 +143,18 @@ public struct LinearSignIn: Sendable {
     public var tokenClient: OAuthTokenClient
     /// Where the tokens go once the code is exchanged.
     public var grants: any LinearGrantSaving
+    public var appCallback: URL
 
-    public init(config: OAuthClientConfig, tokenClient: OAuthTokenClient, grants: any LinearGrantSaving) {
+    public init(
+        config: OAuthClientConfig,
+        tokenClient: OAuthTokenClient,
+        grants: any LinearGrantSaving,
+        appCallback: URL = LinearRedirect.appFallback
+    ) {
         self.config = config
         self.tokenClient = tokenClient
         self.grants = grants
+        self.appCallback = appCallback
     }
 
     /// Saves straight into one store, for a single account.
@@ -154,7 +164,7 @@ public struct LinearSignIn: Sendable {
 
     /// A new attempt with a fresh verifier and `state`.
     public func authorize() throws -> LinearAuthorization {
-        try LinearAuthorization(config: config)
+        try LinearAuthorization(config: config, appCallback: appCallback)
     }
 
     /// Checks the reply, exchanges its code and saves the tokens.

@@ -49,14 +49,21 @@ public struct KeychainTokenPersistence: TokenPersistence {
         try credentials.accounts(service: service)
     }
 
-    /// This account's tokens. The first call of a launch reads the combined
-    /// item; later ones come from memory.
+    /// This account's tokens in the combined item.
     public func load() throws -> OAuthTokens? {
         try credentials.read(service: service, account: account).map { try OAuthTokens(keychainData: $0) }
     }
 
     public func save(_ tokens: OAuthTokens) throws {
         try credentials.write(tokens.keychainData(), service: service, account: account)
+    }
+
+    var isSharedAcrossProcesses: Bool {
+        credentials.isSharedAcrossProcesses
+    }
+
+    func update(_ tokens: OAuthTokens?, replacing expected: OAuthTokens) throws -> OAuthTokens? {
+        try credentials.update(tokens, replacing: expected, service: service, account: account)
     }
 
     public func delete() throws {

@@ -110,6 +110,9 @@ public actor LinearWorkspaceGrants: LinearGrantSaving {
     @discardableResult
     public func restore() async throws -> [String] {
         let accounts = try vault.storedAccounts()
+        for id in ids where !accounts.contains(id) {
+            unregister(id)
+        }
         var firstError: (any Error)?
         for account in accounts where stores[account] == nil {
             let store = makeStore(vault.persistence(account: account))
