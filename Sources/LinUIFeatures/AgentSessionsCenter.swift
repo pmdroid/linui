@@ -61,15 +61,22 @@ public final class AgentSessionsCenter {
     public private(set) var isPanelVisible = false
 
     @ObservationIgnored public weak var presenter: (any AgentSessionsPanelPresenting)?
+    @ObservationIgnored private let loadsOverview: Bool
     @ObservationIgnored private let localRuns: AgentRunLog?
     @ObservationIgnored private let session: AuthSession
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
     @ObservationIgnored private var isStarted = false
 
-    public init(session: AuthSession, defaults: UserDefaults = .standard, localRuns: AgentRunLog? = nil) {
+    public init(
+        session: AuthSession,
+        defaults: UserDefaults = .standard,
+        localRuns: AgentRunLog? = nil,
+        loadsOverview: Bool = false
+    ) {
         self.session = session
         self.localRuns = localRuns
+        self.loadsOverview = loadsOverview
         self.defaults = defaults
         keepsPanelOnTop = defaults.object(forKey: Self.keepOnTopKey) as? Bool ?? true
     }
@@ -186,7 +193,8 @@ public final class AgentSessionsCenter {
             return LinearAgentSessionsStore(
                 fetcher: SampleLinearAgentSessions(),
                 replies: SampleCommentCreator(),
-                viewerID: SampleWorkspace.viewer.id
+                viewerID: SampleWorkspace.viewer.id,
+                loadsOverview: loadsOverview
             )
         case let .workspace(id):
             guard let workspace = session.workspaces.workspace(id) else {
@@ -199,7 +207,8 @@ public final class AgentSessionsCenter {
                 fetcher: LinearAgentSessionClient(transport: transport),
                 replies: LinearCommentClient(transport: transport),
                 cache: cache,
-                viewerID: session.account?.userID
+                viewerID: session.account?.userID,
+                loadsOverview: loadsOverview
             )
         }
     }

@@ -27,6 +27,7 @@ public final class LinearAgentSessionsStore {
     public private(set) var sessions: [LinearAgentSession] = []
     private var history: [LinearAgentSession] = []
     private var historyLoadedAt: Date?
+    private var overviewLoadedAt: Date?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var retryAt: Date?
     @ObservationIgnored private var loadingDetailIDs: Set<String> = []
@@ -44,6 +45,7 @@ public final class LinearAgentSessionsStore {
     /// The signed-in Linear user, for the Mine filter.
     public var viewerID: String?
 
+    @ObservationIgnored private let loadsOverview: Bool
     @ObservationIgnored private let fetcher: any LinearAgentSessionFetching
     @ObservationIgnored private let replies: (any CommentCreating)?
     @ObservationIgnored private let cache: any LinearAgentSessionCaching
@@ -60,6 +62,7 @@ public final class LinearAgentSessionsStore {
         replies: (any CommentCreating)?,
         cache: any LinearAgentSessionCaching = InMemoryLinearAgentSessionCache(),
         viewerID: String? = nil,
+        loadsOverview: Bool = false,
         clock: any PollClock = SystemPollClock()
     ) {
         self.fetcher = fetcher
@@ -67,6 +70,7 @@ public final class LinearAgentSessionsStore {
         self.cache = cache
         self.viewerID = viewerID
         self.clock = clock
+        self.loadsOverview = loadsOverview
     }
 
     /// Restores the cached list and starts polling. Calling it again restarts
@@ -270,10 +274,8 @@ public final class LinearAgentSessionsStore {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            let fresh = try await fetcher.fetchSessions(limit: Self.listLimit)
+            try await refreshSessions()
             try Task.checkCancellation()
-            history = LinearAgentSessionList.merged(fresh: sessions + history, limit: 200)
-            sessions = LinearAgentSessionList.merged(fresh: fresh, limit: Self.listLimit)
             lastRefreshedAt = clock.now
             errorMessage = nil
             await saveCache()
@@ -282,6 +284,25 @@ public final class LinearAgentSessionsStore {
         }
         if includeSelected, let selectedID {
             await refreshDetail(id: selectedID)
+        }
+    }
+
+    private func refreshSessions() async throws {
+        if loadsOverview {
+            let includeHistory = overviewLoadedAt.map { clock.now.timeIntervalSince($0) >= 300 } ?? true
+            let fresh = try await fetcher.fetchOverviewSessions(includeHistory: includeHistory)
+            try Task.checkCancellation()
+            if includeHistory {
+                overviewLoadedAt = clock.now
+                sessions = fresh
+            } else {
+                sessions = LinearAgentSessionList.merged(fresh: sessions + fresh, limit: Int.max)
+            }
+        } else {
+            let fresh = try await fetcher.fetchSessions(limit: Self.listLimit)
+            try Task.checkCancellation()
+            history = LinearAgentSessionList.merged(fresh: sessions + history, limit: 200)
+            sessions = LinearAgentSessionList.merged(fresh: fresh, limit: Self.listLimit)
         }
     }
 
@@ -377,7 +398,7 @@ public final class LinearAgentSessionsStore {
         restored = true
         if sessions.isEmpty, let cached = await cache.load() {
             history = cached
-            sessions = Array(cached.prefix(Self.listLimit))
+            sessions = loadsOverview ? cached : Array(cached.prefix(Self.listLimit))
         }
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 /// A session's status as a pill, worded like Linear's web app.
 struct AgentStatusPill: View {
     var status: LinearAgentSessionStatus
+    var activeTint = LinUITheme.tint(.purple)
 
     var body: some View {
         Text(status.title)
@@ -18,7 +19,7 @@ struct AgentStatusPill: View {
 
     var tint: Color {
         switch status {
-        case .active: LinUITheme.tint(.purple)
+        case .active: activeTint
         case .awaitingInput: LinUITheme.tint(.yellow)
         case .stopping: LinUITheme.tint(.orange)
         case .complete: LinUITheme.tint(.green)

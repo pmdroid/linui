@@ -24,6 +24,7 @@ public struct LinearAgentSession: Identifiable, Hashable, Sendable, Codable {
     public var externalLinks: [LinearAgentSessionLink]
     public var plan: [LinearAgentPlanStep]
     public var summary: String?
+    public var latestActivity: String?
     public var createdAt: Date
     public var updatedAt: Date
     public var startedAt: Date?
@@ -41,6 +42,7 @@ public struct LinearAgentSession: Identifiable, Hashable, Sendable, Codable {
         externalLinks: [LinearAgentSessionLink] = [],
         plan: [LinearAgentPlanStep] = [],
         summary: String? = nil,
+        latestActivity: String? = nil,
         createdAt: Date,
         updatedAt: Date,
         startedAt: Date? = nil,
@@ -57,6 +59,7 @@ public struct LinearAgentSession: Identifiable, Hashable, Sendable, Codable {
         self.externalLinks = externalLinks
         self.plan = plan
         self.summary = summary
+        self.latestActivity = latestActivity
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.startedAt = startedAt
@@ -131,11 +134,32 @@ public struct LinearAgentSessionIssue: Hashable, Sendable, Codable {
     public var title: String
     public var url: URL?
 
-    public init(id: String, identifier: String, title: String, url: URL? = nil) {
+    public var project: LinearAgentSessionProject?
+
+    public init(
+        id: String,
+        identifier: String,
+        title: String,
+        url: URL? = nil,
+        project: LinearAgentSessionProject? = nil
+    ) {
         self.id = id
         self.identifier = identifier
         self.title = title
         self.url = url
+        self.project = project
+    }
+}
+
+public struct LinearAgentSessionProject: Identifiable, Hashable, Sendable, Codable {
+    public var id: String
+    public var name: String
+    public var color: String?
+
+    public init(id: String, name: String, color: String? = nil) {
+        self.id = id
+        self.name = name
+        self.color = color
     }
 }
 
@@ -200,6 +224,20 @@ public struct LinearAgentActivity: Identifiable, Hashable, Sendable, Codable {
         case prompt(String)
         /// A content type this LinUI doesn't know yet.
         case unsupported(String)
+    }
+
+    public var preview: String? {
+        let text = switch content {
+        case let .thought(body), let .response(body), let .error(body), let .elicitation(body),
+             let .prompt(body):
+            body
+        case let .action(action, parameter, _):
+            "\(action) \(parameter)"
+        case .unsupported:
+            ""
+        }
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.isEmpty ? nil : String(line.prefix(240))
     }
 
     /// `AgentActivitySignal`: how the agent should read a prompt.

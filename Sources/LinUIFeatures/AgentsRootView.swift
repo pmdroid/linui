@@ -3,9 +3,11 @@
 
     public struct AgentsRootView: View {
         private let session: AuthSession
+        @State private var agents: AgentSessionsCenter
 
         public init(session: AuthSession) {
             self.session = session
+            _agents = State(initialValue: AgentSessionsCenter(session: session, loadsOverview: true))
         }
 
         public var body: some View {
@@ -22,7 +24,7 @@
                         signIn: { authenticate in
                             Task { await session.signIn(authenticate: authenticate) }
                         },
-                        browseSampleWorkspace: {}
+                        browseSampleWorkspace: { session.browseSampleWorkspace() }
                     )
                 case .signedIn, .sampleWorkspace:
                     VStack {
@@ -31,15 +33,21 @@
                                 .foregroundStyle(.orange)
                                 .padding()
                         }
-                        Spacer()
+                        if let store = agents.linear {
+                            AgentSessionsOverview(store: store)
+                                .id(ObjectIdentifier(store))
+                        } else {
+                            ProgressView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(minWidth: 880, maxWidth: .infinity)
                     .toolbar {
-                        ToolbarItem(placement: .automatic) {
+                        ToolbarItem(placement: .primaryAction) {
                             WorkspaceHeader(identity: session.sidebarIdentity)
                                 .environment(
                                     \.workspaceSwitcher,
-                                    WorkspaceSwitcher(session: session, showsSample: false)
+                                    WorkspaceSwitcher(session: session)
                                 )
                         }
                     }
@@ -47,6 +55,13 @@
                 }
             }
             .frame(minWidth: 420, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+            .onAppear {
+                agents.panelVisibilityChanged(true)
+                agents.start()
+            }
+            .onDisappear {
+                agents.panelVisibilityChanged(false)
+            }
             .onOpenURL { url in
                 _ = session.receiveSignInCallback(url)
             }

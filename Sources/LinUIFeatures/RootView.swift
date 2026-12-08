@@ -172,13 +172,11 @@ struct WelcomeView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!canSignIn)
-                if !showsAgents {
-                    Button("Browse the sample workspace") {
-                        browseSampleWorkspace()
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(isSigningIn)
+                Button("Browse the sample workspace") {
+                    browseSampleWorkspace()
                 }
+                .buttonStyle(.borderless)
+                .disabled(isSigningIn)
             }
             .padding(.top, 8)
             Text("LinUI opens Linear in your browser to ask for access. It never sees your Linear password.")
