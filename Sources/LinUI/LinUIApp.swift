@@ -5,6 +5,10 @@ import LinUICore
 import LinUIFeatures
 import SwiftUI
 
+#if os(macOS)
+    import LinUIWindowSupport
+#endif
+
 /// The app on every platform. SwiftPM builds it as the macOS executable; the
 /// Xcode project from `iOS/project.yml` builds it for iPhone and iPad.
 /// AppKit pieces (menu bar, Dock, activation) are in `MacAppSupport.swift`,
@@ -13,6 +17,7 @@ import SwiftUI
 struct LinUIApp: App {
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+        @State private var windowSwitch = AppWindowSwitch(current: .inbox)
     #endif
     /// Linear agent sessions for the Agent sessions panel (⌥⌘A), the
     /// toolbar indicator, the menu bar and the issue chip.
@@ -57,7 +62,15 @@ struct LinUIApp: App {
         // the window, so they keep running after the window closes, and an iOS
         // background refresh launch has an inbox to poll.
         let inbox = AppInbox(session: session, notifier: notifier, githubConnection: github)
-        let agentSessions = AgentSessionsCenter(session: session, localRuns: inbox.agentRuns)
+        #if os(macOS)
+            let agentSessions = AgentSessionsCenter(
+                session: session,
+                localRuns: inbox.agentRuns,
+                loadsOverview: true
+            )
+        #else
+            let agentSessions = AgentSessionsCenter(session: session, localRuns: inbox.agentRuns)
+        #endif
         agentSessions.start()
         _agentSessions = State(initialValue: agentSessions)
         inbox.start()
@@ -84,12 +97,17 @@ struct LinUIApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("LinUI") {
             RootView(inbox: inbox)
                 .environment(agentSessions)
                 .environment(github)
                 .environment(notifier)
             #if os(macOS)
+                .modifier(InboxWindowSwitchChrome(
+                    windowSwitch: windowSwitch,
+                    inbox: inbox,
+                    agents: agentSessions
+                ))
                 .environment(liveWindows)
                 .environment(liveFrames)
                 .linkOpener(linkOpener)
@@ -105,6 +123,7 @@ struct LinUIApp: App {
             #endif
         }
         #if os(macOS)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(after: .appSettings) {
@@ -113,6 +132,7 @@ struct LinUIApp: App {
                 }
                 .disabled(!inbox.session.canSignOut)
             }
+            AppWindowSwitchCommands(windowSwitch)
             InboxCommands()
             InboxActionCommands()
             AgentSessionsCommands(center: agentSessions)

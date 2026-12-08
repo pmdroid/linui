@@ -52,6 +52,7 @@ public final class LinearAgentSessionsStore {
     @ObservationIgnored private let clock: any PollClock
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var restored = false
+    @ObservationIgnored private var isAppActive = false
     /// The last refresh's error, for the rate-limit backoff.
     @ObservationIgnored private var lastError: (any Error)?
 
@@ -87,6 +88,10 @@ public final class LinearAgentSessionsStore {
 
     public var runningCount: Int {
         LinearAgentSessionList.runningCount(sessions)
+    }
+
+    public var awaitingInputCount: Int {
+        LinearAgentSessionList.awaitingInputCount(sessions, viewerID: viewerID)
     }
 
     public var selectedSession: LinearAgentSession? {
@@ -342,43 +347,6 @@ public final class LinearAgentSessionsStore {
         }
     }
 
-    /// When to poll next: the adaptive interval, or later during a
-    /// rate-limit backoff.
-    func nextDelay(after error: (any Error)?) -> Duration {
-        let interval = LinearAgentSessionPolling.interval(
-            panelVisible: isPanelVisible,
-            anyRunning: runningCount > 0
-        )
-        if let limited = error as? RateLimitedError, let retryAfter = limited.retryAfter {
-            return max(interval, .seconds(retryAfter))
-        }
-        return interval
-    }
-
-    private func restartPolling() {
-        pollTask?.cancel()
-        let clock = clock
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let delay = await self?.pollOnce() else {
-                    return
-                }
-                do {
-                    try await clock.sleep(until: clock.now.addingTimeInterval(delay))
-                } catch {
-                    return
-                }
-            }
-        }
-    }
-
-    /// One refresh; returns the seconds until the next.
-    private func pollOnce() async -> TimeInterval {
-        await refresh(includeSelected: isPanelVisible)
-        let interval = Double(nextDelay(after: lastError).components.seconds)
-        return max(interval, retryAt?.timeIntervalSince(clock.now) ?? 0)
-    }
-
     private func record(_ error: any Error) {
         // A cancelled request is a restarted poll, not a failure.
         if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
@@ -410,5 +378,53 @@ public final class LinearAgentSessionsStore {
             return described
         }
         return error.localizedDescription
+    }
+}
+
+extension LinearAgentSessionsStore {
+    public func setAppActive(_ active: Bool) {
+        guard isAppActive != active else { return }
+        isAppActive = active
+        if pollTask != nil, !isPanelVisible {
+            restartPolling()
+        }
+    }
+
+    /// When to poll next: the adaptive interval, or later during a
+    /// rate-limit backoff.
+    func nextDelay(after error: (any Error)?) -> Duration {
+        let interval: Duration = if isAppActive, !isPanelVisible {
+            .seconds(20)
+        } else {
+            LinearAgentSessionPolling.interval(panelVisible: isPanelVisible, anyRunning: runningCount > 0)
+        }
+        if let limited = error as? RateLimitedError, let retryAfter = limited.retryAfter {
+            return max(interval, .seconds(retryAfter))
+        }
+        return interval
+    }
+
+    private func restartPolling() {
+        pollTask?.cancel()
+        let clock = clock
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let delay = await self?.pollOnce() else {
+                    return
+                }
+                do {
+                    try await clock.sleep(until: clock.now.addingTimeInterval(delay))
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    /// One refresh; returns the seconds until the next.
+    private func pollOnce() async -> TimeInterval {
+        await refresh(includeSelected: isPanelVisible)
+        let interval = Double(nextDelay(after: lastError).components.seconds)
+        return max(interval, retryAt?.timeIntervalSince(clock.now) ?? 0)
     }
 }

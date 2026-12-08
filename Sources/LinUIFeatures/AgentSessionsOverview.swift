@@ -4,8 +4,8 @@
 
     struct AgentSessionsOverview: View {
         var store: LinearAgentSessionsStore
+        var grouping: LinearAgentSessionGrouping
         var openIssue: (LinearAgentSession) -> Void
-        @State private var grouping = LinearAgentSessionGrouping.project
         @State private var selection: Filter? = .view(.all)
         @State private var query = ""
 
@@ -64,18 +64,6 @@
                 }
             }
             .searchable(text: $query, placement: .toolbar, prompt: "Search sessions…")
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Picker("Group sessions", selection: $grouping) {
-                        ForEach(LinearAgentSessionGrouping.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                }
-            }
         }
 
         private func counts(in sessions: [LinearAgentSession], today: Date) -> [LinearAgentSessionView: Int] {

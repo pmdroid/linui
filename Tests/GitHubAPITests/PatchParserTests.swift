@@ -90,8 +90,9 @@ struct PatchParserTests {
     }
 
     @Test func keepsMultibyteTextIntact() throws {
-        let hunk = try #require(PatchParser.parse("@@ -1 +1 @@\n-Grüße 👋\n+\u{301}accent").first)
-        #expect(hunk.lines.map(\.text) == ["Grüße 👋", "\u{301}accent"])
+        let patch = "@@ -1,2 +1,2 @@\n-Grüße 👋\n+\u{301}accent\n \u{FEFF}text"
+        let hunk = try #require(PatchParser.parse(patch).first)
+        #expect(hunk.lines.map(\.text) == ["Grüße 👋", "\u{301}accent", "\u{FEFF}text"])
     }
 
     @Test func malformedHeaderSkipsItsLines() {

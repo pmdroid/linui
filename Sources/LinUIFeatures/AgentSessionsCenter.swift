@@ -67,6 +67,7 @@ public final class AgentSessionsCenter {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var followedScope: AuthSession.InboxScope?
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var isAppActive = false
 
     public init(
         session: AuthSession,
@@ -93,6 +94,11 @@ public final class AgentSessionsCenter {
 
     public var runningCount: Int {
         linearRunningCount + localRunningCount
+    }
+
+    public func setAppActive(_ active: Bool) {
+        isAppActive = active
+        linear?.setAppActive(active)
     }
 
     var linearRunningCount: Int {
@@ -151,6 +157,7 @@ public final class AgentSessionsCenter {
         followedScope = scope
         linear?.stop()
         linear = makeStore(for: scope)
+        linear?.setAppActive(isAppActive)
         linear?.setPanelVisible(isPanelVisible && tab == .linear)
         linear?.start()
     }

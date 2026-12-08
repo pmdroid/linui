@@ -164,15 +164,17 @@ public enum PatchParser {
     }
 
     public static func parse(_ patch: String) -> [PatchHunk] {
+        var patch = patch
         var builder = HunkBuilder()
-        var lines = patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-        // A patch that ends with a newline leaves one empty piece, which is
-        // not a line.
-        if lines.last?.isEmpty == true {
-            lines.removeLast()
-        }
-        for rawLine in lines {
-            builder.consume(rawLine)
+        patch.withUTF8 { bytes in
+            var start = bytes.startIndex
+            for end in bytes.indices where bytes[end] == UInt8(ascii: "\n") {
+                builder.consume(bytes[start ..< end])
+                start = end + 1
+            }
+            if start < bytes.endIndex {
+                builder.consume(bytes[start...])
+            }
         }
         return builder.finish()
     }
@@ -219,7 +221,7 @@ private struct HunkBuilder {
     private var newLine = 0
     private var lineID = 0
 
-    mutating func consume(_ raw: Substring.UTF8View) {
+    mutating func consume(_ raw: Slice<UnsafeBufferPointer<UInt8>>) {
         guard let first = raw.first else {
             // A blank line inside a hunk is a context line whose leading
             // space was trimmed. Past the header's line counts it is padding.
@@ -228,23 +230,20 @@ private struct HunkBuilder {
             }
             return
         }
-        if raw.starts(with: "@@ ".utf8) {
-            startHunk(String(Substring(raw)))
+        if first == UInt8(ascii: "@"), raw.starts(with: "@@ ".utf8) {
+            startHunk(Self.text(in: raw))
             return
         }
         guard current != nil else {
             return
         }
-        // Lines are split at "\n" and the marker is one ASCII byte, so both
-        // cuts fall on character boundaries.
-        let text = Self.dropCarriageReturn(String(Substring(raw.dropFirst())))
         switch first {
         case UInt8(ascii: " "):
-            append(.context, text: text)
+            append(.context, text: Self.text(in: raw.dropFirst()))
         case UInt8(ascii: "+"):
-            append(.addition, text: text)
+            append(.addition, text: Self.text(in: raw.dropFirst()))
         case UInt8(ascii: "-"):
-            append(.deletion, text: text)
+            append(.deletion, text: Self.text(in: raw.dropFirst()))
         case UInt8(ascii: "\\"):
             markNoNewline()
         default:
@@ -272,7 +271,7 @@ private struct HunkBuilder {
         }
         current = PatchHunk(
             id: hunks.count,
-            header: Self.dropCarriageReturn(line),
+            header: line,
             oldStart: ranges.old.start,
             oldCount: ranges.old.count,
             newStart: ranges.new.start,
@@ -317,7 +316,10 @@ private struct HunkBuilder {
         current?.lines[last].noNewlineAtEnd = true
     }
 
-    private static func dropCarriageReturn(_ text: String) -> String {
-        text.hasSuffix("\r") ? String(text.dropLast()) : text
+    private static func text(in bytes: Slice<UnsafeBufferPointer<UInt8>>) -> String {
+        let line = bytes.last == UInt8(ascii: "\r") ? bytes.dropLast() : bytes
+        // Foundation's UTF-8 conversion strips a leading BOM from the source line.
+        // swiftlint:disable:next optional_data_string_conversion
+        return String(decoding: line, as: UTF8.self)
     }
 }
