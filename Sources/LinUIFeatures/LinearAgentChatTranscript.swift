@@ -24,7 +24,13 @@ struct LinearAgentChatTranscript<Header: View>: View {
                     header()
                         .padding(.bottom, 8)
                     if detail == nil, rows.isEmpty {
-                        ProgressView("Loading session activity…").controlSize(.small)
+                        if let error = store.errorMessage {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .foregroundStyle(LinUITheme.warning)
+                        } else {
+                            ProgressView("Loading session activity…").controlSize(.small)
+                        }
                     } else if rows.isEmpty {
                         Text("No activity yet.").font(.callout).foregroundStyle(.secondary)
                     }

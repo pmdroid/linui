@@ -11,6 +11,7 @@ public struct RootView: View {
     @Environment(GitHubConnection.self) private var github: GitHubConnection?
     /// iOS has no Settings window; the sidebar's gear opens this sheet.
     @State private var showsSettings = false
+    @State private var pendingDeepLink: URL?
 
     /// - Parameter inbox: owns the session, the polled inbox and its
     ///   controller. Start it at launch with `AppInbox.start()`; this view
@@ -35,6 +36,7 @@ public struct RootView: View {
                         .id(ObjectIdentifier(sync))
                         .environment(\.workspaceSwitcher, WorkspaceSwitcher(session: inbox.session))
                         .environment(inbox)
+                        .environment(\.inboxDeepLink, deepLink)
                 } else {
                     loading
                 }
@@ -47,18 +49,22 @@ public struct RootView: View {
         // Notification and menu bar links (linui://inbox/<id>) go to the open
         // window instead of opening a second one. MainWindow selects the row.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        .onOpenURL(perform: receive)
+        .onChange(of: inbox.session.state) {
+            selectIssueWorkspace()
+        }
         #if os(iOS)
-            .onOpenSettings { showsSettings = true }
-            .sheet(isPresented: $showsSettings) {
-                SettingsView(session: inbox.session)
-                    .environment(inbox)
-                    .preferredAppearance()
+        .onOpenSettings { showsSettings = true }
+        .sheet(isPresented: $showsSettings) {
+            SettingsView(session: inbox.session)
+                .environment(inbox)
+                .preferredAppearance()
+        }
+        .onChange(of: inbox.session.state) { (_: AuthSession.State, state: AuthSession.State) in
+            if state == .signedOut {
+                showsSettings = false
             }
-            .onChange(of: inbox.session.state) { (_: AuthSession.State, state: AuthSession.State) in
-                if state == .signedOut {
-                    showsSettings = false
-                }
-            }
+        }
         #endif
     }
 
@@ -75,11 +81,50 @@ public struct RootView: View {
                 session.browseSampleWorkspace()
             }
         )
-        // The callback page forwards to com.pmdroid.linui://oauth/callback
-        // when the sign-in window didn't capture the https redirect.
-        .onOpenURL { (url: URL) in
-            _ = session.receiveSignInCallback(url)
+    }
+
+    private func receive(_ url: URL) {
+        if case .item? = InboxDeepLink.target(from: url) {
+            pendingDeepLink = url
+        } else if IssueDeepLink(url: url) != nil {
+            pendingDeepLink = url
+            selectIssueWorkspace()
+        } else {
+            _ = inbox.session.receiveSignInCallback(url)
         }
+    }
+
+    private func selectIssueWorkspace() {
+        let session = inbox.session
+        guard session.state != .restoring,
+              let pendingDeepLink,
+              let workspaceID = IssueDeepLink(url: pendingDeepLink)?.workspaceID
+        else { return }
+        if workspaceID == LinearAccount.sample.workspaceID {
+            if session.state != .sampleWorkspace {
+                session.browseSampleWorkspace()
+            }
+        } else if session.inboxScope != .workspace(workspaceID) {
+            session.select(workspaceID: workspaceID)
+        }
+    }
+
+    private var deepLink: Binding<URL?> {
+        Binding {
+            let session = inbox.session
+            // Wait for AppInbox to install the new workspace's store.
+            let installed: AuthSession.InboxScope = inbox.workspace.map { .workspace($0.id) } ?? .sample
+            guard installed == session.inboxScope, let pendingDeepLink else { return nil }
+            if let workspaceID = IssueDeepLink(url: pendingDeepLink)?.workspaceID {
+                if workspaceID == LinearAccount.sample.workspaceID, installed != .sample {
+                    return nil
+                }
+                if session.workspaces.workspace(workspaceID) != nil, installed != .workspace(workspaceID) {
+                    return nil
+                }
+            }
+            return pendingDeepLink
+        } set: { pendingDeepLink = $0 }
     }
 
     private var loading: some View {

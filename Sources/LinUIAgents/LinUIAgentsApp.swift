@@ -1,3 +1,4 @@
+import AppKit
 import LinearAPI
 import LinUIFeatures
 import SwiftUI
@@ -17,8 +18,23 @@ struct LinUIAgentsApp: App {
 
     var body: some Scene {
         Window("LinUI Agents", id: "agents") {
-            AgentsRootView(session: session)
+            AgentsRootView(session: session, openIssue: Self.openIssue)
         }
         .defaultSize(width: 1180, height: 720)
+    }
+
+    private static func openIssue(_ url: URL, fallback: URL?) {
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: AppIdentity.bundleID) else {
+            if let fallback {
+                _ = workspace.open(fallback)
+            }
+            return
+        }
+        workspace.open([url], withApplicationAt: app, configuration: .init()) { _, error in
+            if error != nil, let fallback {
+                _ = NSWorkspace.shared.open(fallback)
+            }
+        }
     }
 }

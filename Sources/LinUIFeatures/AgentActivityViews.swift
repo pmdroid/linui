@@ -127,12 +127,19 @@ struct AgentQuestionBox: View {
 /// The plan the agent published, as a checklist.
 struct AgentPlanView: View {
     var steps: [LinearAgentPlanStep]
+    var showsCard = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("PLAN")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(LinUITheme.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            if steps.isEmpty {
+                Text("No plan yet")
+                    .font(.callout)
+                    .foregroundStyle(LinUITheme.secondaryText)
+            }
             ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: symbol(for: step.status))
@@ -145,14 +152,16 @@ struct AgentPlanView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(showsCard ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(LinUITheme.card)
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(LinUITheme.hairline))
-        )
+        .background {
+            if showsCard {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinUITheme.card)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(LinUITheme.hairline))
+            }
+        }
     }
 
     private func symbol(for status: LinearAgentPlanStep.Status) -> String {

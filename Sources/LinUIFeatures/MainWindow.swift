@@ -33,6 +33,7 @@ public struct MainWindow: View {
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @Environment(\.openURL) var openURL
+    @Environment(\.inboxDeepLink) var inboxDeepLink
     @AppStorage(InboxPreferences.autoMarkReadKey)
     private var autoMarkRead = InboxPreferences.autoMarkReadDefault
 
@@ -49,11 +50,11 @@ public struct MainWindow: View {
     let workspaceID: String
     @State private var customSnooze: CustomSnoozeRequest?
     /// A notification's row that is not loaded yet; selected once a poll brings it.
-    @State private var pendingReveal: InboxItem.ID?
-    @State private var notificationOpenCount = 0
+    @State var pendingReveal: InboxItem.ID?
+    @State var notificationOpenCount = 0
     /// Set while a bucket change made by `reveal(_:)` is applied, so the bucket
     /// change keeps that row selected instead of the bucket's first row.
-    @State private var revealedID: InboxItem.ID?
+    @State var revealedID: InboxItem.ID?
     @State var reviewTab: ReviewTab = .reviewRequested
     @State var reviewRowID: ReviewRow.ID?
     /// Seen marks for the sample pull requests, which have no `reviewSync`.
@@ -260,49 +261,6 @@ public struct MainWindow: View {
                 }
                 Task { openMutedReview(newID) }
             }
-    }
-
-    /// Opens the row a `linui://inbox/<id>` link points at: a notification
-    /// banner or a click in the menu bar popover. `AppInbox` feeds polls to
-    /// the controller and to local notifications.
-    private func deepLinks(_ content: some View) -> some View {
-        content
-            .onChange(of: controller.outline) { (_: InboxOutline, _: InboxOutline) in
-                if let pending: InboxItem.ID = pendingReveal {
-                    reveal(pending)
-                }
-            }
-            .onOpenURL { (url: URL) in
-                if case let .item(id)? = InboxDeepLink.target(from: url) {
-                    reveal(id)
-                }
-            }
-    }
-
-    /// Selects a notification's row in its own bucket. A row the window has
-    /// not loaded yet, as when the banner click opened the window, waits for a poll.
-    private func reveal(_ id: InboxItem.ID) {
-        guard var bucket: InboxBucketID = controller.outline.bucketID(containing: id) else {
-            pendingReveal = id
-            return
-        }
-        // The Reviews bucket lists GitHub pull requests, not Linear rows, so a
-        // pull-request notification opens in All.
-        if bucket == .reviews {
-            bucket = .all
-        }
-        pendingReveal = nil
-        if bucket != bucketID {
-            revealedID = id
-            bucketID = bucket
-        }
-        if grouping != .none, let section = inboxSections(bucket).first(where: { section in
-            section.rows.contains { $0.id == id }
-        }) {
-            sectionExpansion(section.id).wrappedValue = true
-        }
-        notificationOpenCount += 1
-        itemID = id
     }
 
     /// True while the split view is collapsed into a stack (iPhone).

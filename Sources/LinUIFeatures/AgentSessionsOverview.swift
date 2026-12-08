@@ -4,6 +4,7 @@
 
     struct AgentSessionsOverview: View {
         var store: LinearAgentSessionsStore
+        var openIssue: (LinearAgentSession) -> Void
         @State private var grouping = LinearAgentSessionGrouping.project
         @State private var selection: Filter? = .view(.all)
         @State private var query = ""
@@ -30,24 +31,39 @@
                 let projects = LinearAgentSessionGrouping.project.groups(in: sessions)
                 let agents = LinearAgentSessionGrouping.agent.groups(in: sessions)
                 let counts = counts(in: sessions, today: context.date)
-                NavigationSplitView {
-                    sidebar(counts: counts, projects: projects, agents: agents)
-                        .navigationSplitViewColumnWidth(min: 170, ideal: 210, max: 260)
-                } detail: {
-                    overview(
-                        counts: counts,
-                        groups: visibleGroups(in: sessions, today: context.date),
-                        now: context.date
-                    )
+                let groups = visibleGroups(in: sessions, today: context.date)
+                Group {
+                    if let session = store.selectedSession {
+                        HSplitView {
+                            sessionList(groups: groups, now: context.date, compact: true)
+                                .frame(minWidth: 200, idealWidth: 290, maxWidth: 380)
+                            AgentSessionOverviewDetail(
+                                store: store,
+                                session: session,
+                                now: context.date,
+                                close: { store.select(nil) },
+                                openIssue: { openIssue(session) }
+                            )
+                            .id(session.id)
+                            .frame(minWidth: 616)
+                        }
+                    } else {
+                        NavigationSplitView {
+                            sidebar(counts: counts, projects: projects, agents: agents)
+                                .navigationSplitViewColumnWidth(min: 170, ideal: 210, max: 260)
+                        } detail: {
+                            overview(counts: counts, groups: groups, now: context.date)
+                        }
+                        .navigationSplitViewStyle(.balanced)
+                    }
                 }
-                .navigationSplitViewStyle(.balanced)
-                .searchable(text: $query, placement: .toolbar, prompt: "Search sessions…")
                 .onChange(of: projects.map(\.id) + agents.map(\.id)) { _, keys in
                     if case let .group(key) = selection, !keys.contains(key) {
                         selection = .view(.all)
                     }
                 }
             }
+            .searchable(text: $query, placement: .toolbar, prompt: "Search sessions…")
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Picker("Group sessions", selection: $grouping) {
@@ -145,23 +161,34 @@
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 22)
                 }
-                if groups.isEmpty {
-                    emptyState
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 20) {
-                            ForEach(groups) { group in
-                                section(group, now: now)
-                            }
-                        }
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 20)
-                    }
-                }
+                sessionList(groups: groups, now: now)
             }
             .padding(.top, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(LinUITheme.list)
+        }
+
+        @ViewBuilder
+        private func sessionList(
+            groups: [LinearAgentSessionGrouping.Group],
+            now: Date,
+            compact: Bool = false
+        ) -> some View {
+            if groups.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: compact ? 12 : 20) {
+                        ForEach(groups) { group in
+                            section(group, now: now, compact: compact)
+                        }
+                    }
+                    .padding(.horizontal, compact ? 12 : 22)
+                    .padding(.top, compact ? 16 : 0)
+                    .padding(.bottom, 20)
+                }
+                .background(LinUITheme.list)
+            }
         }
 
         private var emptyState: some View {
@@ -194,7 +221,11 @@
             .accessibilityElement(children: .combine)
         }
 
-        private func section(_ group: LinearAgentSessionGrouping.Group, now: Date) -> some View {
+        private func section(
+            _ group: LinearAgentSessionGrouping.Group,
+            now: Date,
+            compact: Bool
+        ) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     if case .project = group.id {
@@ -206,14 +237,23 @@
                     Text(group.title)
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Text(groupSummary(group, now: now))
-                        .font(.caption)
-                        .foregroundStyle(LinUITheme.secondaryText)
+                    if !compact {
+                        Text(groupSummary(group, now: now))
+                            .font(.caption)
+                            .foregroundStyle(LinUITheme.secondaryText)
+                    }
                 }
                 .padding(.bottom, 7)
                 ForEach(group.sessions) { session in
                     Divider().overlay(LinUITheme.hairline)
-                    AgentSessionOverviewRow(session: session, now: now)
+                    AgentSessionOverviewRow(
+                        session: session,
+                        now: now,
+                        compact: compact,
+                        isSelected: session.id == store.selectedID
+                    ) {
+                        store.select(session.id)
+                    }
                 }
             }
         }
@@ -245,28 +285,68 @@
         var session: LinearAgentSession
         var now: Date
 
+        var compact: Bool
+        var isSelected: Bool
+        var select: () -> Void
+
         var body: some View {
             HStack(spacing: 10) {
-                Text(session.issue?.identifier ?? "—")
-                    .font(.callout.monospaced())
-                    .foregroundStyle(LinUITheme.secondaryText)
-                    .lineLimit(1)
-                    .frame(width: 86, alignment: .leading)
-                AgentStatusPill(status: session.issueStatus, activeTint: LinUITheme.tint(.blue))
-                    .frame(width: 96, alignment: .leading)
+                Button(action: select) {
+                    Group {
+                        if compact {
+                            compactRow
+                        } else {
+                            overviewRow
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                if !compact {
+                    pullRequests
+                        .frame(width: 76, alignment: .leading)
+                    Text(RelativeTime.string(from: session.updatedAt, now: now))
+                        .monospacedDigit()
+                        .help(session.updatedAt.formatted())
+                        .frame(width: 54, alignment: .trailing)
+                        .foregroundStyle(LinUITheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 47)
+            .background(isSelected ? LinUITheme.selectedFill : Color.clear)
+        }
+
+        private var compactRow: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    issueIdentifier
+                    Spacer(minLength: 4)
+                    status
+                }
+                title
+            }
+        }
+
+        private var overviewRow: some View {
+            HStack(spacing: 10) {
+                issueIdentifier.frame(width: 86, alignment: .leading)
+                status.frame(width: 96, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.subtitle ?? "Session without an issue")
-                        .help(session.subtitle ?? "Session without an issue")
+                    title
                     if let activity = session.latestActivity ?? session.plan
                         .first(where: { $0.status == .inProgress })?.content
                     {
                         Text(activity)
                             .font(.callout)
                             .foregroundStyle(LinUITheme.secondaryText)
+                            .lineLimit(1)
                             .help(activity)
                     }
                 }
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
                     AvatarView(person: session.agent, size: 18)
@@ -276,16 +356,25 @@
                         .help(session.agent.displayName)
                 }
                 .frame(width: 104, alignment: .leading)
-                pullRequests
-                    .frame(width: 76, alignment: .leading)
-                Text(RelativeTime.string(from: session.updatedAt, now: now))
-                    .monospacedDigit()
-                    .help(session.updatedAt.formatted())
-                    .frame(width: 54, alignment: .trailing)
-                    .foregroundStyle(LinUITheme.secondaryText)
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 47)
+        }
+
+        private var issueIdentifier: some View {
+            Text(session.issue?.identifier ?? "—")
+                .font(.callout.monospaced())
+                .foregroundStyle(LinUITheme.secondaryText)
+                .lineLimit(1)
+        }
+
+        private var status: some View {
+            AgentStatusPill(status: session.issueStatus, activeTint: LinUITheme.tint(.blue))
+        }
+
+        private var title: some View {
+            let title = session.subtitle ?? "Session without an issue"
+            return Text(title)
+                .lineLimit(1)
+                .help(title)
         }
 
         @ViewBuilder
