@@ -256,10 +256,7 @@ public actor TokenStore {
                 return tokens
             } catch let error as OAuthTokenError {
                 if case .rejected = error {
-                    guard startedIn == generation else {
-                        throw TokenStoreError.signedOut
-                    }
-                    return try recoverRejectedRefresh()
+                    return try recoverRejectedRefresh(startedIn: startedIn)
                 }
                 guard attempt < refreshRetries else {
                     throw error
@@ -279,7 +276,10 @@ public actor TokenStore {
         }
     }
 
-    private func recoverRejectedRefresh() throws -> OAuthTokens {
+    private func recoverRejectedRefresh(startedIn: Int) throws -> OAuthTokens {
+        guard startedIn == generation else {
+            throw TokenStoreError.signedOut
+        }
         if let sharedPersistence, let savedTokens {
             if let replacement = try sharedPersistence.update(nil, replacing: savedTokens) {
                 tokens = replacement
