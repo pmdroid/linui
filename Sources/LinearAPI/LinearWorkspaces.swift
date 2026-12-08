@@ -96,9 +96,7 @@ public final class LinearWorkspaces {
         do {
             ids = try await grants.restore()
         } catch {
-            if workspaces.isEmpty {
-                caches?.removeCaches(keeping: [])
-            }
+            caches?.removeCaches(keeping: [])
             throw error
         }
         let saved = LinearWorkspaceDirectory.load(from: defaults)
@@ -109,10 +107,6 @@ public final class LinearWorkspaces {
             guard let store = await grants.store(for: id) else {
                 continue
             }
-            if let existing = workspace(id), existing.tokenStore === store {
-                restored.append(existing)
-                continue
-            }
             let account = saved.entries.first { $0.id == id }?.account
             restored.append(Workspace(
                 id: id,
@@ -121,15 +115,11 @@ public final class LinearWorkspaces {
                 account: account
             ))
         }
-        let removed = workspaces.filter { old in !restored.contains { $0.id == old.id } }
         workspaces = restored
         let kept = restored.map(\.id)
         selectedID = saved.selectedID.flatMap { kept.contains($0) ? $0 : nil } ?? kept.first
         caches?.removeCaches(keeping: kept)
         save()
-        for workspace in removed {
-            await workspace.cache?.wipe()
-        }
         if workspace(LinearWorkspaceGrants.legacyID) != nil {
             await loadAccount(LinearWorkspaceGrants.legacyID)
         }
@@ -137,8 +127,8 @@ public final class LinearWorkspaces {
     }
 
     /// Loads the account of every workspace, one after another.
-    public func loadAccounts(onlyMissing: Bool = false) async {
-        for id in workspaces.filter({ !onlyMissing || $0.account == nil }).map(\.id) {
+    public func loadAccounts() async {
+        for id in workspaces.map(\.id) {
             await loadAccount(id)
         }
     }

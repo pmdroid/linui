@@ -48,7 +48,6 @@ public final class AuthSession {
     @ObservationIgnored private let signInFlow: LinearSignInFlow?
     @ObservationIgnored private let localData: LocalAccountData
     @ObservationIgnored private let defaults: UserDefaults
-    private var isReloadingWorkspaces = false
 
     /// - Parameters:
     ///   - workspaces: the signed-in workspaces, their tokens and caches.
@@ -179,26 +178,6 @@ public final class AuthSession {
         }
     }
 
-    #if os(macOS)
-        /// Refreshes the list on activation in case the other app changed it.
-        public func reloadWorkspaces() async {
-            guard state != .restoring, !isReloadingWorkspaces, !isSigningIn, !isSigningOut else {
-                return
-            }
-            isReloadingWorkspaces = true
-            defer { isReloadingWorkspaces = false }
-            guard let restored = try? await workspaces.restore() else {
-                return
-            }
-            if state != .sampleWorkspace {
-                state = restored ? .signedIn : .signedOut
-            }
-            if restored {
-                await workspaces.loadAccounts(onlyMissing: true)
-            }
-        }
-    #endif
-
     /// Linear refused one workspace's refresh token. The other workspaces
     /// stay signed in; without any, the app returns to the welcome screen.
     private func sessionEnded(_ ended: LinearWorkspaces.Workspace) async {
@@ -234,7 +213,7 @@ public final class AuthSession {
     /// Whether a Linear sign-in can start: from the welcome screen, or to
     /// add another workspace.
     public var canSignIn: Bool {
-        signInFlow != nil && state != .restoring && !isSigningIn && !isSigningOut && !isReloadingWorkspaces
+        signInFlow != nil && state != .restoring && !isSigningIn && !isSigningOut
     }
 
     /// Signs in with Linear: `authenticate` opens the authorize URL in the

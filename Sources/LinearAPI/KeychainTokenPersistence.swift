@@ -62,6 +62,11 @@ public struct KeychainTokenPersistence: TokenPersistence {
         credentials.isSharedAcrossProcesses
     }
 
+    func loadLatest() throws -> OAuthTokens? {
+        try credentials.readLatest(service: service, account: account)
+            .map { try OAuthTokens(keychainData: $0) }
+    }
+
     func update(_ tokens: OAuthTokens?, replacing expected: OAuthTokens) throws -> OAuthTokens? {
         try credentials.update(tokens, replacing: expected, service: service, account: account)
     }

@@ -13,9 +13,17 @@
                 switch session.state {
                 case .restoring:
                     ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .signedOut:
-                    SessionWelcomeView(session: session, showsAgents: true)
+                    WelcomeView(
+                        notice: session.notice,
+                        isSigningIn: session.isSigningIn,
+                        canSignIn: session.canSignIn,
+                        showsAgents: true,
+                        signIn: { authenticate in
+                            Task { await session.signIn(authenticate: authenticate) }
+                        },
+                        browseSampleWorkspace: {}
+                    )
                 case .signedIn, .sampleWorkspace:
                     VStack {
                         if let notice = session.accountsNotice {
@@ -36,12 +44,12 @@
                         }
                     }
                     .keychainSaveBanner(session: session, github: nil)
-                    .onOpenURL { url in
-                        _ = session.receiveSignInCallback(url)
-                    }
                 }
             }
-            .frame(minWidth: 420, minHeight: 320)
+            .frame(minWidth: 420, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+            .onOpenURL { url in
+                _ = session.receiveSignInCallback(url)
+            }
             .background(LinUITheme.window)
         }
     }

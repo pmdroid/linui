@@ -173,7 +173,7 @@ public actor TokenStore {
     /// whether the server confirmed the revoke.
     @discardableResult
     public func signOut() async -> Bool {
-        let latest = try? sharedPersistence?.load()
+        let latest = try? sharedPersistence?.loadLatest()
         guard let current = latest ?? tokens else {
             clearLocalState(reason: .userRequested)
             return true
@@ -210,7 +210,7 @@ public actor TokenStore {
             throw TokenStoreError.signedOut
         }
         if let sharedPersistence, saveStatus == .saved {
-            guard let latest = try sharedPersistence.load() else {
+            guard let latest = try sharedPersistence.loadLatest() else {
                 clearLocalState(reason: .refreshRejected, deletePersisted: false)
                 throw TokenStoreError.signedOut
             }

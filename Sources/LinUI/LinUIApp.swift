@@ -90,11 +90,6 @@ struct LinUIApp: App {
                 .environment(github)
                 .environment(notifier)
             #if os(macOS)
-                .task(id: scenePhase) {
-                    if scenePhase == .active {
-                        await inbox.session.reloadWorkspaces()
-                    }
-                }
                 .environment(liveWindows)
                 .environment(liveFrames)
                 .linkOpener(linkOpener)

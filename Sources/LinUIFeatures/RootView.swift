@@ -63,7 +63,23 @@ public struct RootView: View {
     }
 
     private var welcome: some View {
-        SessionWelcomeView(session: inbox.session)
+        let session = inbox.session
+        return WelcomeView(
+            notice: session.notice,
+            isSigningIn: session.isSigningIn,
+            canSignIn: session.canSignIn,
+            signIn: { authenticate in
+                Task { await session.signIn(authenticate: authenticate) }
+            },
+            browseSampleWorkspace: {
+                session.browseSampleWorkspace()
+            }
+        )
+        // The callback page forwards to com.pmdroid.linui://oauth/callback
+        // when the sign-in window didn't capture the https redirect.
+        .onOpenURL { (url: URL) in
+            _ = session.receiveSignInCallback(url)
+        }
     }
 
     private var loading: some View {
@@ -110,27 +126,6 @@ public struct RootView: View {
     }
 }
 
-struct SessionWelcomeView: View {
-    let session: AuthSession
-    var showsAgents = false
-
-    var body: some View {
-        WelcomeView(
-            notice: session.notice,
-            isSigningIn: session.isSigningIn,
-            canSignIn: session.canSignIn,
-            showsAgents: showsAgents,
-            signIn: { authenticate in
-                Task { await session.signIn(authenticate: authenticate) }
-            },
-            browseSampleWorkspace: { session.browseSampleWorkspace() }
-        )
-        .onOpenURL { url in
-            _ = session.receiveSignInCallback(url)
-        }
-    }
-}
-
 struct WelcomeView: View {
     var notice: String?
     var isSigningIn = false
@@ -143,7 +138,7 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: showsAgents ? "bubble.left.and.bubble.right" : "tray.full")
+            Image(systemName: "tray.full")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(LinUITheme.accent)
             Text(showsAgents ? "Welcome to LinUI Agents" : "Welcome to LinUI")

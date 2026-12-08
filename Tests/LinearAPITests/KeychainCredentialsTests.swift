@@ -233,8 +233,8 @@ struct KeychainCredentialsTests {
         #expect(try agentsGrant.load() == original)
         try agentsVault.persistence(account: "org-2").save(tokens("org-2"))
         #expect(try inboxGrant.update(refreshed, replacing: original) == refreshed)
-        #expect(try agentsVault.storedAccounts() == ["org-1", "org-2"])
         #expect(try agentsGrant.update(nil, replacing: original) == refreshed)
+        #expect(try agentsVault.storedAccounts() == ["org-1", "org-2"])
 
         try agentsGrant.delete()
         #expect(try inboxGrant.update(tokens("stale"), replacing: refreshed) == nil)

@@ -133,7 +133,7 @@ Tokens are not written to `UserDefaults`, logs, or files. HTTP goes through an e
 
 ### Keychain
 
-Every sign-in (the Linear tokens of each workspace and the GitHub credential) is in **one** generic-password item, "LinUI sign-ins" (service `com.pmdroid.linui.sign-ins`). `KeychainCredentials` (in `LinearAPI`) reads it on first restore and caches it. The two macOS apps coordinate writes and reload that cache after the other app changes it. Sign-in, a rotated token and sign-out rewrite the item. `KeychainTokenPersistence` (one entry per workspace id) and `KeychainGitHubCredentialPersistence` are views into it, and the app shares one instance (`KeychainCredentials.system`).
+Every sign-in (the Linear tokens of each workspace and the GitHub credential) is in **one** generic-password item, "LinUI sign-ins" (service `com.pmdroid.linui.sign-ins`). `KeychainCredentials` (in `LinearAPI`) reads it on first restore and caches it. The macOS apps serialize writes to the shared item. Sign-in, a rotated token and sign-out rewrite the item. `KeychainTokenPersistence` (one entry per workspace id) and `KeychainGitHubCredentialPersistence` are views into it, and the app shares one instance (`KeychainCredentials.system`).
 
 Which keychain it lives in depends on how the build is signed:
 
@@ -142,7 +142,7 @@ Which keychain it lives in depends on how the build is signed:
   - Signed with an Apple Development identity of the team (no profile): every build has the same designated requirement (bundle ID `com.pmdroid.linui` + team `W363QN58YY`). macOS asks once; after **Always Allow** a relaunch or rebuild doesn't ask again.
   - Signed ad hoc (`codesign --sign -`): the only identity is the code hash, which every rebuild changes. The item's partition list ties it to the build that wrote it, so macOS asks again after every `mise run build`. **Always Allow** lasts until the next rebuild.
 
-**Development signing.** `mise run build` calls `Scripts/codesign-app.sh` for both macOS bundles. Both apps use the same sign-ins when they use the same keychain. For the data protection keychain, the Agents profile must be for `com.pmdroid.linui.agents` and allow `W363QN58YY.com.pmdroid.linui`. Save it as `Config/LinUIAgents.provisionprofile` or set `LINUI_AGENTS_PROVISIONING_PROFILE`. If both apps use the login keychain, macOS can ask you to grant each app access to the item. On activation, the apps pick up workspaces added or removed in the other app.
+**Development signing.** `mise run build` calls `Scripts/codesign-app.sh` for both macOS bundles. Both apps use the same sign-ins when they use the same keychain. For the data protection keychain, the Agents profile must be for `com.pmdroid.linui.agents` and allow `W363QN58YY.com.pmdroid.linui`. Save it as `Config/LinUIAgents.provisionprofile` or set `LINUI_AGENTS_PROVISIONING_PROFILE`. If both apps use the login keychain, macOS can ask you to grant each app access to the item. Each app loads the saved workspace list when it launches.
 
 The signing script uses the best identity it finds:
 

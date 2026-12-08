@@ -3,8 +3,8 @@ import Foundation
 /// Every LinUI sign-in on this device in one Keychain item: the Linear
 /// tokens of each workspace and the GitHub credential.
 ///
-/// The item is read on first use and cached until the other macOS app
-/// changes it. Restoring any number of workspaces reads one secret.
+/// Restoring sign-ins reads one secret. On macOS, each write reads the
+/// current item under a lock shared by both apps.
 /// Every write (sign-in, a rotated token, sign-out) rewrites the whole item.
 ///
 /// Where the item lives comes from `KeychainItem` and its `KeychainLayout`:
@@ -34,7 +34,6 @@ public final class KeychainCredentials: @unchecked Sendable {
     private let legacyServices: [String]
     private let lock = NSLock()
     private let fileLock: CredentialFileLock?
-    private var revision: Data?
     var isSharedAcrossProcesses: Bool {
         fileLock != nil
     }
@@ -73,9 +72,13 @@ public final class KeychainCredentials: @unchecked Sendable {
         try withSnapshot { try load().items[service]?[account] }
     }
 
+    func readLatest(service: String, account: String) throws -> Data? {
+        try withSnapshot(reload: true) { try load().items[service]?[account] }
+    }
+
     /// Adds or replaces one sign-in and writes the item.
     public func write(_ data: Data, service: String, account: String) throws {
-        try withSnapshot(writing: true) {
+        try withSnapshot(reload: true) {
             var next = try load()
             next.items[service, default: [:]][account] = data
             try save(next)
@@ -84,7 +87,7 @@ public final class KeychainCredentials: @unchecked Sendable {
 
     /// Removes one sign-in, along with any per-account copy an older build left.
     public func delete(service: String, account: String) throws {
-        try withSnapshot(writing: true) {
+        try withSnapshot(reload: true) {
             try delete(service: service, account: account, from: load())
         }
     }
@@ -96,7 +99,7 @@ public final class KeychainCredentials: @unchecked Sendable {
         service: String,
         account: String
     ) throws -> OAuthTokens? {
-        try withSnapshot(writing: true) {
+        try withSnapshot(reload: true) {
             var next = try load()
             let current = try next.items[service]?[account].map { try OAuthTokens(keychainData: $0) }
             guard current?.refreshToken == expected.refreshToken,
@@ -129,27 +132,18 @@ public final class KeychainCredentials: @unchecked Sendable {
         }
     }
 
-    private func withSnapshot<T>(writing: Bool = false, _ body: () throws -> T) throws -> T {
+    private func withSnapshot<T>(reload: Bool = false, _ body: () throws -> T) throws -> T {
         lock.lock()
         defer { lock.unlock() }
-        if writing {
+        if reload {
             refusal = nil
         }
-        guard let fileLock else {
+        guard let fileLock, reload || stored == nil else {
             return try body()
         }
-        return try fileLock.withLock { file in
-            let current = try file.readToEnd() ?? Data()
-            if revision != current {
+        return try fileLock.withLock {
+            if reload {
                 stored = nil
-                revision = current
-            }
-            if writing {
-                // Invalidate other snapshots even if this process stops partway through the write.
-                let next = Data(UUID().uuidString.utf8)
-                try file.seek(toOffset: 0)
-                try file.write(contentsOf: next)
-                revision = next
             }
             return try body()
         }
