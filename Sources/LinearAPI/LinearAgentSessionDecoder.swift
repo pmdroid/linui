@@ -183,6 +183,7 @@ private struct WireIssue: Decodable {
     var identifier: String
     var title: String
     var url: String?
+    var project: LinearAgentSessionProject?
 }
 
 private struct WireComment: Decodable {
@@ -215,6 +216,14 @@ private struct WireAgentSession: Decodable {
     var issue: WireIssue?
     var comment: WireComment?
     var externalLinks: [WireLink]?
+    var activityHead: ActivityConnection?
+    var activityTail: ActivityConnection?
+
+    var latestActivity: String? {
+        ((activityHead?.nodes ?? []) + (activityTail?.nodes ?? []))
+            .map(\.model)
+            .max { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }?.preview
+    }
 
     var model: LinearAgentSession {
         let agent = appUser?.person(preferName: true)
@@ -231,7 +240,8 @@ private struct WireAgentSession: Decodable {
                     id: $0.id,
                     identifier: $0.identifier,
                     title: $0.title,
-                    url: optionalURL(from: $0.url)
+                    url: optionalURL(from: $0.url),
+                    project: $0.project
                 )
             },
             // Replies nest one level: answer the thread's top-level comment.
@@ -242,6 +252,7 @@ private struct WireAgentSession: Decodable {
             },
             plan: plan?.steps ?? [],
             summary: summary.flatMap { $0.isEmpty ? nil : $0 },
+            latestActivity: latestActivity,
             createdAt: createdAt,
             updatedAt: updatedAt,
             startedAt: startedAt,

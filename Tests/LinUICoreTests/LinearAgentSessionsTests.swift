@@ -258,8 +258,8 @@ struct LinearAgentSessionsTests {
     @Test func sampleSessionsServeOffline() async throws {
         let sample = SampleLinearAgentSessions()
         let sessions = try await sample.fetchSessions(limit: 10)
-        #expect(sessions.count == 3)
-        #expect(LinearAgentSessionList.runningCount(sessions) == 1)
+        #expect(sessions.count == 5)
+        #expect(LinearAgentSessionList.runningCount(sessions) == 2)
         let first = try #require(sessions.first)
         let detail = try await sample.fetchSession(id: first.id)
         #expect(!detail.timeline.isEmpty)

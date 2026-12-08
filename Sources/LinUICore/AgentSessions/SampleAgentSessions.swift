@@ -8,10 +8,83 @@ public enum SampleAgentSessions {
     static let cursor = Person(id: "agent-cursor", displayName: "Cursor", avatarURL: nil)
     static let codex = Person(id: "agent-codex", displayName: "Codex", avatarURL: nil)
 
-    /// Three sessions: Paws working on ARC-482 and waiting for an answer,
-    /// and two finished ones. Times are relative to `now`.
+    private static let atlas = LinearAgentSessionProject(
+        id: "atlas-sync", name: "Atlas Sync", color: SampleWorkspace.projectColors["atlas-sync"]
+    )
+
     public static func details(now: Date) -> [LinearAgentSessionDetail] {
-        [working(now: now), finished(now: now), codexRun(now: now)]
+        let sessions = [
+            working(now: now),
+            running(now: now),
+            finished(now: now),
+            codexRun(now: now),
+            queued(now: now),
+        ]
+        return sessions.map { detail in
+            var preview = detail
+            preview.session.latestActivity = (detail.openQuestion ?? detail.timeline.last)?.preview
+            return preview
+        }
+    }
+
+    private static func running(now: Date) -> LinearAgentSessionDetail {
+        let started = now.addingTimeInterval(-240)
+        let updated = now.addingTimeInterval(-40)
+        let session = LinearAgentSession(
+            id: "sample-session-billing",
+            status: .active,
+            agent: paws,
+            creator: SampleWorkspace.viewer,
+            issue: LinearAgentSessionIssue(
+                id: "billing-issue-0",
+                identifier: "BIL-100",
+                title: "Invoice PDF drops the tax line",
+                project: LinearAgentSessionProject(
+                    id: "billing-v2", name: "Billing v2", color: SampleWorkspace.projectColors["billing-v2"]
+                )
+            ),
+            externalLinks: [
+                LinearAgentSessionLink(
+                    label: "Pull request",
+                    url: URL(string: "https://github.com/northwind/billing/pull/42") ??
+                        URL(fileURLWithPath: "/")
+                ),
+            ],
+            createdAt: started,
+            updatedAt: updated,
+            startedAt: started
+        )
+        let activity = LinearAgentActivity(
+            id: "sample-billing-activity",
+            createdAt: updated,
+            content: .thought("Running the invoice rendering tests"),
+            author: paws
+        )
+        return LinearAgentSessionDetail(session: session, activities: [activity])
+    }
+
+    private static func queued(now: Date) -> LinearAgentSessionDetail {
+        let created = now.addingTimeInterval(-75)
+        let session = LinearAgentSession(
+            id: "sample-session-shortcuts",
+            status: .pending,
+            agent: codex,
+            creator: SampleWorkspace.viewer,
+            issue: LinearAgentSessionIssue(
+                id: "none-issue-0",
+                identifier: "ARC-100",
+                title: "Keyboard shortcut cheatsheet is stale"
+            ),
+            createdAt: created,
+            updatedAt: created
+        )
+        let activity = LinearAgentActivity(
+            id: "sample-shortcuts-activity",
+            createdAt: created,
+            content: .prompt("Update the shortcuts in the cheatsheet."),
+            author: SampleWorkspace.viewer
+        )
+        return LinearAgentSessionDetail(session: session, activities: [activity])
     }
 
     private static func working(now: Date) -> LinearAgentSessionDetail {
@@ -24,7 +97,8 @@ public enum SampleAgentSessions {
             issue: LinearAgentSessionIssue(
                 id: "issue-arc-482",
                 identifier: "ARC-482",
-                title: "Sync conflicts drop offline edits"
+                title: "Sync conflicts drop offline edits",
+                project: atlas
             ),
             threadCommentID: "sample-session-paws-thread",
             url: URL(string: "https://linear.app"),
@@ -90,7 +164,8 @@ public enum SampleAgentSessions {
             issue: LinearAgentSessionIssue(
                 id: "issue-arc-477",
                 identifier: "ARC-477",
-                title: "Retry queue ignores Retry-After header"
+                title: "Retry queue ignores Retry-After header",
+                project: atlas
             ),
             threadCommentID: "sample-session-cursor-thread",
             url: URL(string: "https://linear.app"),
@@ -136,7 +211,8 @@ public enum SampleAgentSessions {
             issue: LinearAgentSessionIssue(
                 id: "issue-arc-488",
                 identifier: "ARC-488",
-                title: "Add telemetry for sync latency"
+                title: "Add telemetry for sync latency",
+                project: atlas
             ),
             threadCommentID: "sample-session-codex-thread",
             url: URL(string: "https://linear.app"),
@@ -165,14 +241,18 @@ public struct SampleLinearAgentSessions: LinearAgentSessionFetching {
         }
     }
 
-    public init() {}
+    private let sessions: [LinearAgentSessionDetail]
+
+    public init(now: Date = .now) {
+        sessions = SampleAgentSessions.details(now: now)
+    }
 
     public func fetchSessions(limit: Int) async throws -> [LinearAgentSession] {
-        Array(SampleAgentSessions.details(now: Date()).map(\.session).prefix(limit))
+        Array(sessions.map(\.session).prefix(limit))
     }
 
     public func fetchSession(id: String) async throws -> LinearAgentSessionDetail {
-        guard let detail = SampleAgentSessions.details(now: Date()).first(where: { $0.session.id == id })
+        guard let detail = sessions.first(where: { $0.session.id == id })
         else {
             throw NotFound()
         }

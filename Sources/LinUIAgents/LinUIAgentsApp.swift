@@ -19,5 +19,6 @@ struct LinUIAgentsApp: App {
         Window("LinUI Agents", id: "agents") {
             AgentsRootView(session: session)
         }
+        .defaultSize(width: 1180, height: 720)
     }
 }

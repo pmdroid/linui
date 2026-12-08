@@ -37,24 +37,44 @@ public struct LinearAgentSessionClient: LinearAgentSessionFetching {
     }
 
     public func fetchSessionHistory() async throws -> [LinearAgentSession] {
-        let initial = try await LinearAgentSessionDecoder
+        let pages = try await LinearAgentSessionDecoder
             .pages(from: execute(LinearAgentSessionQuery.sessions()))
-        let latest = initial.head?.sessions.map(\.updatedAt).max() ?? .distantPast
-        let backward = (initial.tail?.sessions.map(\.updatedAt).max() ?? .distantPast) > latest
-        var page = backward ? initial.tail : initial.head
+        return try await traverse(pages, overview: false)
+    }
+
+    public func fetchOverviewSessions(includeHistory: Bool) async throws -> [LinearAgentSession] {
+        let pages = try await LinearAgentSessionDecoder
+            .pages(from: execute(LinearAgentSessionQuery.overview()))
+        if includeHistory {
+            return try await traverse(pages, overview: true)
+        }
+        let sessions = (pages.head?.sessions ?? []) + (pages.tail?.sessions ?? [])
+        return LinearAgentSessionList.merged(fresh: sessions, limit: LinearAgentSessionQuery.sessionPageSize)
+    }
+
+    private func traverse(_ pages: SessionsData, overview: Bool) async throws -> [LinearAgentSession] {
+        let latest = pages.head?.sessions.map(\.updatedAt).max() ?? .distantPast
+        let backward = !overview && (pages.tail?.sessions.map(\.updatedAt).max() ?? .distantPast) > latest
+        var page = backward ? pages.tail : pages.head
         var sessions = page?.sessions ?? []
-        for _ in 1 ..< 4 {
+        var seen = Set<String>()
+        while overview || seen.count < 3 {
             guard let info = page?.pageInfo,
                   let cursor = backward
                   ? (info.hasPreviousPage ? info.startCursor : nil)
-                  : (info.hasNextPage ? info.endCursor : nil)
+                  : (info.hasNextPage ? info.endCursor : nil),
+                  seen.insert(cursor).inserted
             else { break }
             try Task.checkCancellation()
-            let operation = LinearAgentSessionQuery.history(cursor: cursor, backward: backward)
+            let operation = LinearAgentSessionQuery.history(
+                cursor: cursor,
+                backward: backward,
+                overview: overview
+            )
             page = try await LinearAgentSessionDecoder.pages(from: execute(operation)).head
             sessions += page?.sessions ?? []
         }
-        return LinearAgentSessionList.merged(fresh: sessions, limit: 200)
+        return LinearAgentSessionList.merged(fresh: sessions, limit: overview ? sessions.count : 200)
     }
 
     public func removeDelegate(issueID: String) async throws {

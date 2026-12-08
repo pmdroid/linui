@@ -32,7 +32,7 @@ public enum LinearAgentSessionQuery {
           dismissedAt
           appUser { id name displayName avatarUrl }
           creator { id name displayName avatarUrl }
-          issue { id identifier title url }
+          issue { id identifier title url project { id name color } }
           comment { id parent { id } }
           externalLinks { label url }
     """
@@ -55,22 +55,32 @@ public enum LinearAgentSessionQuery {
             }
     """
 
-    public static let sessionsDocument = """
-    query LinUIAgentSessions {
-      head: agentSessions(first: \(sessionPageSize), orderBy: updatedAt) {
-        pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
-        nodes {
-          \(sessionFields)
-        }
-      }
-      tail: agentSessions(last: \(sessionPageSize), orderBy: updatedAt) {
-        pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
-        nodes {
-          \(sessionFields)
-        }
-      }
-    }
+    public static let sessionsDocument = listDocument(fields: sessionFields)
+
+    private static let overviewFields = """
+    \(sessionFields)
+    activityHead: activities(first: 1, orderBy: createdAt) { nodes { \(activityFields) } }
+    activityTail: activities(last: 1, orderBy: createdAt) { nodes { \(activityFields) } }
     """
+
+    private static func listDocument(fields: String) -> String {
+        """
+        query LinUIAgentSessions {
+          head: agentSessions(first: \(sessionPageSize), orderBy: updatedAt) {
+            pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
+            nodes {
+              \(fields)
+            }
+          }
+          tail: agentSessions(last: \(sessionPageSize), orderBy: updatedAt) {
+            pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
+            nodes {
+              \(fields)
+            }
+          }
+        }
+        """
+    }
 
     private static let threadFields = """
     children(first: 50, orderBy: createdAt) {
@@ -104,13 +114,21 @@ public enum LinearAgentSessionQuery {
         LinearGraphQLOperation(operationName: "LinUIAgentSessions", query: sessionsDocument, variables: [:])
     }
 
-    static func history(cursor: String, backward: Bool) -> LinearGraphQLOperation {
+    static func overview() -> LinearGraphQLOperation {
+        LinearGraphQLOperation(
+            operationName: "LinUIAgentSessions",
+            query: listDocument(fields: overviewFields),
+            variables: [:]
+        )
+    }
+
+    static func history(cursor: String, backward: Bool, overview: Bool = false) -> LinearGraphQLOperation {
         let arguments = backward ? "last: \(sessionPageSize), before: $cursor" : "first: \(sessionPageSize), after: $cursor"
         let query = """
         query LinUIAgentSessionHistory($cursor: String!) {
           head: agentSessions(\(arguments), orderBy: updatedAt) {
             pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
-            nodes { \(sessionFields) }
+            nodes { \(overview ? overviewFields : sessionFields) }
           }
         }
         """

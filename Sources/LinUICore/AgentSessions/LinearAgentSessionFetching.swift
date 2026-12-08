@@ -5,12 +5,20 @@ import Foundation
 public protocol LinearAgentSessionFetching: Sendable {
     /// The workspace's most recently updated sessions, at most `limit`.
     func fetchSessions(limit: Int) async throws -> [LinearAgentSession]
+    func fetchOverviewSessions(includeHistory: Bool) async throws -> [LinearAgentSession]
     func fetchSessionHistory() async throws -> [LinearAgentSession]
     /// One session with its newest activities.
     func fetchSession(id: String) async throws -> LinearAgentSessionDetail
 }
 
 public extension LinearAgentSessionFetching {
+    func fetchOverviewSessions(includeHistory: Bool) async throws -> [LinearAgentSession] {
+        if includeHistory {
+            return try await fetchSessionHistory()
+        }
+        return try await fetchSessions(limit: 50)
+    }
+
     func fetchSessionHistory() async throws -> [LinearAgentSession] {
         try await fetchSessions(limit: 200)
     }
@@ -61,7 +69,12 @@ public actor FileLinearAgentSessionCache: LinearAgentSessionCaching {
     }
 
     public func save(_ sessions: [LinearAgentSession]) {
-        guard let data = try? Self.encoder.encode(CachedSessions(sessions: sessions)) else {
+        let cached = sessions.map { session in
+            var snapshot = session
+            snapshot.latestActivity = nil
+            return snapshot
+        }
+        guard let data = try? Self.encoder.encode(CachedSessions(sessions: cached)) else {
             return
         }
         try? FileManager.default.createDirectory(
