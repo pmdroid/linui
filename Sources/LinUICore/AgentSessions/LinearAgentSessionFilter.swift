@@ -120,6 +120,14 @@ public enum LinearAgentSessionList {
         sessions.count(where: \.isRunning)
     }
 
+    public static func awaitingInputCount(_ sessions: [LinearAgentSession], viewerID: String?) -> Int {
+        guard let viewerID else { return 0 }
+        return sessions.count { session in
+            session.creator?.id == viewerID && LinearAgentSessionFilter.StatusFilter.awaitingInput
+                .matches(session)
+        }
+    }
+
     /// The session the issue's chip describes: one awaiting input before an
     /// active one, then the newest. Nil when no agent is working on it.
     public static func runningSession(

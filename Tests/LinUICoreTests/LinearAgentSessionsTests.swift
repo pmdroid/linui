@@ -67,6 +67,29 @@ struct LinearAgentSessionsTests {
         ])
     }
 
+    @Test func awaitingInputCountOnlyIncludesMyUndismissedWaitingSessions() {
+        let sessions = [
+            Self.session("mine", .awaitingInput),
+            Self.session("active", .active),
+            Self.session("dismissed", .awaitingInput, dismissed: true),
+            Self.session("other", .awaitingInput, creator: Self.paws),
+            Self.session("automation", .awaitingInput, creator: nil),
+        ]
+        #expect(LinearAgentSessionList.awaitingInputCount(sessions, viewerID: Self.viewer.id) == 1)
+        #expect(LinearAgentSessionList.awaitingInputCount(sessions, viewerID: nil) == 0)
+    }
+
+    @Test func foregroundBadgeRefreshesWithoutAnOpenPanel() {
+        let store = LinearAgentSessionsStore(fetcher: FakeAgentSessionFetcher(sessions: []), replies: nil)
+        #expect(store.nextDelay(after: nil) == .seconds(300))
+        store.setAppActive(true)
+        #expect(store.nextDelay(after: nil) == .seconds(20))
+        let limited = RateLimitedError(retryAfter: 120, snapshot: nil)
+        #expect(store.nextDelay(after: limited) == .seconds(120))
+        store.setAppActive(false)
+        #expect(store.nextDelay(after: nil) == .seconds(300))
+    }
+
     @Test func issueChipPrefersASessionAwaitingInput() {
         let sessions = [
             Self.session("active", .active, minutesAgo: 1),

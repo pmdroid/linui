@@ -141,9 +141,15 @@ public struct PullRequestFileDiff: Equatable, Sendable, Identifiable {
         content = PatchParser.content(for: file)
         let hunks = content.hunks
         var lineIDs: [PatchAnchor: Int] = [:]
-        for line in hunks.lazy.flatMap(\.lines) {
-            for anchor in line.anchors where lineIDs[anchor] == nil {
-                lineIDs[anchor] = line.id
+        // Walk backwards so the first patch line wins when hunk ranges overlap.
+        for hunk in hunks.reversed() {
+            for line in hunk.lines.reversed() {
+                if let old = line.oldLine {
+                    lineIDs[PatchAnchor(side: .left, line: old)] = line.id
+                }
+                if let new = line.newLine {
+                    lineIDs[PatchAnchor(side: .right, line: new)] = line.id
+                }
             }
         }
         var byLine: [Int: [ReviewThread]] = [:]
@@ -192,8 +198,8 @@ public struct PullRequestFileDiff: Equatable, Sendable, Identifiable {
                     let right = index < additions.count ? additions[index] : nil
                     appendPair(left: left, right: right, threads: threads, to: &rows)
                 }
-                deletions.removeAll()
-                additions.removeAll()
+                deletions.removeAll(keepingCapacity: true)
+                additions.removeAll(keepingCapacity: true)
             }
             for line in hunk.lines {
                 switch line.kind {
