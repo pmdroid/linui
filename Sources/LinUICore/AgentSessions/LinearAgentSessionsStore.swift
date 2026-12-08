@@ -334,7 +334,7 @@ public final class LinearAgentSessionsStore {
             } else if selectedID == id {
                 sessions = LinearAgentSessionList.merged(
                     fresh: sessions + [detail.session],
-                    limit: Self.listLimit + 1
+                    limit: loadsOverview ? Int.max : Self.listLimit + 1
                 )
             }
         } catch {

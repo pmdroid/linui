@@ -1,12 +1,16 @@
 #if os(macOS)
+    import LinearAPI
+    import LinUICore
     import SwiftUI
 
     public struct AgentsRootView: View {
         private let session: AuthSession
+        private let openIssue: (URL, URL?) -> Void
         @State private var agents: AgentSessionsCenter
 
-        public init(session: AuthSession) {
+        public init(session: AuthSession, openIssue: @escaping (URL, URL?) -> Void) {
             self.session = session
+            self.openIssue = openIssue
             _agents = State(initialValue: AgentSessionsCenter(session: session, loadsOverview: true))
         }
 
@@ -34,8 +38,15 @@
                                 .padding()
                         }
                         if let store = agents.linear {
-                            AgentSessionsOverview(store: store)
-                                .id(ObjectIdentifier(store))
+                            AgentSessionsOverview(store: store) { agentSession in
+                                guard let issue = agentSession.issue else { return }
+                                let workspaceID = session.state == .sampleWorkspace
+                                    ? LinearAccount.sample.workspaceID : session.workspaces.selectedID
+                                if let url = IssueDeepLink(issueID: issue.id, workspaceID: workspaceID).url {
+                                    openIssue(url, agentSession.url ?? issue.url)
+                                }
+                            }
+                            .id(ObjectIdentifier(store))
                         } else {
                             ProgressView()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)

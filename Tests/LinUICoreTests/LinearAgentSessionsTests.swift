@@ -190,6 +190,22 @@ struct LinearAgentSessionsTests {
         #expect(standard?.url.deletingLastPathComponent().lastPathComponent == "AgentSessions")
     }
 
+    @Test func refreshingASelectedSessionOutsideTheOverviewKeepsEveryListedSession() async {
+        let sessions = (1 ... 60).map { Self.session("session-\($0)", .complete) }
+        let selected = Self.session("selected", .active, minutesAgo: 0)
+        let fetcher = FakeAgentSessionFetcher(sessions: sessions)
+        let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, loadsOverview: true)
+        await store.refresh()
+        await fetcher.setSessions(sessions + [selected])
+
+        store.select(selected.id)
+        await store.refreshDetail(id: selected.id)
+
+        #expect(store.selectedSession == selected)
+        #expect(store.selectedDetail?.activities.count == 1)
+        #expect(store.sessions.count == 61)
+    }
+
     @Test func replyPostsACommentInTheSessionThread() async {
         let fetcher = FakeAgentSessionFetcher(sessions: [Self.session("a", .awaitingInput)])
         let replies = FakeCommentCreator()

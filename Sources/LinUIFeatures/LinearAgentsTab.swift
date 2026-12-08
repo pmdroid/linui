@@ -181,33 +181,24 @@ struct LinearAgentSessionRow: View {
 struct LinearAgentSessionDetailView: View {
     var store: LinearAgentSessionsStore
     var session: LinearAgentSession
-    @State private var draft = ""
-    @FocusState private var replyFocused: Bool
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 0) {
-            LinearAgentChatTranscript(
-                session: session,
-                store: store,
-                pullRequest: IssueAgentPullRequest.attachment(session: session),
-                openReview: { openURL($0.url) },
-                send: send,
-                focusReply: { replyFocused = true },
-                header: {
-                    if !session.plan.isEmpty {
-                        AgentPlanView(steps: session.plan)
-                    }
-                }
-            )
-            Divider().overlay(LinUITheme.hairline)
+        LinearAgentSessionChat(
+            store: store,
+            session: session,
+            pullRequest: IssueAgentPullRequest.attachment(session: session)
+        ) {
+            if !session.plan.isEmpty {
+                AgentPlanView(steps: session.plan)
+            }
+        } footer: {
             footer
         }
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            replyField
             HStack(spacing: 8) {
                 if let url = session.url {
                     Button {
@@ -234,47 +225,6 @@ struct LinearAgentSessionDetailView: View {
                 Text("To stop the agent, open the session in Linear.")
                     .font(.caption)
                     .foregroundStyle(LinUITheme.secondaryText)
-            }
-        }
-        .padding(12)
-    }
-
-    @ViewBuilder private var replyField: some View {
-        if let reason = store.replyUnavailableReason(for: session) {
-            Text(reason)
-                .font(.caption)
-                .foregroundStyle(LinUITheme.secondaryText)
-        } else {
-            HStack(spacing: 6) {
-                TextField("Reply to \(session.agent.displayName)…", text: $draft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1 ... 4)
-                    .focused($replyFocused)
-                    .onSubmit { send(draft) }
-                    .disabled(store.replyStatus == .sending)
-                if store.replyStatus == .sending {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Button("Send") { send(draft) }
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .help("Post as a comment in the session's thread (⌘↩)")
-                }
-            }
-            if case let .failed(message) = store.replyStatus {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(LinUITheme.warning)
-            }
-        }
-    }
-
-    private func send(_ text: String) {
-        let sessionID = session.id
-        Task {
-            if await store.sendReply(text, to: sessionID), store.selectedID == sessionID, draft == text {
-                draft = ""
             }
         }
     }
