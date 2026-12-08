@@ -1,7 +1,7 @@
 import Foundation
 
 /// Agent sessions for the sample workspace, on its sample issues, so the
-/// Agent sessions panel can be shown without signing in. Nothing leaves the
+/// LinUI Agents can be browsed without signing in. Nothing leaves the
 /// machine.
 public enum SampleAgentSessions {
     static let paws = Person(id: "agent-paws", displayName: "Paws", avatarURL: nil)

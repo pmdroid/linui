@@ -46,7 +46,7 @@ public struct ReviewSuggestionGenerator: Sendable {
     private let runs: AgentRunLog?
 
     /// - Parameter runs: where each suggestion is recorded as a run for the
-    ///   Agent sessions panel, which can also stop it. Nil records nothing.
+    ///   Local agent tab, which can also stop it. Nil records nothing.
     public init(
         settings: AgentSettings,
         backend: (any AgentBackend)?,
@@ -140,7 +140,7 @@ public struct ReviewSuggestionEngine: Sendable {
 
     /// True for the sample workspace's built-in suggestion.
     public let isSample: Bool
-    /// Where its suggestions are recorded for the Agent sessions panel.
+    /// Where its suggestions are recorded for the Local agent tab.
     public let runs: AgentRunLog?
     public let offReason: @Sendable (AgentSettings) -> AgentOffReason?
     let run: Run

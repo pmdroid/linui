@@ -3,6 +3,10 @@
     import LinUICore
     import SwiftUI
 
+    public extension EnvironmentValues {
+        @Entry var copyLocalAgentTranscript: (@MainActor (String) -> Void)?
+    }
+
     /// The Local agent tab: recent runs on top, the selected run's live
     /// transcript, and its controls (steering note, Stop, Retry, Copy, Open).
     /// While the agent is off it only explains that nothing is recorded.
@@ -10,22 +14,18 @@
         let runs: AgentRunLog
         /// Why the agent is off, from Settings › Agent; nil when it is on.
         let offReason: AgentOffReason?
-        let actions: AgentSessionsPanelActions
-
         var body: some View {
             if !runs.isRecording {
-                AgentSessionsMessage(
+                LocalAgentMessage(
                     systemImage: "sparkle",
                     title: "The local agent is off",
                     detail: (offReason ?? .disabled).message
                         + " Nothing is recorded while it is off."
                 ) {
-                    Button("Open Settings…") {
-                        actions.openSettings()
-                    }
+                    AgentSettingsButton()
                 }
             } else if runs.runs.isEmpty {
-                AgentSessionsMessage(
+                LocalAgentMessage(
                     systemImage: "sparkle",
                     title: "No agent runs yet",
                     detail: "Review suggestions appear here while the agent works on them."
@@ -37,7 +37,7 @@
                     if let run = runs.selectedRun {
                         AgentTranscriptView(run: run)
                         Divider()
-                        AgentRunControls(run: run, runs: runs, actions: actions)
+                        AgentRunControls(run: run, runs: runs)
                             .id(run.id)
                     }
                 }
@@ -142,7 +142,7 @@
     struct AgentRunControls: View {
         let run: AgentRun
         let runs: AgentRunLog
-        let actions: AgentSessionsPanelActions
+        @Environment(\.copyLocalAgentTranscript) private var copyTranscript
         @Environment(\.openURL) private var openURL
         @State private var note = ""
 
@@ -173,10 +173,12 @@
                     }
                     .disabled(!runs.canRetry(run.id))
                     .help(runs.canRetry(run.id) ? "Run the same job again" : Self.ownerGone(run.job))
-                    Button("Copy") {
-                        actions.copy(run.transcript.plainText)
+                    if let copyTranscript {
+                        Button("Copy") {
+                            copyTranscript(run.transcript.plainText)
+                        }
+                        .help("Copy the transcript")
                     }
-                    .help("Copy the transcript")
                     Spacer()
                     openButton
                 }
@@ -195,7 +197,7 @@
                 .help("Open the pull request on GitHub")
             } else {
                 Button {
-                    actions.openInbox()
+                    openURL(InboxDeepLink.url(itemID: nil))
                 } label: {
                     Label("Open Inbox", systemImage: "tray")
                 }
@@ -227,4 +229,39 @@
             }
         }
     }
+
+    struct LocalAgentMessage<Accessory: View>: View {
+        let systemImage: String
+        let title: String
+        let detail: String
+        @ViewBuilder var accessory: Accessory
+
+        var body: some View {
+            VStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(LinUITheme.secondaryText)
+                Text(title)
+                    .font(.headline)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(LinUITheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                accessory
+            }
+            .padding(24)
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    extension LocalAgentMessage where Accessory == EmptyView {
+        init(systemImage: String, title: String, detail: String) {
+            self.init(systemImage: systemImage, title: title, detail: detail) {
+                EmptyView()
+            }
+        }
+    }
+
 #endif

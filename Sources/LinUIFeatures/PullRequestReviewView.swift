@@ -27,6 +27,7 @@ struct PullRequestReviewView: View {
     @State private var resizeStart: Double?
     @State private var showsFiles = false
     @State private var showsSuggestion = true
+    @State private var showsLocalAgent = false
     @State private var collapseAll = 0
     @Environment(\.openURL) var openURL
     @Environment(AppInbox.self) private var inbox: AppInbox?
@@ -80,42 +81,78 @@ struct PullRequestReviewView: View {
                     issueIdentifier: issueIdentifier, issueURL: issueURL
                 )
                 Divider()
-                if model.hasNewCommits {
-                    HStack {
-                        Text(suggestion
-                            .suggestion == nil ? "New commits" : "New commits · Codex review is outdated")
-                        Spacer()
-                        Button("Reload") { Task { await model.load() } }
+                #if os(macOS)
+                    if let inbox {
+                        Picker("Review content", selection: $showsLocalAgent) {
+                            Text("Diff").tag(false)
+                            Text("Local agent").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        Divider()
+                        if showsLocalAgent {
+                            LocalAgentSessionsView(
+                                runs: inbox.agentRuns,
+                                offReason: AgentOffReason.resolve(for: settings)
+                            )
+                        } else {
+                            diffContent(diff, files: files, narrow: narrow)
+                        }
+                    } else {
+                        diffContent(diff, files: files, narrow: narrow)
                     }
-                    .font(.callout)
-                    .padding(8)
-                }
-                toolbar(narrow: narrow, diff: diff, files: files)
-                Divider()
-                columns(diff, files: files, narrow: narrow)
-                Divider()
-                Text(
-                    "j/k File  ·  n/p Hunk  ·  v Viewed  ·  c Comment  ·  u Layout  ·  / Filter  ·  ⌘↩ Submit comment"
-                )
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(5)
-                Divider()
-                ReviewSubmitBar(
-                    diff: diff, composer: composer, viewerLogin: github?.account?.login,
-                    isSample: isSample,
-                    suggestedEvent: model.hasNewCommits ? nil : suggestion.suggestion?.verdict.event,
-                    onSubmitted: { await model.load() }
-                )
+                #else
+                    diffContent(diff, files: files, narrow: narrow)
+                #endif
             }
         }
         .environment(composer)
         .onKeyPress("/") {
+            guard !showsLocalAgent else { return .ignored }
             showsTree = true
             filterFocused = true
             return .handled
         }
+    }
+
+    @ViewBuilder
+    private func diffContent(
+        _ diff: PullRequestDiff,
+        files: [PullRequestFileDiff],
+        narrow: Bool
+    ) -> some View {
+        if model.hasNewCommits {
+            HStack {
+                Text(suggestion
+                    .suggestion == nil ? "New commits" : "New commits · Codex review is outdated")
+                Spacer()
+                Button("Reload") { Task { await model.load() } }
+            }
+            .font(.callout)
+            .padding(8)
+        }
+        toolbar(narrow: narrow, diff: diff, files: files)
+        Divider()
+        columns(diff, files: files, narrow: narrow)
+        Divider()
+        Text(
+            "j/k File  ·  n/p Hunk  ·  v Viewed  ·  c Comment  ·  u Layout  ·  / Filter  ·  ⌘↩ Submit comment"
+        )
+        .font(.caption2.monospaced())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(5)
+        Divider()
+        ReviewSubmitBar(
+            diff: diff, composer: composer, viewerLogin: github?.account?.login,
+            isSample: isSample,
+            suggestedEvent: model.hasNewCommits ? nil : suggestion.suggestion?.verdict.event,
+            onSubmitted: { await model.load() }
+        )
     }
 
     private func columns(_ diff: PullRequestDiff, files: [PullRequestFileDiff], narrow: Bool) -> some View {

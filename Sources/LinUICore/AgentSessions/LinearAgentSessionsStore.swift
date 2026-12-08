@@ -5,12 +5,12 @@ import Observation
 ///
 /// It lists the workspace's newest sessions, loads the selected session's
 /// timeline and plan, and posts replies into a session's thread. The list
-/// starts from the cache, so the panel has rows before the first refresh.
+/// starts from the cache, so the overview has rows before the first refresh.
 ///
 /// Polling is adaptive (`LinearAgentSessionPolling`): every few seconds
-/// while the panel is open and an agent is running, every few minutes when
-/// the panel is closed, which still keeps the toolbar count and the issue
-/// chip current.
+/// while the overview is open and an agent is running, every few minutes when
+/// the app is inactive and the overview is closed. While LinUI is active, it
+/// also polls every 20 seconds to keep the title-bar count current.
 @MainActor
 @Observable
 public final class LinearAgentSessionsStore {
@@ -34,7 +34,7 @@ public final class LinearAgentSessionsStore {
     /// Loaded timelines by session ID.
     public private(set) var details: [String: LinearAgentSessionDetail] = [:]
     public private(set) var selectedID: String?
-    public private(set) var isPanelVisible = false
+    public private(set) var isOverviewVisible = false
     public private(set) var isRefreshing = false
     public private(set) var lastRefreshedAt: Date?
     /// The last refresh's error, cleared by the next one that works.
@@ -186,17 +186,17 @@ public final class LinearAgentSessionsStore {
         if replyStatus != .sending {
             replyStatus = .idle
         }
-        if isPanelVisible {
+        if isOverviewVisible {
             restartPolling()
         }
     }
 
-    /// The panel polls fast while it is on screen. Opening it refreshes at once.
-    public func setPanelVisible(_ visible: Bool) {
-        guard visible != isPanelVisible else {
+    /// The overview polls fast while it is on screen. Opening it refreshes at once.
+    public func setOverviewVisible(_ visible: Bool) {
+        guard visible != isOverviewVisible else {
             return
         }
-        isPanelVisible = visible
+        isOverviewVisible = visible
         if visible || pollTask != nil {
             restartPolling()
         }
@@ -385,7 +385,7 @@ extension LinearAgentSessionsStore {
     public func setAppActive(_ active: Bool) {
         guard isAppActive != active else { return }
         isAppActive = active
-        if pollTask != nil, !isPanelVisible {
+        if pollTask != nil, !isOverviewVisible {
             restartPolling()
         }
     }
@@ -393,10 +393,13 @@ extension LinearAgentSessionsStore {
     /// When to poll next: the adaptive interval, or later during a
     /// rate-limit backoff.
     func nextDelay(after error: (any Error)?) -> Duration {
-        let interval: Duration = if isAppActive, !isPanelVisible {
+        let interval: Duration = if isAppActive, !isOverviewVisible {
             .seconds(20)
         } else {
-            LinearAgentSessionPolling.interval(panelVisible: isPanelVisible, anyRunning: runningCount > 0)
+            LinearAgentSessionPolling.interval(
+                overviewVisible: isOverviewVisible,
+                anyRunning: runningCount > 0
+            )
         }
         if let limited = error as? RateLimitedError, let retryAfter = limited.retryAfter {
             return max(interval, .seconds(retryAfter))
@@ -423,7 +426,7 @@ extension LinearAgentSessionsStore {
 
     /// One refresh; returns the seconds until the next.
     private func pollOnce() async -> TimeInterval {
-        await refresh(includeSelected: isPanelVisible)
+        await refresh(includeSelected: isOverviewVisible)
         let interval = Double(nextDelay(after: lastError).components.seconds)
         return max(interval, retryAt?.timeIntervalSince(clock.now) ?? 0)
     }

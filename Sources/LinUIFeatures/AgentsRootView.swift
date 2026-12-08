@@ -9,6 +9,7 @@
         private let titleBar: AppTitleBarSwitch
         private let openIssue: (URL, URL?) -> Void
         @State private var grouping = LinearAgentSessionGrouping.project
+        @State private var pendingSession: AgentSessionDeepLink?
 
         public init(
             session: AuthSession,
@@ -83,13 +84,18 @@
                     }
                 }
             }
-            .onAppear { agents.panelVisibilityChanged(true) }
-            .onDisappear { agents.panelVisibilityChanged(false) }
-            .onChange(of: agents.linear.map { ObjectIdentifier($0) }) {
-                grouping = .project
+            .onAppear {
+                agents.overviewVisibilityChanged(true)
+                openPendingSession()
             }
-            .onOpenURL { url in
-                _ = session.receiveSignInCallback(url)
+            .onDisappear { agents.overviewVisibilityChanged(false) }
+            .onOpenURL(perform: receive)
+            .onChange(of: session.state) {
+                openPendingSession()
+            }
+            .onChange(of: agents.linear.map(ObjectIdentifier.init)) {
+                grouping = .project
+                openPendingSession()
             }
             .background(LinUITheme.window)
         }
@@ -112,6 +118,29 @@
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+        }
+
+        private func receive(_ url: URL) {
+            guard let link = AgentSessionDeepLink(url: url) else {
+                _ = session.receiveSignInCallback(url)
+                return
+            }
+            pendingSession = link
+            openPendingSession()
+        }
+
+        private func openPendingSession() {
+            guard let link = pendingSession, session.state != .restoring else { return }
+            if link.workspaceID == LinearAccount.sample.workspaceID {
+                if session.inboxScope != .sample {
+                    session.browseSampleWorkspace()
+                }
+            } else if session.inboxScope != .workspace(link.workspaceID) {
+                session.select(workspaceID: link.workspaceID)
+            }
+            if agents.select(link) {
+                pendingSession = nil
+            }
         }
     }
 #endif

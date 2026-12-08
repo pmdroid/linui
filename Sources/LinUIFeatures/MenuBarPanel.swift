@@ -22,8 +22,6 @@
         /// Nil disables Refresh Inbox.
         var onRefresh: (@MainActor () -> Void)?
         var actions: MenuBarActions
-        /// Linear agent sessions that are active or awaiting input.
-        var runningAgentSessions = 0
         @ViewBuilder var content: Content
 
         var body: some View {
@@ -104,9 +102,6 @@
                     }
                 }
                 Spacer()
-                if let toggleAgentSessions = actions.toggleAgentSessions {
-                    agentSessionsButton(toggleAgentSessions)
-                }
                 Menu {
                     Button("Refresh Inbox") {
                         onRefresh?()
@@ -143,32 +138,6 @@
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-        }
-    }
-
-    extension MenuBarPanel {
-        /// Agent sessions (⌥⌘A), with the running count when agents work.
-        func agentSessionsButton(_ action: @escaping @MainActor () -> Void) -> some View {
-            Button {
-                action()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: runningAgentSessions > 0 ? "sparkles" : "sparkle")
-                    if runningAgentSessions > 0 {
-                        Text("\(runningAgentSessions)")
-                            .monospacedDigit()
-                    }
-                }
-                .foregroundStyle(runningAgentSessions > 0 ? LinUITheme.accent : LinUITheme.secondaryText)
-            }
-            .buttonStyle(.borderless)
-            .keyboardShortcut("a", modifiers: [.option, .command])
-            .help(runningAgentSessions > 0
-                ? "Agent sessions: \(runningAgentSessions) running (⌥⌘A)"
-                : "Agent sessions (⌥⌘A)")
-            .accessibilityLabel(runningAgentSessions > 0
-                ? "Agent sessions, \(runningAgentSessions) running"
-                : "Agent sessions")
         }
     }
 

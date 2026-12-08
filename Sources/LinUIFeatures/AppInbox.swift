@@ -50,8 +50,8 @@ public final class AppInbox {
     public let ruleSuggestions: MuteRuleSuggester
     public private(set) var reviewBadges: ReviewSuggestionBadgeStore?
     public let debugCapture: InboxResponseCapture
-    /// Local agent runs (review suggestions) for the Agent sessions
-    /// panel. Records only while the agent is active; scoped to the user.
+    /// Local agent runs for review suggestions.
+    /// Records only while the agent is active. Runs are scoped to the user.
     public let agentRuns: AgentRunLog
 
     @ObservationIgnored private let notifier: InboxNotifier?

@@ -131,11 +131,12 @@ struct LinearAgentSessionsTests {
         #expect(detail.timeline.map(\.id) == ["first", "late"])
     }
 
-    @Test func pollsFastOnlyWhileThePanelIsOpenAndAnAgentRuns() {
-        #expect(LinearAgentSessionPolling.interval(panelVisible: true, anyRunning: true) == .seconds(5))
-        #expect(LinearAgentSessionPolling.interval(panelVisible: true, anyRunning: false) == .seconds(20))
-        #expect(LinearAgentSessionPolling.interval(panelVisible: false, anyRunning: true) == .seconds(60))
-        #expect(LinearAgentSessionPolling.interval(panelVisible: false, anyRunning: false) == .seconds(300))
+    @Test func pollsFastOnlyWhileTheOverviewIsOpenAndAnAgentRuns() {
+        #expect(LinearAgentSessionPolling.interval(overviewVisible: true, anyRunning: true) == .seconds(5))
+        #expect(LinearAgentSessionPolling.interval(overviewVisible: true, anyRunning: false) == .seconds(20))
+        #expect(LinearAgentSessionPolling.interval(overviewVisible: false, anyRunning: true) == .seconds(60))
+        #expect(LinearAgentSessionPolling
+            .interval(overviewVisible: false, anyRunning: false) == .seconds(300))
     }
 
     // MARK: Store
@@ -176,8 +177,8 @@ struct LinearAgentSessionsTests {
         await store.refresh()
         #expect(store.sessions.map(\.id) == ["cached"])
         #expect(store.errorMessage?.contains("rate limit") == true)
-        // The backoff outlasts the open panel's fast interval.
-        store.setPanelVisible(true)
+        // The backoff outlasts the open overview's fast interval.
+        store.setOverviewVisible(true)
         store.stop()
         #expect(store.nextDelay(after: RateLimitedError(retryAfter: 120, snapshot: nil)) == .seconds(120))
         #expect(store.nextDelay(after: nil) == .seconds(5))
@@ -272,24 +273,24 @@ struct LinearAgentSessionsTests {
         #expect(readOnly.replyUnavailableReason(for: Self.session("a", .active)) != nil)
     }
 
-    @Test func openingThePanelRefreshesAtOnceAndPollsOnTheClock() async throws {
+    @Test func openingTheOverviewRefreshesAtOnceAndPollsOnTheClock() async throws {
         let clock = ManualClock(start: Self.now)
         let fetcher = FakeAgentSessionFetcher(sessions: [Self.session("a", .active)])
         let store = LinearAgentSessionsStore(fetcher: fetcher, replies: nil, clock: clock)
         defer { store.stop() }
 
-        store.setPanelVisible(true)
-        try await waitForPoll(on: clock, phase: "opening the panel")
+        store.setOverviewVisible(true)
+        try await waitForPoll(on: clock, phase: "opening the overview")
         #expect(await fetcher.listRequests == 1)
         #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(5)])
 
         clock.advance(by: 5)
-        try await waitForPoll(on: clock, phase: "polling the open panel")
+        try await waitForPoll(on: clock, phase: "polling the open overview")
         #expect(await fetcher.listRequests == 2)
         #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(10)])
 
-        store.setPanelVisible(false)
-        try await waitForPoll(on: clock, phase: "closing the panel")
+        store.setOverviewVisible(false)
+        try await waitForPoll(on: clock, phase: "closing the overview")
         #expect(await fetcher.listRequests == 3)
         #expect(clock.pendingDeadlines == [Self.now.addingTimeInterval(65)])
     }

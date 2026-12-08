@@ -54,7 +54,7 @@ struct LinearAgentChatTests {
             let code = try String(contentsOf: source.appendingPathComponent(file), encoding: .utf8)
             #expect(code.contains("LinearAgentChatTranscript("))
         }
-        let chatUsers = ["LinearAgentsTab.swift", "AgentSessionOverviewDetail.swift"]
+        let chatUsers = ["AgentSessionOverviewDetail.swift"]
         for file in chatUsers {
             let code = try String(contentsOf: source.appendingPathComponent(file), encoding: .utf8)
             #expect(code.contains("LinearAgentSessionChat("))

@@ -1,6 +1,6 @@
 import Foundation
 
-/// GraphQL documents for the Agent sessions panel's Linear agents tab.
+/// GraphQL documents for Linear agent sessions.
 ///
 /// Linear's public schema has `agentSessions` (pagination only, no filter),
 /// `agentSession(id:)` and `AgentSession.activities`; `Issue` has no

@@ -1,5 +1,10 @@
+import LinearAPI
 import LinUICore
 import SwiftUI
+
+public extension EnvironmentValues {
+    @Entry var openAgentSession: (@MainActor (URL) async -> Bool)?
+}
 
 extension IssueDetailContent {
     static func notificationTab(_ item: InboxItem) -> IssueDetailTab {
@@ -67,10 +72,7 @@ extension IssueDetailContent {
             delegate: detail.delegate,
             sessions: sessions(for: detail),
             canRemove: agents?.canRemoveDelegate == true,
-            open: {
-                agentSessionID = $0
-                tab = .agent
-            },
+            open: { viewAgentSession($0) },
             remove: {
                 guard let agents else { return }
                 try await agents.removeDelegate(issueID: detail.id)
@@ -85,6 +87,29 @@ extension IssueDetailContent {
                 await agents.linear?.refresh(includeSelected: false)
             }
         )
+    }
+
+    func viewAgentSession(_ sessionID: String?) {
+        guard let sessionID,
+              let workspaceID = agents?.workspaceID,
+              let url = AgentSessionDeepLink(sessionID: sessionID, workspaceID: workspaceID).url,
+              let openAgentSession
+        else {
+            focusAgentTab(sessionID)
+            return
+        }
+        Task {
+            if await !openAgentSession(url) {
+                focusAgentTab(sessionID)
+            }
+        }
+    }
+
+    private func focusAgentTab(_ sessionID: String?) {
+        if let sessionID {
+            agentSessionID = sessionID
+        }
+        tab = .agent
     }
 }
 

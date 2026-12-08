@@ -126,8 +126,8 @@ public actor InMemoryLinearAgentSessionCache: LinearAgentSessionCaching {
 /// go only to the agent's app, so this polls: fast while the panel is open
 /// and a session runs, slowly when nothing is on screen.
 public enum LinearAgentSessionPolling {
-    public static func interval(panelVisible: Bool, anyRunning: Bool) -> Duration {
-        switch (panelVisible, anyRunning) {
+    public static func interval(overviewVisible: Bool, anyRunning: Bool) -> Duration {
+        switch (overviewVisible, anyRunning) {
         case (true, true): .seconds(5)
         case (true, false): .seconds(20)
         case (false, true): .seconds(60)

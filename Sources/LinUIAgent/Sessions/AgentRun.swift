@@ -1,7 +1,7 @@
 import Foundation
 import LinUICore
 
-/// What an agent run is for: the Agent sessions panel's row title and the
+/// What an agent run is for: the Local agent tab's row title and the
 /// target Retry and steering notes go to.
 public struct AgentJob: Equatable, Hashable, Sendable, Codable {
     public enum Kind: String, Equatable, Hashable, Sendable, Codable {
@@ -165,7 +165,7 @@ public struct AgentRun: Equatable, Sendable, Codable, Identifiable {
 }
 
 public extension ReviewSuggestionResult {
-    /// How a review suggestion ends in the Agent sessions panel.
+    /// How a review suggestion ends in the Local agent tab.
     var runStatus: AgentRunStatus {
         switch self {
         case .ready:

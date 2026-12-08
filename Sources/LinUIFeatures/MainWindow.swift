@@ -119,7 +119,7 @@ public struct MainWindow: View {
     /// it was too large for the type checker to finish in time.
     public var body: some View {
         ruleOfferChrome(
-            agentChrome(ruleEditing(reviewTracking(deepLinks(selectionTracking(actionChrome(splitView))))))
+            ruleEditing(reviewTracking(deepLinks(selectionTracking(actionChrome(splitView)))))
         )
         .task {
             let issues = issues
