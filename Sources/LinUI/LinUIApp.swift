@@ -19,8 +19,6 @@ struct LinUIApp: App {
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
         @State private var windowSwitch = AppWindowSwitch(current: .inbox)
     #endif
-    /// Linear agent sessions for the Agent sessions panel (⌥⌘A), the
-    /// toolbar indicator, the menu bar and the issue chip.
     @State private var agentSessions: AgentSessionsCenter
     @State private var inbox: AppInbox
     @State private var github: GitHubConnection
@@ -63,13 +61,9 @@ struct LinUIApp: App {
         // background refresh launch has an inbox to poll.
         let inbox = AppInbox(session: session, notifier: notifier, githubConnection: github)
         #if os(macOS)
-            let agentSessions = AgentSessionsCenter(
-                session: session,
-                localRuns: inbox.agentRuns,
-                loadsOverview: true
-            )
+            let agentSessions = AgentSessionsCenter(session: session, loadsOverview: true)
         #else
-            let agentSessions = AgentSessionsCenter(session: session, localRuns: inbox.agentRuns)
+            let agentSessions = AgentSessionsCenter(session: session)
         #endif
         agentSessions.start()
         _agentSessions = State(initialValue: agentSessions)
@@ -85,7 +79,6 @@ struct LinUIApp: App {
             _liveWindows = State(initialValue: liveWindows)
             let linkOpener = LinkOpener(liveWindows: liveWindows)
             _linkOpener = State(initialValue: linkOpener)
-            AgentSessionsPanelHost.install(center: agentSessions, inbox: inbox, linkOpener: linkOpener)
             _liveOverlays = State(initialValue: overlays)
             // After launch: popped-out pictures open their overlays again.
             Task { @MainActor in
@@ -111,6 +104,8 @@ struct LinUIApp: App {
                 .environment(liveWindows)
                 .environment(liveFrames)
                 .linkOpener(linkOpener)
+                .environment(\.openAgentSession, openAgentSession)
+                .environment(\.copyLocalAgentTranscript, copyLocalAgentTranscript)
                 .environment(\.liveInputLayer, .appKit)
                 .environment(\.livePictureLayer, .metal)
                 .onAppear {
@@ -135,7 +130,6 @@ struct LinUIApp: App {
             AppWindowSwitchCommands(windowSwitch)
             InboxCommands()
             InboxActionCommands()
-            AgentSessionsCommands(center: agentSessions)
             CommandGroup(after: .help) {
                 LiveInputProbeCommand()
                 Button("Export Debug Bundle…") {
@@ -176,6 +170,7 @@ struct LinUIApp: App {
                         .environment(github)
                         .environment(inbox)
                         .linkOpener(linkOpener)
+                        .environment(\.copyLocalAgentTranscript, copyLocalAgentTranscript)
                         // Counted like inbox windows, so LinUI keeps its Dock
                         // icon while a diff is open.
                         .onAppear {
@@ -191,7 +186,7 @@ struct LinUIApp: App {
             .handlesExternalEvents(matching: [])
 
             MenuBarExtra {
-                MenuBarContent(inbox: inbox, agentSessions: agentSessions)
+                MenuBarContent(inbox: inbox)
                     .linkOpener(linkOpener)
             } label: {
                 MenuBarLabel(inbox: inbox)

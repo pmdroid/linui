@@ -201,7 +201,7 @@
                     set: { (keeps: Bool) in preferences.setKeepsSessionDiffs(keeps) }
                 )) {
                     Text("Keep diffs in saved agent session logs")
-                    Text("The Agent sessions panel saves your last \(AgentRunLog.savedLimit) runs. "
+                    Text("The Local agent tab saves your last \(AgentRunLog.savedLimit) runs. "
                         + "Without this, diffs and code are taken out before they are saved.")
                 }
             } header: {

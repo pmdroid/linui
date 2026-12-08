@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something an agent reported while it answered a prompt, beyond the reply
-/// text: what the Agent sessions panel shows live.
+/// text: what the Local agent tab shows live.
 ///
 /// ACP sends these as `session/update` notifications (and
 /// `session/request_permission` requests). `ACPSessionUpdates` turns them

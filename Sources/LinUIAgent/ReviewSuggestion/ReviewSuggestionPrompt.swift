@@ -9,7 +9,7 @@ public struct ReviewSuggestionInput: Equatable, Sendable {
     public var diff: PullRequestDiff
     public var commits: [PullRequestCommit]
     public var issue: ReviewLinkedIssue?
-    /// The reviewer's note from the Agent sessions panel ("make the review
+    /// The reviewer's note from the Local agent tab ("make the review
     /// shorter"), sent last in the prompt.
     public var steering: String?
 

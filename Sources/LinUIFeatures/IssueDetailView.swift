@@ -75,6 +75,7 @@ struct IssueDetailContent: View {
     @State var agentSessionID: String?
     @State var agentPullRequest: IssueAttachment?
     @Environment(AgentSessionsCenter.self) var agents: AgentSessionsCenter?
+    @Environment(\.openAgentSession) var openAgentSession
     /// Nil until the Properties button is used: shown beside the issue in
     /// regular width, hidden on iPhone, where the inspector is a sheet.
     @State private var showsInspector: Bool?
@@ -314,7 +315,7 @@ struct IssueDetailContent: View {
                 IssueAgentOverview(
                     session: IssueAgentSessions.selected(from: sessions(for: detail)),
                     delegate: detail.delegate,
-                    open: { tab = .agent }
+                    open: viewAgentSession
                 )
             }
             IssueOverviewView(detail: detail)

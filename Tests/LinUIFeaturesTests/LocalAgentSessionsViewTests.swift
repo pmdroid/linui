@@ -6,16 +6,16 @@ import Foundation
 import SwiftUI
 import Testing
 
-/// The Agent sessions panel's Local agent tab (PAS-3089), rendered like the
+/// The review pane's Local agent tab (PAS-3089), rendered like the
 /// mock: a running suggestion with a thought, a tool call, Markdown, a plan and
 /// token use, with a completed suggestion. The PNGs go with the
 /// other snapshots (`LINUI_SNAPSHOT_DIR`).
 @MainActor
-struct AgentSessionsPanelTests {
+struct LocalAgentSessionsViewTests {
     private static let size = CGSize(width: 440, height: 680)
 
-    private func panel(runs: AgentRunLog, offReason: AgentOffReason? = nil) -> some View {
-        LocalAgentSessionsView(runs: runs, offReason: offReason, actions: .none)
+    private func localAgent(runs: AgentRunLog, offReason: AgentOffReason? = nil) -> some View {
+        LocalAgentSessionsView(runs: runs, offReason: offReason)
             .background(LinUITheme.list)
             .frame(width: Self.size.width, height: Self.size.height)
     }
@@ -30,7 +30,7 @@ struct AgentSessionsPanelTests {
         #expect(runs.selectedRun?.status == .running)
 
         let image = try Snapshot.render(
-            panel(runs: runs),
+            localAgent(runs: runs),
             appearance: appearance,
             name: "agent-sessions-local-\(appearance)"
         )
@@ -47,7 +47,7 @@ struct AgentSessionsPanelTests {
         let runs = AgentRunLog()
         #expect(!runs.isRecording)
         let image = try Snapshot.render(
-            panel(runs: runs, offReason: .disabled),
+            localAgent(runs: runs, offReason: .disabled),
             appearance: .light,
             name: "agent-sessions-local-off"
         )

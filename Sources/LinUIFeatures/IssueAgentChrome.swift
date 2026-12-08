@@ -31,7 +31,7 @@ struct IssueAgentTabLabel: View {
 struct IssueAgentOverview: View {
     var session: LinearAgentSession?
     var delegate: Person?
-    var open: () -> Void
+    var open: (String?) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -41,9 +41,9 @@ struct IssueAgentOverview: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button("View", action: open)
+            Button("View") { open(session?.id) }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("View Agent tab")
+                .accessibilityLabel("View agent session")
         }
         .font(.callout)
         .issueAgentCard(tint: LinUITheme.tint(.purple))

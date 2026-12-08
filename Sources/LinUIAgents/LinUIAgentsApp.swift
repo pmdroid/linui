@@ -36,6 +36,7 @@ struct LinUIAgentsApp: App {
             AppWindowSwitchCommands(windowSwitch)
         }
         .defaultSize(width: 1180, height: 720)
+        .handlesExternalEvents(matching: ["*"])
     }
 
     private static func openIssue(_ url: URL, fallback: URL?) {

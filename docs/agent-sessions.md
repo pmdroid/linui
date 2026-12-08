@@ -1,6 +1,6 @@
 # Linear agent sessions (PAS-3087)
 
-The Agent sessions panel's **Linear agents** tab shows the AgentSessions of a workspace: agents such as Paws, Cursor or Codex working on an issue someone delegated to them or mentioned them on. This page records what Linear's public API offers for that, as of the schema `Scripts/codegen.sh` pins (`linear/linear` at `31f4dd9`), and what LinUI does with it.
+LinUI Agents shows the agent sessions of a workspace: agents such as Paws, Cursor or Codex working on an issue someone delegated to them or mentioned them on. This page records what Linear's public API offers for that, as of the schema `Scripts/codegen.sh` pins (`linear/linear` at `31f4dd9`), and what LinUI does with it.
 
 ## Reading
 
@@ -20,11 +20,11 @@ A status this build doesn't know reads as `stale`, so it is shown but never coun
 
 ## Live updates
 
-LinUI polls (`LinearAgentSessionPolling`): every 5 seconds while the panel is open and a session runs, 20 seconds while it is open otherwise, every minute while it is closed and a session runs, and every 5 minutes when nothing runs. A rate limit waits for `Retry-After`. Opening the panel or selecting a session refreshes at once.
+LinUI Agents polls every 5 seconds while its window is open and a session runs, and every 20 seconds while the window is open otherwise. The active LinUI app also polls every 20 seconds to keep the title-bar count current. In the background with the overview closed, polling runs every minute if a session is running and every five minutes otherwise. A rate limit waits for `Retry-After`. Opening the LinUI Agents window or selecting a session refreshes at once.
 
 Linear's schema has `agentSessionCreated` / `Updated` and `agentActivityCreated` / `Updated` / `Archived` subscriptions. LinUI hasn't confirmed that subscription events reach a user OAuth token (see [realtime-subscriptions.md](realtime-subscriptions.md)), so they aren't used. AgentSessionEvent webhooks go only to the agent's own app.
 
-The session list, not the activities, is cached per workspace in `Caches/<bundle id>/AgentSessions/<workspace>.json`, so the panel has rows before the first refresh after launch. Sign-out deletes it with the rest of the account's local data.
+The session list, not the activities, is cached per workspace in `Caches/<bundle id>/AgentSessions/<workspace>.json`, so the overview has rows before the first refresh after launch. Sign-out deletes it with the rest of the account's local data.
 
 ## Replying
 
@@ -32,7 +32,7 @@ The session list, not the activities, is cached per workspace in `Caches/<bundle
 
 ## Stopping
 
-No public mutation lets a user stop or dismiss a session: `agentActivityCreate` can't send a `stop` signal for a person, and there is no `agentSessionDismiss`. Removing the delegate (`issueUpdate` with `delegateId: null`) may stop the agent, but it changes the issue for everyone, so LinUI doesn't offer it. The panel says "To stop the agent, open the session in Linear." If Linear adds a stop or dismiss mutation for users, wire it to a Stop button in `LinearAgentSessionDetailView`.
+No public mutation lets a user stop or dismiss a session: `agentActivityCreate` can't send a `stop` signal for a person, and there is no `agentSessionDismiss`. Removing the delegate (`issueUpdate` with `delegateId: null`) may stop the agent, but it changes the issue for everyone, and LinUI exposes that action separately on the issue. In LinUI Agents, **Stop in Linear** opens the session on the web.
 
 ## Testing with finear
 

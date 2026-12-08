@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Whatever owns an agent job and can run it again: the Review tab,
-/// the review suggestion. The Agent sessions panel's Retry and
+/// the review suggestion. The Local agent tab's Retry and
 /// steering field go to it.
 @MainActor
 public protocol AgentRunHandling: AnyObject {
@@ -16,8 +16,8 @@ public protocol AgentRunHandling: AnyObject {
     func steerAgentRun(_ note: String)
 }
 
-/// The local agent runs of this LinUI session, newest first, for the Agent
-/// sessions panel's Local agent tab.
+/// The local agent runs of this LinUI session, newest first, for the review
+/// pane's Local agent tab.
 ///
 /// Callers wrap a job in `AgentRunLog.record(in:job:…)`. The run then gets
 /// every prompt and session event of the backend it was given, live, and

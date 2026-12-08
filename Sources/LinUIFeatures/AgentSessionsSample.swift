@@ -65,8 +65,7 @@
     #Preview("Local agent") {
         LocalAgentSessionsView(
             runs: .sample(),
-            offReason: nil,
-            actions: .none
+            offReason: nil
         )
         .frame(width: 440, height: 640)
     }
@@ -74,8 +73,7 @@
     #Preview("Agent off") {
         LocalAgentSessionsView(
             runs: AgentRunLog(),
-            offReason: .disabled,
-            actions: .none
+            offReason: .disabled
         )
         .frame(width: 440, height: 640)
     }

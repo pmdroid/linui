@@ -4,7 +4,7 @@ import GitHubAPI
 import LinUICore
 import Testing
 
-/// Agent runs for the Agent sessions panel: live transcripts, Stop, the
+/// Agent runs for the Local agent tab: live transcripts, Stop, the
 /// session list, Retry and steering, persistence and redaction (PAS-3089).
 @MainActor
 struct AgentRunLogTests {

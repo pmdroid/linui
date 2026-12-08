@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import Foundation
+    import LinearAPI
     import LinUICore
     import LinUIFeatures
     import SwiftUI
@@ -48,10 +49,28 @@
         }
     }
 
+    @MainActor
+    func openAgentSession(_ url: URL) async -> Bool {
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: AppIdentity.agentsBundleID)
+        else { return false }
+        do {
+            _ = try await workspace.open([url], withApplicationAt: app, configuration: .init())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    @MainActor
+    func copyLocalAgentTranscript(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     /// The popover's contents, with the window and AppKit actions it needs.
     struct MenuBarContent: View {
         let inbox: AppInbox
-        let agentSessions: AgentSessionsCenter
         @Environment(\.openSettings) private var openSettings
 
         var body: some View {
@@ -70,12 +89,8 @@
                     },
                     quit: {
                         NSApp.terminate(nil)
-                    },
-                    toggleAgentSessions: {
-                        agentSessions.togglePanel()
                     }
-                ),
-                agentSessions: agentSessions
+                )
             )
         }
     }
@@ -118,22 +133,6 @@
                     }
                 },
             ]
-        }
-    }
-
-    /// Keeps the Agent sessions panel's controller alive for the app's
-    /// lifetime; the center holds it weakly.
-    @MainActor
-    enum AgentSessionsPanelHost {
-        private static var controller: AgentSessionsPanelController?
-
-        static func install(center: AgentSessionsCenter, inbox: AppInbox, linkOpener: LinkOpener) {
-            guard controller == nil else {
-                return
-            }
-            controller = AgentSessionsPanelController(center: center, inbox: inbox) { view in
-                AnyView(view.environment(center).linkOpener(linkOpener))
-            }
         }
     }
 #endif

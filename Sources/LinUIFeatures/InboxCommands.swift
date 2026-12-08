@@ -28,22 +28,3 @@ public struct InboxCommands: Commands {
         }
     }
 }
-
-/// View → Agent Sessions (⌥⌘A): opens or closes the floating Agent sessions
-/// panel from any LinUI window.
-public struct AgentSessionsCommands: Commands {
-    private let center: AgentSessionsCenter
-
-    public init(center: AgentSessionsCenter) {
-        self.center = center
-    }
-
-    public var body: some Commands {
-        CommandGroup(after: .toolbar) {
-            Button("Agent Sessions") {
-                center.togglePanel()
-            }
-            .keyboardShortcut("a", modifiers: [.option, .command])
-        }
-    }
-}
