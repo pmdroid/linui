@@ -4,6 +4,7 @@ import Foundation
 /// `"\(teamID).\(bundleID)"`, and `App/Info.plist` carries `bundleID`.
 public enum AppIdentity {
     public static let bundleID = "com.pmdroid.linui"
+    public static let agentsBundleID = "com.pmdroid.linui.agents"
     /// Apple Developer Team ID that signs LinUI.
     public static let teamID = "W363QN58YY"
     public static var applicationIdentifier: String {
@@ -34,4 +35,5 @@ public enum LinearRedirect {
     /// web authentication session did not capture the https redirect itself.
     public static let appScheme = AppIdentity.bundleID
     public static let appFallback = staticURL("\(appScheme)://oauth/callback")
+    public static let agentsFallback = staticURL("\(AppIdentity.agentsBundleID)://oauth/callback")
 }

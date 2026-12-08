@@ -35,7 +35,7 @@ public final class LinearSignInFlow {
     }
 
     public let signIn: LinearSignIn
-    private let makeLoopback: MakeLoopback
+    private let makeLoopback: MakeLoopback?
     private var pending: Pending?
     private var webTask: Task<Void, Never>?
     private var attempts = 0
@@ -43,7 +43,7 @@ public final class LinearSignInFlow {
 
     public init(
         signIn: LinearSignIn,
-        makeLoopback: @escaping MakeLoopback = { LoopbackRedirectServer(endpoint: $0) }
+        makeLoopback: MakeLoopback? = nil
     ) {
         self.signIn = signIn
         self.makeLoopback = makeLoopback
@@ -66,7 +66,10 @@ public final class LinearSignInFlow {
         }
         var listener: (any LoopbackListening)?
         if let endpoint = authorization.loopback {
-            let server = makeLoopback(endpoint)
+            let server = makeLoopback?(endpoint) ?? LoopbackRedirectServer(
+                endpoint: endpoint,
+                target: authorization.appCallback
+            )
             do {
                 try server.start()
             } catch {
@@ -74,14 +77,8 @@ public final class LinearSignInFlow {
             }
             listener = server
         }
-        let callback: URL
-        do {
-            callback = try await waitForCallback(authorization, authenticate: authenticate)
-            listener?.stop()
-        } catch {
-            listener?.stop()
-            throw error
-        }
+        defer { listener?.stop() }
+        let callback = try await waitForCallback(authorization, authenticate: authenticate)
         try await signIn.complete(authorization, callback: callback)
     }
 

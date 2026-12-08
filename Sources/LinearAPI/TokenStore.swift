@@ -58,6 +58,16 @@ public actor TokenStore {
     private var nextSaveRetry: Date?
 
     private var tokens: OAuthTokens?
+    /// Kept during failed refresh saves so a retry still checks the original grant.
+    private var savedTokens: OAuthTokens?
+
+    private var sharedPersistence: KeychainTokenPersistence? {
+        guard let keychain = persistence as? KeychainTokenPersistence, keychain.isSharedAcrossProcesses else {
+            return nil
+        }
+        return keychain
+    }
+
     private var refreshTask: Task<OAuthTokens, any Error>?
     /// Bumped whenever the tokens are replaced or cleared, so a refresh that
     /// finishes afterwards can't write stale tokens back.
@@ -92,6 +102,7 @@ public actor TokenStore {
     @discardableResult
     public func restore() throws -> Bool {
         tokens = try persistence.load()
+        savedTokens = tokens
         return tokens != nil
     }
 
@@ -99,6 +110,7 @@ public actor TokenStore {
     public func signIn(with newTokens: OAuthTokens) throws {
         try persistence.save(newTokens)
         replace(with: newTokens)
+        savedTokens = newTokens
         updateSaveStatus(.saved)
     }
 
@@ -115,6 +127,7 @@ public actor TokenStore {
         // A copy left behind is dropped as a duplicate on a later launch.
         try? persistence.delete()
         persistence = destination
+        savedTokens = tokens
         updateSaveStatus(.saved)
     }
 
@@ -131,10 +144,10 @@ public actor TokenStore {
     /// A usable access token, refreshed first when it expires within the
     /// leeway.
     public func accessToken() async throws -> String {
+        retrySaveIfDue()
         guard let tokens else {
             throw TokenStoreError.signedOut
         }
-        retrySaveIfDue()
         if now() < tokens.expiresAt.addingTimeInterval(-refreshLeeway) {
             return tokens.accessToken
         }
@@ -160,7 +173,8 @@ public actor TokenStore {
     /// whether the server confirmed the revoke.
     @discardableResult
     public func signOut() async -> Bool {
-        guard let current = tokens else {
+        let latest = try? sharedPersistence?.loadLatest()
+        guard let current = latest ?? tokens else {
             clearLocalState(reason: .userRequested)
             return true
         }
@@ -177,7 +191,12 @@ public actor TokenStore {
         } catch {
             revoked = false
         }
-        clearLocalState(reason: .userRequested)
+        if let sharedPersistence, let savedTokens = latest ?? savedTokens {
+            _ = try? sharedPersistence.update(nil, replacing: savedTokens)
+            clearLocalState(reason: .userRequested, deletePersisted: false)
+        } else {
+            clearLocalState(reason: .userRequested)
+        }
         return revoked
     }
 
@@ -190,8 +209,22 @@ public actor TokenStore {
         guard let current = tokens else {
             throw TokenStoreError.signedOut
         }
+        if let sharedPersistence, saveStatus == .saved {
+            guard let latest = try sharedPersistence.loadLatest() else {
+                clearLocalState(reason: .refreshRejected, deletePersisted: false)
+                throw TokenStoreError.signedOut
+            }
+            if latest.refreshToken != current.refreshToken {
+                tokens = latest
+                savedTokens = latest
+                if now() < latest.expiresAt.addingTimeInterval(-refreshLeeway) {
+                    return latest
+                }
+            }
+        }
         let startedIn = generation
-        let task = Task { try await self.performRefresh(from: current, startedIn: startedIn) }
+        let refreshTokens = tokens ?? current
+        let task = Task { try await self.performRefresh(from: refreshTokens, startedIn: startedIn) }
         refreshTask = task
         defer {
             if refreshTask == task {
@@ -217,13 +250,13 @@ public actor TokenStore {
                 // failure is reported and the write retried.
                 tokens = fresh
                 persist(fresh)
-                return fresh
+                guard let tokens else {
+                    throw TokenStoreError.signedOut
+                }
+                return tokens
             } catch let error as OAuthTokenError {
                 if case .rejected = error {
-                    if startedIn == generation {
-                        clearLocalState(reason: .refreshRejected)
-                    }
-                    throw TokenStoreError.signedOut
+                    return try recoverRejectedRefresh(startedIn: startedIn)
                 }
                 guard attempt < refreshRetries else {
                     throw error
@@ -243,11 +276,39 @@ public actor TokenStore {
         }
     }
 
+    private func recoverRejectedRefresh(startedIn: Int) throws -> OAuthTokens {
+        guard startedIn == generation else {
+            throw TokenStoreError.signedOut
+        }
+        if let sharedPersistence, let savedTokens {
+            if let replacement = try sharedPersistence.update(nil, replacing: savedTokens) {
+                tokens = replacement
+                self.savedTokens = replacement
+                updateSaveStatus(.saved)
+                return replacement
+            }
+            clearLocalState(reason: .refreshRejected, deletePersisted: false)
+        } else {
+            clearLocalState(reason: .refreshRejected)
+        }
+        throw TokenStoreError.signedOut
+    }
+
     // MARK: - Saving
 
     private func persist(_ value: OAuthTokens) {
         do {
-            try persistence.save(value)
+            if let sharedPersistence, let savedTokens {
+                guard let winner = try sharedPersistence.update(value, replacing: savedTokens) else {
+                    clearLocalState(reason: .refreshRejected, deletePersisted: false)
+                    return
+                }
+                tokens = winner
+                self.savedTokens = winner
+            } else {
+                try persistence.save(value)
+                savedTokens = value
+            }
             updateSaveStatus(.saved)
         } catch {
             nextSaveRetry = now().addingTimeInterval(Self.saveRetryInterval)
@@ -282,12 +343,15 @@ public actor TokenStore {
         tokens = newTokens
     }
 
-    private func clearLocalState(reason: SignOutReason) {
+    private func clearLocalState(reason: SignOutReason, deletePersisted: Bool = true) {
         generation += 1
         refreshTask?.cancel()
         refreshTask = nil
         tokens = nil
-        try? persistence.delete()
+        savedTokens = nil
+        if deletePersisted {
+            try? persistence.delete()
+        }
         updateSaveStatus(.saved)
         signOutContinuation.yield(reason)
     }

@@ -11,10 +11,24 @@ struct WorkspaceSwitcher: Sendable {
     var canAddWorkspace: Bool
     var isAddingWorkspace: Bool
     var select: @MainActor @Sendable (String) -> Void
-    var browseSampleWorkspace: @MainActor @Sendable () -> Void
+    var browseSampleWorkspace: (@MainActor @Sendable () -> Void)?
     /// Starts a Linear sign-in that opens Linear through the closure it is
     /// given. Linear's authorize page chooses the workspace.
     var addWorkspace: @MainActor @Sendable (@escaping LinearSignInFlow.Authenticate) -> Void
+
+    @MainActor
+    init(session: AuthSession, showsSample: Bool = true) {
+        state = session.switcher
+        canAddWorkspace = session.canSignIn
+        isAddingWorkspace = session.isSigningIn
+        select = { session.select(workspaceID: $0) }
+        if showsSample {
+            browseSampleWorkspace = { session.browseSampleWorkspace() }
+        }
+        addWorkspace = { authenticate in
+            Task { await session.signIn(authenticate: authenticate) }
+        }
+    }
 }
 
 extension EnvironmentValues {
@@ -59,8 +73,10 @@ struct WorkspaceHeader: View {
                 Text(option.name)
                     .tag(option.id)
             }
-            Text("\(SampleWorkspace.name) (sample)")
-                .tag(Self.sampleTag)
+            if switcher.browseSampleWorkspace != nil {
+                Text("\(SampleWorkspace.name) (sample)")
+                    .tag(Self.sampleTag)
+            }
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -89,7 +105,7 @@ struct WorkspaceHeader: View {
             },
             set: { id in
                 if id == Self.sampleTag {
-                    switcher.browseSampleWorkspace()
+                    switcher.browseSampleWorkspace?()
                 } else {
                     switcher.select(id)
                 }

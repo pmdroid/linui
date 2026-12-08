@@ -3,8 +3,8 @@
 # every rebuild the same way. Called by Scripts/build.sh. macOS only.
 #
 # 1. An Apple Development identity of team W363QN58YY plus a macOS
-#    development provisioning profile for com.pmdroid.linui: signed with
-#    App/LinUI.entitlements (the entitlements the profile allows), the
+#    development provisioning profile for the bundle ID: signed with
+#    that app's allowed entitlements, the
 #    profile embedded. The app gets the keychain access group
 #    W363QN58YY.com.pmdroid.linui and keeps sign-ins in the data protection
 #    keychain, which never shows a keychain password prompt.
@@ -15,19 +15,35 @@
 # 3. No identity: signed ad hoc. The only identity is the code hash, which
 #    every rebuild changes, so the keychain prompt comes back after each one.
 #
-# Overrides: LINUI_CODESIGN_IDENTITY (SHA-1 or name of the identity) and
-# LINUI_PROVISIONING_PROFILE (path to a .provisionprofile). The profile is
-# otherwise looked up as Config/LinUI.provisionprofile and in the folders
-# Xcode downloads profiles to.
+# Overrides: LINUI_CODESIGN_IDENTITY and a per-app provisioning profile
+# (LINUI_PROVISIONING_PROFILE or LINUI_AGENTS_PROVISIONING_PROFILE).
+# Otherwise profiles are looked up in Config and Xcode's profile folders.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 app="${1:-build/LinUI.app}"
 team_id="W363QN58YY"
-bundle_id="com.pmdroid.linui"
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app}/Contents/Info.plist")"
 app_id="${team_id}.${bundle_id}"
-entitlements="App/LinUI.entitlements"
+access_group="${team_id}.com.pmdroid.linui"
+case "${bundle_id}" in
+  com.pmdroid.linui)
+    target=LinUI
+    profile_override="${LINUI_PROVISIONING_PROFILE:-}"
+    profile_variable=LINUI_PROVISIONING_PROFILE
+    ;;
+  com.pmdroid.linui.agents)
+    target=LinUIAgents
+    profile_override="${LINUI_AGENTS_PROVISIONING_PROFILE:-}"
+    profile_variable=LINUI_AGENTS_PROVISIONING_PROFILE
+    ;;
+  *)
+    echo "Unknown app bundle ID: ${bundle_id}" >&2
+    exit 1
+    ;;
+esac
+entitlements="App/${target}.entitlements"
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -83,7 +99,8 @@ profile_fits() {
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "${plist}" 2>/dev/null)" == "${app_id}" ]] \
     || return 1
   /usr/libexec/PlistBuddy -c 'Print :Entitlements:keychain-access-groups' "${plist}" 2>/dev/null \
-    | grep -Eq "^ *(${team_id}\\.\\*|${app_id})\$" || return 1
+    | sed 's/^ *//' \
+    | grep -Fx -e "${team_id}.*" -e "${access_group}" >/dev/null || return 1
   local expires now
   expires="$(plutil -extract ExpirationDate raw -o - "${plist}" 2>/dev/null)" || return 1
   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -113,10 +130,10 @@ profile_fits() {
 find_profile() {
   local identity="$1" candidate
   local candidates=()
-  if [[ -n "${LINUI_PROVISIONING_PROFILE:-}" ]]; then
-    candidates+=("${LINUI_PROVISIONING_PROFILE}")
+  if [[ -n "${profile_override}" ]]; then
+    candidates+=("${profile_override}")
   else
-    candidates+=(Config/LinUI.provisionprofile)
+    candidates+=("Config/${target}.provisionprofile")
     shopt -s nullglob
     candidates+=(
       "${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.provisionprofile
@@ -170,13 +187,13 @@ if profile="$(find_profile "${identity}")"; then
   allowed_entitlements "${work}/LinUI.entitlements"
   codesign --force --timestamp=none --sign "${identity}" --entitlements "${work}/LinUI.entitlements" "${app}"
   echo "Signed with ${name} and the profile ${profile}."
-  echo "Sign-ins use the data protection keychain (access group ${app_id}): no keychain prompts."
+  echo "Sign-ins use the data protection keychain (access group ${access_group}): no keychain prompts."
 else
   codesign --force --timestamp=none --sign "${identity}" "${app}"
   echo "Signed with ${name}."
   warn "no macOS development provisioning profile for ${app_id} that includes this certificate and this Mac,"
   warn "so the app has no keychain access group and keeps sign-ins in the login keychain."
   warn "macOS asks once per launch until you choose Always Allow, which then lasts across rebuilds."
-  warn "Set LINUI_PROVISIONING_PROFILE or save the profile as Config/LinUI.provisionprofile. See README > Keychain."
+  warn "Set ${profile_variable} or save the profile as Config/${target}.provisionprofile. See README > Keychain."
 fi
 codesign --verify --strict "${app}"

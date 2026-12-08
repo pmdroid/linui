@@ -33,20 +33,8 @@ struct LinUIApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        let config = Self.oauthConfig()
-        let client = OAuthTokenClient(
-            clientID: config.linearClientID,
-            transport: URLSessionTransport()
-        )
-        // One token store and offline cache per Linear workspace. Their tokens
-        // and the GitHub credential share one Keychain item, read once.
-        let grants = LinearWorkspaceGrants(vault: KeychainTokenVault(), client: client)
-        let workspaces = LinearWorkspaces(grants: grants, caches: SwiftDataWorkspaceCaches())
-        // PKCE with the public client ID; the token exchange sends no secret.
-        // Linear's authorize page chooses the workspace; the grant is saved
-        // under it next to the others.
-        let signIn = LinearSignIn(config: config, tokenClient: client, grants: grants)
-        let session = AuthSession(workspaces: workspaces, signIn: signIn)
+        let config = OAuthClientConfig.fromBundle()
+        let session = AuthSession(config: config, caches: SwiftDataWorkspaceCaches())
         let githubClient = GitHubAuthClient(clientID: config.githubClientID, transport: URLSessionTransport())
         let githubStore = GitHubTokenStore(
             persistence: KeychainGitHubCredentialPersistence(),
@@ -219,18 +207,5 @@ struct LinUIApp: App {
         #else
             AppLinks.open(url)
         #endif
-    }
-
-    /// `Scripts/build.sh` copies `Config/oauth.json` into the app bundle when
-    /// it exists, which points a local build at other OAuth apps. Without it
-    /// the app uses the registered LinUI Linear app (`OAuthClientConfig.bundled`).
-    private static func oauthConfig() -> OAuthClientConfig {
-        guard let url = Bundle.main.url(forResource: "oauth", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let config = try? OAuthClientConfig.load(from: data)
-        else {
-            return .bundled
-        }
-        return config
     }
 }

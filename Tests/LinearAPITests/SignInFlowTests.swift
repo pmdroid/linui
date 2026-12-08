@@ -234,7 +234,8 @@ struct LoopbackRedirectTests {
     /// The development sign-in end to end: Linear's redirect reaches the
     /// loopback listener, which sends the browser on to the app scheme.
     @MainActor
-    @Test func developmentSignInGoesThroughTheLoopbackListener() async throws {
+    @Test(arguments: [LinearRedirect.appFallback, LinearRedirect.agentsFallback])
+    func developmentSignInGoesThroughTheLoopbackListener(appCallback: URL) async throws {
         let probe = LoopbackRedirectServer(endpoint: LoopbackEndpoint(port: 0, path: "/"))
         try probe.start()
         let port = probe.port
@@ -243,13 +244,22 @@ struct LoopbackRedirectTests {
         var config = OAuthClientConfig.development
         config.linearRedirectURI = "http://127.0.0.1:\(port)/oauth/callback"
         let http = FakeHTTP { _ in (200, tokenResponse(access: "access-1", refresh: "refresh-1")) }
-        let signIn = makeSignIn(http: http, config: config)
+        var signIn = makeSignIn(http: http, config: config)
+        signIn.appCallback = appCallback
         let flow = LinearSignInFlow(signIn: signIn)
         try await flow.run { attempt in
+            let rival = LinearSignInFlow(signIn: makeSignIn(http: http, config: config))
+            await #expect(throws: LinearSignInError.loopbackUnavailable(port: port)) {
+                try await rival.run { _ in
+                    Issue.record("The second browser session must not open")
+                    throw LinearSignInError.cancelled
+                }
+            }
             // What Linear does after consent: redirect to redirect_uri.
             let redirect = "\(attempt.redirectURI)?code=dev-code&state=\(attempt.state)"
             let (status, location) = try await getWithoutRedirect(redirect)
             #expect(status == 302)
+            #expect(location?.hasPrefix(appCallback.absoluteString + "?") == true)
             return try #require(location.flatMap(URL.init(string:)))
         }
         #expect(http.requests.current.first?.formFields["code"] == "dev-code")

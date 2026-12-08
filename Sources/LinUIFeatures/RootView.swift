@@ -33,7 +33,7 @@ public struct RootView: View {
                         // A new sign-in, another workspace or the sample
                         // workspace starts a fresh window state.
                         .id(ObjectIdentifier(sync))
-                        .environment(\.workspaceSwitcher, switcher)
+                        .environment(\.workspaceSwitcher, WorkspaceSwitcher(session: inbox.session))
                         .environment(inbox)
                 } else {
                     loading
@@ -88,21 +88,6 @@ public struct RootView: View {
             .background(LinUITheme.window)
     }
 
-    /// The sidebar header's workspace menu.
-    private var switcher: WorkspaceSwitcher {
-        let session = inbox.session
-        return WorkspaceSwitcher(
-            state: session.switcher,
-            canAddWorkspace: session.canSignIn,
-            isAddingWorkspace: session.isSigningIn,
-            select: { session.select(workspaceID: $0) },
-            browseSampleWorkspace: { session.browseSampleWorkspace() },
-            addWorkspace: { authenticate in
-                Task { await session.signIn(authenticate: authenticate) }
-            }
-        )
-    }
-
     /// Signed in, everything Linear goes through the token store and cache
     /// of the workspace `inbox` polls, so the window never pairs one
     /// workspace's rows with another's token.
@@ -145,6 +130,7 @@ struct WelcomeView: View {
     var notice: String?
     var isSigningIn = false
     var canSignIn = true
+    var showsAgents = false
     /// Starts a sign-in that opens Linear through the closure it is given.
     var signIn: @MainActor (@escaping LinearSignInFlow.Authenticate) -> Void
     var browseSampleWorkspace: @MainActor () -> Void
@@ -155,10 +141,12 @@ struct WelcomeView: View {
             Image(systemName: "tray.full")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(LinUITheme.accent)
-            Text("Welcome to LinUI")
+            Text(showsAgents ? "Welcome to LinUI Agents" : "Welcome to LinUI")
                 .font(.largeTitle.weight(.semibold))
-            Text("Your Linear inbox, one list per project.")
-                .foregroundStyle(.secondary)
+            if !showsAgents {
+                Text("Your Linear inbox, one list per project.")
+                    .foregroundStyle(.secondary)
+            }
             if let notice {
                 Label(notice, systemImage: "exclamationmark.circle")
                     .font(.callout)
@@ -184,11 +172,13 @@ struct WelcomeView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!canSignIn)
-                Button("Browse the sample workspace") {
-                    browseSampleWorkspace()
+                if !showsAgents {
+                    Button("Browse the sample workspace") {
+                        browseSampleWorkspace()
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isSigningIn)
                 }
-                .buttonStyle(.borderless)
-                .disabled(isSigningIn)
             }
             .padding(.top, 8)
             Text("LinUI opens Linear in your browser to ask for access. It never sees your Linear password.")

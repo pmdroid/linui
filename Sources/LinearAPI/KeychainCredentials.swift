@@ -3,9 +3,8 @@ import Foundation
 /// Every LinUI sign-in on this device in one Keychain item: the Linear
 /// tokens of each workspace and the GitHub credential.
 ///
-/// The item is read once, on first use, and kept in memory for the rest of
-/// the launch. So a launch asks the Keychain for one secret however many
-/// workspaces are signed in, and polls and token requests never touch it.
+/// Restoring sign-ins reads one secret. On macOS, each write reads the
+/// current item under a lock shared by both apps.
 /// Every write (sign-in, a rotated token, sign-out) rewrites the whole item.
 ///
 /// Where the item lives comes from `KeychainItem` and its `KeychainLayout`:
@@ -34,6 +33,11 @@ public final class KeychainCredentials: @unchecked Sendable {
     private let backend: any KeychainBackend
     private let legacyServices: [String]
     private let lock = NSLock()
+    private let fileLock: CredentialFileLock?
+    var isSharedAcrossProcesses: Bool {
+        fileLock != nil
+    }
+
     private var stored: StoredSignIns?
     /// The user chose Deny for the combined item. Reads don't ask again for
     /// the rest of the launch; a write (a new sign-in) does.
@@ -43,10 +47,12 @@ public final class KeychainCredentials: @unchecked Sendable {
         backend: any KeychainBackend,
         layout: KeychainLayout = .current,
         service: String = KeychainCredentials.defaultService,
-        legacyServices: [String] = KeychainCredentials.legacyServices
+        legacyServices: [String] = KeychainCredentials.legacyServices,
+        coordinationURL: URL? = nil
     ) {
         self.backend = backend
         self.legacyServices = legacyServices
+        fileLock = coordinationURL.map { CredentialFileLock(url: $0) }
         item = KeychainItem(
             service: service,
             account: Self.account,
@@ -58,43 +64,67 @@ public final class KeychainCredentials: @unchecked Sendable {
 
     /// The accounts stored under `service`, sorted.
     public func accounts(service: String) throws -> [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return try load().items[service]?.keys.sorted() ?? []
+        try withSnapshot { try load().items[service]?.keys.sorted() ?? [] }
     }
 
     /// One sign-in's bytes, or nil when there is none.
     public func read(service: String, account: String) throws -> Data? {
-        lock.lock()
-        defer { lock.unlock() }
-        return try load().items[service]?[account]
+        try withSnapshot { try load().items[service]?[account] }
     }
 
-    /// Adds or replaces one sign-in and writes the item. Nothing changes in
-    /// memory when the write fails.
+    func readLatest(service: String, account: String) throws -> Data? {
+        try withSnapshot(reload: true) { try load().items[service]?[account] }
+    }
+
+    /// Adds or replaces one sign-in and writes the item.
     public func write(_ data: Data, service: String, account: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        refusal = nil
-        var next = try load()
-        next.items[service, default: [:]][account] = data
-        try save(next)
+        try withSnapshot(reload: true) {
+            var next = try load()
+            next.items[service, default: [:]][account] = data
+            try save(next)
+        }
     }
 
-    /// Removes one sign-in, along with any per-account copy an older build
-    /// left. Succeeds when there is nothing to remove.
+    /// Removes one sign-in, along with any per-account copy an older build left.
     public func delete(service: String, account: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        refusal = nil
-        var next = try load()
+        try withSnapshot(reload: true) {
+            try delete(service: service, account: account, from: load())
+        }
+    }
+
+    /// A refresh or refresh rejection applies only to the grant it acted on.
+    func update(
+        _ tokens: OAuthTokens?,
+        replacing expected: OAuthTokens,
+        service: String,
+        account: String
+    ) throws -> OAuthTokens? {
+        try withSnapshot(reload: true) {
+            var next = try load()
+            let current = try next.items[service]?[account].map { try OAuthTokens(keychainData: $0) }
+            guard current?.refreshToken == expected.refreshToken,
+                  current?.accessToken == expected.accessToken
+            else {
+                return current
+            }
+            if let tokens {
+                next.items[service, default: [:]][account] = try tokens.keychainData()
+                try save(next)
+            } else {
+                try delete(service: service, account: account, from: next)
+            }
+            return tokens
+        }
+    }
+
+    private func delete(service: String, account: String, from current: StoredSignIns) throws {
+        var next = current
         next.unread.removeAll { $0 == LegacyKey(service: service, account: account) }
         if next.items[service]?.removeValue(forKey: account) != nil, next.items[service]?.isEmpty == true {
             next.items[service] = nil
         }
-        if next != stored {
-            // An empty item stays, so per-account copies a login-only build
-            // left behind aren't read in again on the next launch.
+        if next != current {
+            // An empty item stops older login copies from being imported again.
             try save(next)
         }
         for location in item.layout.locations {
@@ -102,9 +132,26 @@ public final class KeychainCredentials: @unchecked Sendable {
         }
     }
 
+    private func withSnapshot<T>(reload: Bool = false, _ body: () throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        if reload {
+            refusal = nil
+        }
+        guard let fileLock, reload || stored == nil else {
+            return try body()
+        }
+        return try fileLock.withLock {
+            if reload {
+                stored = nil
+            }
+            return try body()
+        }
+    }
+
     // MARK: - Loading
 
-    /// The sign-ins, read from the Keychain on first use only.
+    /// The sign-ins for the current snapshot.
     private func load() throws -> StoredSignIns {
         if let stored {
             return stored
@@ -249,8 +296,19 @@ struct LegacyKey: Codable, Hashable {
 
 #if canImport(Security)
     public extension KeychainCredentials {
-        /// The sign-ins in the system Keychain. The app's Linear and GitHub
-        /// stores share this one instance, so a launch reads the item once.
-        static let system = KeychainCredentials(backend: SystemKeychain())
+        /// The sign-ins in the system Keychain. Linear and GitHub share one
+        /// cache per process.
+        static let system = KeychainCredentials(
+            backend: SystemKeychain(),
+            coordinationURL: systemCoordinationURL
+        )
+
+        private static var systemCoordinationURL: URL? {
+            #if os(macOS)
+                URL.applicationSupportDirectory.appending(path: "com.pmdroid.linui/sign-ins.lock")
+            #else
+                nil
+            #endif
+        }
     }
 #endif

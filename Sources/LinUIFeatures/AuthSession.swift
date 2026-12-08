@@ -67,6 +67,23 @@ public final class AuthSession {
         signInFlow = signIn.map { LinearSignInFlow(signIn: $0) }
     }
 
+    public convenience init(
+        config: OAuthClientConfig,
+        caches: (any WorkspaceCacheProviding)? = nil,
+        appCallback: URL = LinearRedirect.appFallback
+    ) {
+        let client = OAuthTokenClient(clientID: config.linearClientID, transport: URLSessionTransport())
+        let grants = LinearWorkspaceGrants(vault: KeychainTokenVault(), client: client)
+        let workspaces = LinearWorkspaces(grants: grants, caches: caches)
+        let signIn = LinearSignIn(
+            config: config,
+            tokenClient: client,
+            grants: grants,
+            appCallback: appCallback
+        )
+        self.init(workspaces: workspaces, signIn: signIn)
+    }
+
     // MARK: - The selected workspace
 
     /// The selected workspace's tokens. Nil when signed out and in the
